@@ -191,6 +191,24 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - Every nav item opens its placeholder page; browser back/forward works; an unknown URL shows the 404 page.
 - Resize to phone width: bottom nav appears, right rail disappears.
 
+### Task 2b: Shell accessibility polish
+
+**Goal:** fix the accessibility gaps the Task 2 review found, before later tasks build on the shell. Owner-requested.
+
+**Frontend**
+- `src/components/shell/BottomNav.btsx`: visible keyboard focus on every item — use the same `focus-visible:ring-2 focus-visible:ring-accent` treatment the other nav surfaces use (the current item is already `text-foreground`, so a colour change alone is invisible).
+- Route change: after navigation, move focus to the new page's main heading (`PageHeader` renders its `h1` with `tabIndex={-1}`; focus without scrolling jumps) and set `document.title` per route as `"<Page title> · freshpic"` (`"freshpic"` on Home). Route definitions in `src/routes.ts` carry the title. Do not steal focus on the initial page load.
+- Touch targets ≥ 44×44 px without changing the visual size (padding or a pseudo-element hit area): mobile app-bar links (`AppShell.btsx`, currently 40 px), Dialog close button (32 px), Toast dismiss button (28 px).
+- `src/components/ui/Avatar.btsx`: the fallback exposes the person's name to assistive tech reliably (`role="img"` + `aria-label` on the avatar root, initials `aria-hidden`), and an avatar used purely decoratively next to a visible name can be marked decorative.
+
+**Tests**
+- `src/lib/routeTitle.vitest.ts` (or beside wherever the title logic lives as a pure function): `pageTitle(route)` → `"Explore · freshpic"` for Explore, `"freshpic"` for Home, `"Page not found · freshpic"` for the 404.
+
+**You can test**
+- Tab through the bottom nav at phone width: every item, including the current one, shows a clear focus ring.
+- Click Explore: the browser tab reads "Explore · freshpic", and a screen reader (VoiceOver, Cmd+F5) announces the Explore heading.
+- At phone width, the top-bar icons, dialog close and toast close are easy to tap.
+
 ### Task 3: Sign-in end to end
 
 **Goal:** sign in with Google or email, and the app knows who you are in Convex.
@@ -805,3 +823,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-20 — Restructured into 31 full-stack slices with owner checkpoints after every task; execution on Opus 5.5 (implementer `high`, everything else `medium`).
 - 2026-11-20 — Owner: all UI work uses the `anthropic-skills:emil-design-eng` and `anthropic-skills:animate` skills (added to Global Constraints).
 - 2026-11-20 — Ruling: the owner's uncommitted `@mux/convex`, `@mux/convex-mux-init`, `@mux/mux-node` dependencies in `package.json`/`bun.lock` are left in place; Task 1's commit will include them because the lockfile can't be split. Task 13 should evaluate `@mux/convex` (a Convex component for Mux) before hand-rolling the provider.
+- 2026-11-20 — Owner: added Task 2b (shell accessibility polish) from Task 2 review minors #1, #2, #3, #8.

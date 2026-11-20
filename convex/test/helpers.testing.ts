@@ -32,13 +32,16 @@ export interface SignUpOptions {
   role?: "user" | "moderator" | "admin";
   /** Claim `username` (display name = username). Default true; false leaves the account at onboarding. */
   claim?: boolean;
+  /** Make the account private (`profiles.isPrivate`). Needs a claimed username. */
+  isPrivate?: boolean;
 }
 
 /**
  * Signs a new account in and creates its `users` row, exactly as the app does
  * (`users.ensureCurrent`), then claims `username` (`profiles.claimUsername`) unless
  * `claim: false`. The identity is derived from `username`, so each username is a
- * distinct account. `isPrivate` arrives in Task 6.
+ * distinct account. `isPrivate: true` then switches the account to private
+ * (`settings.update`).
  */
 export async function signUp(
   t: Test,
@@ -58,6 +61,9 @@ export async function signUp(
   }
   if (opts.claim !== false) {
     await as.mutation(api.profiles.claimUsername, { username, displayName: username });
+  }
+  if (opts.isPrivate === true) {
+    await as.mutation(api.settings.update, { isPrivate: true });
   }
   return { as, userId };
 }

@@ -43,3 +43,12 @@ export const vVisibility = v.union(
   v.literal("private"),
 );
 export type PostVisibility = Infer<typeof vVisibility>;
+
+/** A post's lifecycle (Task 9). Only `published` posts follow the visibility rules. */
+export const vPostStatus = v.union(
+  v.literal("published"),
+  v.literal("processing"),
+  v.literal("removed"),
+  v.literal("failed"),
+);
+export type PostStatus = Infer<typeof vPostStatus>;

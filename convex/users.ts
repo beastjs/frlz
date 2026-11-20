@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { isBlockedEither } from "./lib/visibility";
 import { requireOwnReadyImage } from "./media/assets";
 import { validateBio, validateDisplayName, validateWebsite } from "./profiles/fields";
 import type { ProfileView } from "./profiles/types";
@@ -23,8 +24,9 @@ export const me = query({
 });
 
 /**
- * A profile by username, in any case, or null when nobody holds it or the account is
- * deleted. Public: signed-out visitors may call it; `isSelf` tells the owner apart.
+ * A profile by username, in any case, or null when nobody holds it, the account is
+ * deleted, or the viewer and the owner are in a block (either way). Public: signed-out
+ * visitors may call it; `isSelf` tells the owner apart.
  */
 export const getByUsername = query({
   args: { username: v.string() },
@@ -34,6 +36,7 @@ export const getByUsername = query({
     const owner = await ctx.db.get("users", profile.userId);
     if (owner === null || owner.status === "deleted") return null;
     const viewer = await getCurrentUser(ctx);
+    if (viewer !== null && (await isBlockedEither(ctx, viewer._id, owner._id))) return null;
     return await toProfileView(ctx, profile, owner, viewer?._id ?? null);
   },
 });

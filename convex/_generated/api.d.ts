@@ -8,20 +8,26 @@
  * @module
  */
 
+import type * as blocks from "../blocks.js";
+import type * as graph_follows from "../graph/follows.js";
+import type * as graph_people from "../graph/people.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as lib_visibility from "../lib/visibility.js";
 import type * as media from "../media.js";
 import type * as media_assets from "../media/assets.js";
 import type * as media_r2 from "../media/r2.js";
 import type * as media_rules from "../media/rules.js";
 import type * as media_serve from "../media/serve.js";
+import type * as mutes from "../mutes.js";
 import type * as profiles from "../profiles.js";
 import type * as profiles_fields from "../profiles/fields.js";
 import type * as profiles_types from "../profiles/types.js";
 import type * as profiles_username from "../profiles/username.js";
 import type * as profiles_view from "../profiles/view.js";
+import type * as settings from "../settings.js";
 import type * as users from "../users.js";
 
 import type {
@@ -31,20 +37,26 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  blocks: typeof blocks;
+  "graph/follows": typeof graph_follows;
+  "graph/people": typeof graph_people;
   http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/errors": typeof lib_errors;
   "lib/validators": typeof lib_validators;
+  "lib/visibility": typeof lib_visibility;
   media: typeof media;
   "media/assets": typeof media_assets;
   "media/r2": typeof media_r2;
   "media/rules": typeof media_rules;
   "media/serve": typeof media_serve;
+  mutes: typeof mutes;
   profiles: typeof profiles;
   "profiles/fields": typeof profiles_fields;
   "profiles/types": typeof profiles_types;
   "profiles/username": typeof profiles_username;
   "profiles/view": typeof profiles_view;
+  settings: typeof settings;
   users: typeof users;
 }>;
 

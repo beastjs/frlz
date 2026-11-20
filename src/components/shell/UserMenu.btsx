@@ -1,0 +1,54 @@
+module
+  // The trigger matches the rail's items: 44 px square, a full-width row from 1280 px.
+  const TRIGGER_CLASS = 'flex h-11 w-11 items-center justify-center gap-3 rounded-sm text-foreground outline-none transition-colors duration-150 hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent data-[popup-open]:bg-surface xl:w-full xl:justify-start xl:px-2'
+
+  // Menu motion: scale from the trigger (Base UI's --transform-origin) and fade. Opened a
+  // few times a session, so it animates: 150 ms in, 100 ms out, strong ease-out.
+  // Reduced motion keeps the fade only.
+  const POPUP_CLASS = 'min-w-56 max-w-72 origin-(--transform-origin) rounded-md border border-border bg-surface p-1 text-foreground shadow-xl outline-none transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
+
+  // Highlight is instant: menu items are scanned quickly with keys and pointer.
+  const ITEM_CLASS = 'flex h-10 cursor-default select-none items-center rounded-sm px-3 text-sm outline-none data-[highlighted]:bg-surface-2'
+
+import { Menu } from '@octanejs/base-ui/menu'
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { accountName } from '@/lib/auth/account'
+import { signInPath } from '@/lib/auth/guard'
+import { useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
+import { signOut, useSession } from '@/stores/session'
+
+// Bottom of the NavRail: the signed-in account (avatar, menu with sign out), a Sign in
+// button when signed out, and a quiet placeholder while the session loads.
+setup
+  const { status, me } = useSession()
+  const { path } = useRoute()
+  const name = me ? accountName(me.user) : ''
+  const handleSignOut = () => {
+    signOut().catch((error: unknown) => toast.error(error))
+  }
+
+if me
+  Menu.Root
+    Menu.Trigger(className={TRIGGER_CLASS} aria-label={`Account menu: ${name}`})
+      Avatar(name={name} size='sm' decorative={true})
+      span(className='hidden min-w-0 flex-1 truncate text-left text-[15px] font-medium xl:block' aria-hidden={true}) #{name}
+    Menu.Portal
+      Menu.Positioner(side='top' align='start' sideOffset={8} className='z-50 outline-none')
+        Menu.Popup(className={POPUP_CLASS})
+          div(className='px-3 py-2')
+            p(className='truncate text-sm font-medium') #{name}
+            if me.user.email
+              p(className='truncate text-[13px] text-muted-foreground') #{me.user.email}
+          Menu.Separator(className='mx-1 my-1 h-px bg-border')
+          Menu.Item(className={ITEM_CLASS} onClick={handleSignOut}) Sign out
+elseif status === 'signedOut'
+  Link(href={signInPath(path)} className={buttonClass('secondary', 'md', 'h-11 w-11 px-0 xl:w-full xl:px-4')} title='Sign in')
+    Icon(name='user' size={20})
+    span(className='sr-only xl:not-sr-only') Sign in
+else
+  div(className='flex h-11 w-11 items-center justify-center xl:w-full xl:justify-start xl:px-2' aria-hidden={true})
+    span(className='size-8 rounded-full bg-surface-2')

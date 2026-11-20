@@ -21,12 +21,13 @@ nav(aria-label='Primary' className='fixed inset-x-0 bottom-0 z-40 flex h-(--bott
   each item in BOTTOM_LEFT key item.path
     Link(href={item.href} className={ITEM_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
       Icon(name={item.icon} size={24})
+  // 36 px tall to the eye; the ::after hit area makes it 44 px.
   div(className='grid h-14 flex-1 place-items-center')
     button(
       ~ type='button'
       ~ onClick={onCreate}
       ~ aria-label='Create'
-      ~ className='grid h-9 w-12 place-items-center rounded-sm bg-accent text-accent-foreground outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.97] motion-reduce:active:scale-100'
+      ~ className='relative grid h-9 w-12 place-items-center rounded-sm bg-accent text-accent-foreground outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.97] motion-reduce:active:scale-100 after:absolute after:-inset-y-1 after:inset-x-0'
       ~ )
       Icon(name='plus-square' size={20})
   each item in BOTTOM_RIGHT key item.path

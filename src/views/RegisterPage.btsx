@@ -1,3 +1,5 @@
-import PlaceholderPage from './PlaceholderPage.btsx'
+import AuthForm from '@/components/auth/AuthForm.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
 
-PlaceholderPage(title='Create account' icon='user' message='Sign up will show up here.')
+PageHeader(title='Create account')
+AuthForm(mode='signUp')

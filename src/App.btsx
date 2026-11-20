@@ -1,24 +1,45 @@
-import { useEffect, useRef } from 'octane'
+import { useEffect, useState } from 'octane'
 import AppShell from './components/shell/AppShell.btsx'
+import Spinner from './components/ui/Spinner.btsx'
 import NotFoundPage from './views/NotFoundPage.btsx'
-import { useRoute } from './lib/router'
+import { guardBlocksPage, guardRedirect } from './lib/auth/guard'
+import { navigate, useRoute } from './lib/router'
+import { createRouteFocus } from './lib/routeFocus'
 import { pageTitle } from './lib/routeTitle'
+import { useSession } from './stores/session'
 
-// The route outlet: whichever page matches the URL, or the 404 page.
+// The route outlet: whichever page matches the URL, or the 404 page, behind the sign-in
+// guard (each route's `auth` flag in src/routes.ts).
 setup
   const { path, route } = useRoute()
+  const { status } = useSession()
   const Page = route?.page ?? NotFoundPage
-  const shownPath = useRef(path)
+  const blocked = guardBlocksPage(route, status)
+  const [routeFocus] = useState(() => createRouteFocus(path))
 
-  // Every route names the browser tab. After an in-app navigation (not the first load),
-  // focus moves to the new page's h1 (PageHeader, tabIndex -1) so screen readers announce
-  // it. preventScroll keeps the position navigate() or back/forward just set: no jump.
+  // Every route names the browser tab. After an in-app navigation (not the first load,
+  // nor a guard redirect during it), focus moves to the new page's h1 (PageHeader,
+  // tabIndex -1) so screen readers announce it. preventScroll keeps the position
+  // navigate() or back/forward just set: no jump.
   useEffect(() => {
     document.title = pageTitle(route)
-    if (shownPath.current === path) return
-    shownPath.current = path
-    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+    if (routeFocus.shown(path)) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
   }, [path, route])
 
+  // Signed out on a `required` route → /login?next=…; signed in on /login or /register →
+  // `next`. Replace, so Back does not bounce through the guard.
+  useEffect(() => {
+    if (status === 'loading') return
+    const target = guardRedirect(route, status, window.location)
+    if (target !== null) routeFocus.redirecting(target)
+    routeFocus.settle()
+    if (target !== null) navigate(target, { replace: true })
+  }, [path, route, status])
+
 AppShell
-  Page
+  if blocked
+    // Fades in only after 300 ms, so a quick session check shows nothing at all.
+    div(className='grid min-h-[50dvh] place-items-center text-muted-foreground opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+      Spinner(size={20} label='Loading')
+  else
+    Page

@@ -1,0 +1,207 @@
+module
+  import type { AuthMode } from '@/lib/auth/credentials'
+
+  export interface AuthFormProps {
+    mode: AuthMode
+  }
+
+  type FormError = { field: 'email' | 'password' | null; message: string }
+
+  const COPY = {
+    signIn: {
+      intro: 'Welcome back. Sign in to follow creators and join live streams.',
+      google: 'Continue with Google',
+      submit: 'Sign in',
+      passwordAutoComplete: 'current-password',
+      switchPrompt: 'New to freshpic?',
+      switchLabel: 'Create an account',
+      switchPath: '/register',
+    },
+    signUp: {
+      intro: 'Join freshpic to share photos, follow creators and go live.',
+      google: 'Sign up with Google',
+      submit: 'Create account',
+      passwordAutoComplete: 'new-password',
+      switchPrompt: 'Already have an account?',
+      switchLabel: 'Sign in',
+      switchPath: '/login',
+    },
+  } as const
+
+  // Google's "G" mark (brand colours, per Google's sign-in button guidelines).
+  const GOOGLE_MARK =
+    '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>' +
+    '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>' +
+    '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>' +
+    '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>'
+
+  const LABEL_CLASS = 'text-sm font-medium'
+
+import { useEffect, useId, useRef, useState } from 'octane'
+import Button from '@/components/ui/Button.btsx'
+import Input from '@/components/ui/Input.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { MIN_PASSWORD_LENGTH, validateCredentials } from '@/lib/auth/credentials'
+import { authErrorCode, authErrorMessage } from '@/lib/auth/firebaseErrors'
+import { safeNext } from '@/lib/auth/guard'
+import { sendPasswordReset, signInWithEmail, signUpWithEmail } from '@/lib/firebase/email'
+import { shake } from '@/lib/motion'
+import { toast } from '@/lib/toast'
+import { signInWithGoogle } from '@/stores/session'
+
+// Google button + email form for /login and /register. On success Firebase's auth state
+// changes and the session store takes over (App.btsx then sends you on to `next`), so
+// a pending button stays pending until this form unmounts.
+props { mode }: AuthFormProps
+
+setup
+  const copy = COPY[mode]
+  const id = useId()
+  const emailId = `${id}-email`
+  const passwordId = `${id}-password`
+  const hintId = `${id}-hint`
+  const errorId = `${id}-error`
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [pending, setPending] = useState<'google' | 'email' | 'reset' | null>(null)
+  const [error, setError] = useState<FormError | null>(null)
+  // Bumped on every failure so the same message shakes again.
+  const [failures, setFailures] = useState(0)
+  const errorRef = useRef<HTMLParagraphElement | null>(null)
+
+  // Keep `next` when switching between sign-in and sign-up.
+  const nextParam = new URLSearchParams(window.location.search).get('next')
+  const switchHref = nextParam ? `${copy.switchPath}?next=${encodeURIComponent(safeNext(nextParam))}` : copy.switchPath
+
+  useEffect(() => {
+    if (failures > 0) shake(errorRef.current)
+  }, [failures])
+
+  const showError = (field: FormError['field'], message: string) => {
+    setError({ field, message })
+    setFailures((count) => count + 1)
+  }
+
+  const reportFirebaseError = (err: unknown, field: FormError['field']) => {
+    // Visible to the owner in the console: the provider may need enabling in Firebase.
+    if (authErrorCode(err) === 'auth/operation-not-allowed') console.warn('Firebase rejected this sign-in method (auth/operation-not-allowed). Enable it in the Firebase console.')
+    const message = authErrorMessage(err)
+    if (message !== null) showError(field, message)
+  }
+
+  const handleGoogle = async () => {
+    if (pending !== null) return
+    setError(null)
+    setPending('google')
+    try {
+      await signInWithGoogle()
+    } catch (err) {
+      reportFirebaseError(err, null)
+      setPending(null)
+    }
+  }
+
+  const handleSubmit = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (pending !== null) return
+    const problem = validateCredentials(mode, email, password)
+    if (problem !== null) {
+      showError(problem.field, problem.message)
+      document.getElementById(problem.field === 'email' ? emailId : passwordId)?.focus()
+      return
+    }
+    setError(null)
+    setPending('email')
+    try {
+      if (mode === 'signIn') await signInWithEmail(email, password)
+      else await signUpWithEmail(email, password)
+    } catch (err) {
+      reportFirebaseError(err, null)
+      setPending(null)
+    }
+  }
+
+  const handleReset = async () => {
+    if (pending !== null) return
+    if (validateCredentials('signIn', email, '-') !== null) {
+      showError('email', 'Enter your email above, then choose “Forgot password?”.')
+      document.getElementById(emailId)?.focus()
+      return
+    }
+    setError(null)
+    setPending('reset')
+    try {
+      await sendPasswordReset(email)
+      toast.success('Check your email', `If an account uses ${email.trim()}, a reset link is on its way.`)
+    } catch (err) {
+      reportFirebaseError(err, 'email')
+    } finally {
+      setPending(null)
+    }
+  }
+
+div(className='mx-auto w-full max-w-sm px-4 pb-16 pt-8')
+  p(className='text-sm text-muted-foreground') #{copy.intro}
+  Button(
+    ~ variant='secondary'
+    ~ className='mt-6 w-full'
+    ~ pending={pending === 'google'}
+    ~ disabled={pending !== null && pending !== 'google'}
+    ~ onClick={handleGoogle}
+    ~ )
+    if pending !== 'google'
+      svg(xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' width={18} height={18} aria-hidden={true} dangerouslySetInnerHTML={{ __html: GOOGLE_MARK }})
+    | #{copy.google}
+  div(className='my-6 flex items-center gap-3 text-xs text-muted-foreground')
+    span(className='h-px flex-1 bg-border' aria-hidden={true})
+    span or
+    span(className='h-px flex-1 bg-border' aria-hidden={true})
+  form(noValidate={true} onSubmit={handleSubmit} className='flex flex-col gap-4')
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={emailId} className={LABEL_CLASS}) Email
+      Input(
+        ~ id={emailId}
+        ~ type='email'
+        ~ name='email'
+        ~ autoComplete='email'
+        ~ value={email}
+        ~ onValueChange={setEmail}
+        ~ invalid={error?.field === 'email'}
+        ~ aria-describedby={error ? errorId : undefined}
+        ~ )
+    div(className='flex flex-col gap-1.5')
+      div(className='flex items-baseline justify-between gap-3')
+        label(htmlFor={passwordId} className={LABEL_CLASS}) Password
+        if mode === 'signIn'
+          // Text-sized to the eye; the ::after hit area makes it 44 px tall.
+          button(
+            ~ type='button'
+            ~ onClick={handleReset}
+            ~ disabled={pending !== null}
+            ~ className='relative rounded-sm text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 after:absolute after:-inset-x-1 after:-inset-y-3'
+            ~ )
+            | Forgot password?
+      Input(
+        ~ id={passwordId}
+        ~ type='password'
+        ~ name='password'
+        ~ autoComplete={copy.passwordAutoComplete}
+        ~ value={password}
+        ~ onValueChange={setPassword}
+        ~ invalid={error?.field === 'password'}
+        ~ aria-describedby={[mode === 'signUp' ? hintId : '', error ? errorId : ''].filter(Boolean).join(' ') || undefined}
+        ~ )
+      if mode === 'signUp'
+        p(id={hintId} className='text-xs text-muted-foreground') At least #{MIN_PASSWORD_LENGTH} characters.
+    if error
+      p(
+        ~ ref={errorRef}
+        ~ id={errorId}
+        ~ role='alert'
+        ~ className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0'
+        ~ )
+        | #{error.message}
+    Button(type='submit' className='w-full' pending={pending === 'email'} disabled={pending !== null && pending !== 'email'}) #{copy.submit}
+  p(className='mt-8 text-center text-sm text-muted-foreground')
+    span(className='mr-1') #{copy.switchPrompt}
+    Link(href={switchHref} className='rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') #{copy.switchLabel}

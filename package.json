@@ -29,7 +29,8 @@
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "octane": "0.19.3",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@beastjs/cli": "0.3.3",

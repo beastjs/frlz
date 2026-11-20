@@ -1,0 +1,118 @@
+// The only way components read and write Convex data. Built on the plain ConvexClient
+// (convex/browser) and Octane's useSyncExternalStore; there is no React provider.
+import {
+  getFunctionName,
+  type FunctionArgs,
+  type FunctionReference,
+  type FunctionReturnType,
+  type PaginationOptions,
+  type PaginationResult,
+} from 'convex/server'
+import { convexToJson, type Value } from 'convex/values'
+import { useCallback, useMemo, useSyncExternalStore } from 'octane'
+import { convex } from './client'
+import { PaginatedQueryStore, type PaginatedStatus } from './paginated'
+import { QueryWatch } from './watch'
+
+/** A query whose args include `paginationOpts` and which returns a page. */
+export type PaginatedQueryReference = FunctionReference<
+  'query',
+  'public',
+  { paginationOpts: PaginationOptions },
+  PaginationResult<any>
+>
+
+export type PaginatedQueryArgs<Q extends PaginatedQueryReference> = Omit<FunctionArgs<Q>, 'paginationOpts'>
+export type PaginatedQueryItem<Q extends PaginatedQueryReference> = FunctionReturnType<Q>['page'][number]
+
+export interface UsePaginatedQueryResult<Item> {
+  results: Item[]
+  status: PaginatedStatus
+  loadMore(numItems: number): void
+}
+
+/** Identity of a query + args: the same key means the same subscription. */
+function queryKey(query: FunctionReference<'query', any>, args: Record<string, Value>): string {
+  return `${getFunctionName(query)}:${JSON.stringify(convexToJson(args))}`
+}
+
+const SKIPPED = new QueryWatch<never>(() => () => {})
+
+/**
+ * The result the client already holds for this query (another component subscribes to
+ * it), so a remount shows data at once. A cached error is left for the subscription to report.
+ */
+function cachedResult<Q extends FunctionReference<'query'>>(query: Q, args: FunctionArgs<Q>): FunctionReturnType<Q> | undefined {
+  try {
+    return convex.client.localQueryResult(getFunctionName(query), args) as FunctionReturnType<Q> | undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Live result of a query: undefined while loading, then every update. Pass `'skip'` to
+ * not subscribe. A query error is thrown during render (catch it with a BTSX `try` block).
+ */
+export function useQuery<Q extends FunctionReference<'query'>>(
+  query: Q,
+  args: FunctionArgs<Q> | 'skip',
+): FunctionReturnType<Q> | undefined {
+  const key = args === 'skip' ? 'skip' : queryKey(query, args)
+  const watch = useMemo((): QueryWatch<FunctionReturnType<Q>> => {
+    if (args === 'skip') return SKIPPED
+    return new QueryWatch<FunctionReturnType<Q>>(
+      (onResult, onError) => convex.onUpdate(query, args, onResult, onError),
+      cachedResult(query, args),
+    )
+    // `key` captures query + args by value; new object literals each render do not resubscribe.
+  }, [key])
+  const snapshot = useSyncExternalStore(watch.subscribe, watch.getSnapshot)
+  if (snapshot.error !== null) throw snapshot.error
+  return snapshot.value
+}
+
+const SKIPPED_PAGES = new PaginatedQueryStore<never>(() => () => {}, 0)
+
+/**
+ * A live, growing list. Starts with `initialNumItems`; `loadMore(n)` adds a page of `n`.
+ * Every loaded page stays live (its own subscription, keyed by cursor) and results
+ * concatenate in order. Status: `loading` (first page) → `canLoadMore` ⇄ `loadingMore`
+ * → `exhausted`. Pass `'skip'` to not subscribe. Errors are thrown during render.
+ */
+export function usePaginatedQuery<Q extends PaginatedQueryReference>(
+  query: Q,
+  args: PaginatedQueryArgs<Q> | 'skip',
+  opts: { initialNumItems: number },
+): UsePaginatedQueryResult<PaginatedQueryItem<Q>> {
+  const key = args === 'skip' ? 'skip' : `${queryKey(query, args as Record<string, Value>)}:${opts.initialNumItems}`
+  const store = useMemo((): PaginatedQueryStore<PaginatedQueryItem<Q>> => {
+    if (args === 'skip') return SKIPPED_PAGES
+    return new PaginatedQueryStore<PaginatedQueryItem<Q>>((cursor, numItems, onResult, onError) => {
+      const pageArgs = { ...args, paginationOpts: { cursor, numItems } } as FunctionArgs<Q>
+      return convex.onUpdate(query, pageArgs, (result) => onResult(result as FunctionReturnType<Q>), onError)
+    }, opts.initialNumItems)
+  }, [key])
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  if (snapshot.error !== null) throw snapshot.error
+  return useMemo(
+    () => ({ results: snapshot.results, status: snapshot.status, loadMore: store.loadMore }),
+    [snapshot, store],
+  )
+}
+
+/** A stable function that runs the mutation and resolves with its return value. */
+export function useMutation<M extends FunctionReference<'mutation'>>(
+  mutation: M,
+): (args: FunctionArgs<M>) => Promise<FunctionReturnType<M>> {
+  const name = getFunctionName(mutation)
+  return useCallback((args: FunctionArgs<M>) => convex.mutation(mutation, args), [name])
+}
+
+/** A stable function that runs the action and resolves with its return value. */
+export function useAction<A extends FunctionReference<'action'>>(
+  action: A,
+): (args: FunctionArgs<A>) => Promise<FunctionReturnType<A>> {
+  const name = getFunctionName(action)
+  return useCallback((args: FunctionArgs<A>) => convex.action(action, args), [name])
+}

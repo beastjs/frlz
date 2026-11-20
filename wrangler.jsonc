@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Static-assets-only Worker serving the rsbuild output.
+  "name": "freshpic",
+  "compatibility_date": "2026-11-18",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "env": {
+    // `bun run deploy:staging`. Staging uses the dev Convex deployment for now.
+    "staging": {
+      "name": "freshpic-staging"
+    }
+  }
+}

@@ -7,14 +7,20 @@
     "dev": "rsbuild dev",
     "build": "rsbuild build",
     "preview": "rsbuild preview",
-    "typecheck": "tsrx-tsc --noEmit",
+    "typecheck": "tsrx-tsc --noEmit && tsc -p convex/tsconfig.json --noEmit",
     "check": "bun run typecheck && bun run build",
+    "test": "vitest run && bun test src/lib/firebase-admin",
+    "convex:dev": "convex dev",
+    "deploy:staging": "bash scripts/deploy-staging.sh",
     "icons:build": "bun scripts/build-icons.ts --svg src/lib/icons/svg --out src/lib/icons/icons.ts",
     "icons:check": "bun scripts/build-icons.ts --svg src/lib/icons/svg --out src/lib/icons/icons.ts --check",
     "fb:claims": "bun run scripts/firebase/seed-claims.ts",
     "fb:check": "bunx @beastjs/auth --check"
   },
   "dependencies": {
+    "@mux/convex": "^0.5.0",
+    "@mux/convex-mux-init": "^0.2.4",
+    "@mux/mux-node": "^15.5.0",
     "@octanejs/base-ui": "0.1.73",
     "beast-tsrx": "0.19.3",
     "clsx": "^2.1.1",
@@ -28,14 +34,18 @@
     "@beastjs/cli": "0.3.3",
     "@beastjs/devtools": "0.1.23",
     "@beastjs/page-builder": "0.3.0",
+    "@edge-runtime/vm": "5.0.0",
     "@octanejs/rsbuild-plugin": "0.2.2",
     "@rsbuild/core": "^2.2.2",
     "@rsbuild/plugin-tailwindcss": "^2.0.3",
     "@tsrx/oxc": "0.23.0",
     "@tsrx/typescript-plugin": "0.6.3",
     "@types/node": "^26.2.0",
+    "convex-test": "0.0.73",
     "svgo": "^4.1.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "5.1.1",
+    "wrangler": "4.165.0"
   }
 }

@@ -214,32 +214,35 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** sign in with Google or email, and the app knows who you are in Convex.
 
 **Backend**
-- `convex/auth.config.ts` with the Firebase provider (project ID `freshpic-01`).
+- `convex/auth.config.ts` with the Firebase provider, project ID read from `process.env.FIREBASE_PROJECT_ID` (set per Convex deployment: `freshpic-01` on dev; a separate project in production). Add `FIREBASE_PROJECT_ID` to `.env.example`'s Convex list.
 - `convex/users/schema.ts`: `users` — `tokenIdentifier`, `firebaseUid`, `email?`, `role: "user" | "moderator" | "admin"`, `status: "active" | "suspended" | "deleted"`, `verified: boolean`, `createdAt`; index `by_token`.
-- `convex/lib/auth.ts`: `getCurrentUser(ctx): Promise<Doc<"users"> | null>`, `requireUser(ctx): Promise<Doc<"users">>` (throws `UNAUTHENTICATED` / `ACCOUNT_SUSPENDED`), `requireRole(ctx, role: "moderator" | "admin"): Promise<Doc<"users">>` (admin satisfies moderator).
-- `users.me` query → `{ user, profile: Doc<"profiles"> | null } | null`; `users.ensureCurrent` mutation → `Id<"users">`.
-- Complete `signUp` in test helpers.
+- `convex/lib/auth.ts`: `getCurrentUser(ctx): Promise<Doc<"users"> | null>`, `requireUser(ctx): Promise<Doc<"users">>` (throws `UNAUTHENTICATED` when signed out or the row is `deleted`, `ACCOUNT_SUSPENDED` when suspended). Never parse `tokenIdentifier`; take `firebaseUid` from `identity.subject`. `requireRole(ctx, role: "moderator" | "admin"): Promise<Doc<"users">>` (admin satisfies moderator).
+- `users.me` query → `{ user: Doc<"users">; profile: null } | null` (profiles arrive in Task 4, which widens `profile`); `users.ensureCurrent` mutation → `Id<"users">`, refuses (`UNAUTHENTICATED`) to recreate or reactivate a `deleted` row.
+- Complete `signUp(t, username, opts?: { role?: "user" | "moderator" | "admin" })` in `convex/test/helpers.testing.ts`: creates the user only (username is stored from Task 4; `isPrivate` is added in Task 6).
 
 **Frontend**
 - `src/lib/convex/client.ts`: singleton `ConvexClient(import.meta.env.PUBLIC_CONVEX_URL)`; `client.setAuth(fetchToken)` where `fetchToken({ forceRefreshToken })` calls `auth.currentUser?.getIdToken(forceRefreshToken)`; cleared on sign-out.
 - `src/lib/convex/hooks.ts`:
   - `useQuery<Q extends FunctionReference<"query">>(query: Q, args: FunctionArgs<Q> | "skip"): FunctionReturnType<Q> | undefined`
-  - `usePaginatedQuery<Q>(query: Q, args: Omit<FunctionArgs<Q>, "paginationOpts"> | "skip", opts: { initialNumItems: number }): { results: Item[]; status: "loading" | "canLoadMore" | "exhausted"; loadMore(n: number): void }` — each loaded page is its own subscription keyed by cursor; results concatenate in order.
+  - `usePaginatedQuery<Q>(query: Q, args: Omit<FunctionArgs<Q>, "paginationOpts"> | "skip", opts: { initialNumItems: number }): { results: Item[]; status: "loading" | "loadingMore" | "canLoadMore" | "exhausted"; loadMore(n: number): void }` — each loaded page is its own subscription keyed by cursor; results concatenate in order.
   - `useMutation(m)` / `useAction(a)` → `(args) => Promise<Return>`.
 - `src/stores/session.ts` (Zustand vanilla + `useSession()` via `useSyncExternalStore`): `{ status: "loading" | "signedOut" | "needsUsername" | "ready"; me: MeResult | null }`. Uses the generated `subscribeToAuthState` / `signInWithGoogle` / `signOutUser` from `src/lib/firebase/`; after Firebase sign-in calls `users.ensureCurrent`.
+- Guard redirects must not count as a user navigation for the Task 2b focus rule: a redirect on first load (e.g. signed-out → `/login`) must not move focus to the heading.
+- Bottom-nav Create button: give it a 44 px hit area (it renders 36 px tall) with the same `::after` technique Task 2b used, no visual change.
 - `src/lib/firebase/email.ts` (hand-written, beside the generated files): `signInWithEmail(email, password)`, `signUpWithEmail(email, password)`, `sendPasswordReset(email)`.
-- Pages: `/login`, `/register` (Google button + email form); signed-in user menu in `NavRail` with avatar + sign out; route guard: `/app/*`, `/creator/*`, `/settings/*` redirect to `/login` when signed out.
+- Pages: `/login`, `/register` (Google button + email form); signed-in user menu in `NavRail` with avatar + sign out; route guard reads each route's `auth` flag from `src/routes.ts` (Task 2): `required` routes redirect to `/login?next=<path>` when signed out and return there after sign-in.
 
 **Tests** (`convex/users/users.test.ts`)
 - `me is null when signed out`
 - `ensureCurrent creates one active user with role "user"`
-- `ensureCurrent is idempotent` → two concurrent calls (`Promise.all`) leave exactly one row (Review Focus 3)
+- `ensureCurrent is idempotent` → two calls (`Promise.all`) leave exactly one row (Review Focus 3; convex-test serialises mutations, so this checks idempotency, not the real race, which Convex OCC handles)
+- `requireUser rejects deleted user` → `UNAUTHENTICATED`; `ensureCurrent refuses a deleted row`
 - `requireUser rejects suspended user` → `ACCOUNT_SUSPENDED`
 
 **You can test**
 - Sign in with Google, then sign out; sign up and sign in with email/password; refresh keeps you signed in.
 - Convex dashboard → `users` table shows exactly one row per account, even after signing in from two tabs at once.
-- Visiting `/settings` while signed out sends you to `/login`.
+- Visiting `/settings` or `/notifications` while signed out sends you to `/login`, and after signing in you land back where you were going.
 
 ### Task 4: Usernames and profiles
 

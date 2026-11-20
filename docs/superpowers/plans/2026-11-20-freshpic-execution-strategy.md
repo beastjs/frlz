@@ -175,13 +175,16 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** the dark three-column shell with working navigation, so every later page has a home.
 
 **Frontend**
-- `src/lib/router.ts` + `src/lib/router.vitest.ts`: `matchRoute(pattern: string, path: string): Record<string, string> | null`, `navigate(path: string, opts?: { replace?: boolean }): void` (History API), `useRoute(): { path: string; params: Record<string, string> }` (Octane `useSyncExternalStore`), `Link` component in `src/components/ui/Link.btsx`.
-- `src/styles/tokens.css` (imported by `src/style.css`): `--bg`, `--surface`, `--surface-2`, `--border`, `--text`, `--text-muted`, `--accent`, `--live`, `--danger`, `--radius-sm: 8px`, `--radius-md: 12px`; Inter font. Dark by default.
+- `src/lib/router.ts` + `src/lib/router.vitest.ts`: `matchRoute(pattern: string, path: string): Record<string, string> | null` (pure, no `window` access at module top level so it runs under any test environment), `navigate(path: string, opts?: { replace?: boolean }): void` (History API), `useRoute(): { path: string; params: Record<string, string>; route: RouteDef | null }` (Octane `useSyncExternalStore`), `Link` component in `src/components/ui/Link.btsx`.
+- `vitest.config.ts`: give `src/**/*.vitest.ts` its own environment (Node) separate from the Convex `edge-runtime` tests (vitest `projects` or per-glob environment).
+- Design tokens: **reuse the token system already in `src/style.css`** (`--background`, `--foreground`, `--muted-foreground`, `--surface`, `--border`, `--accent`, `--primary`, `--destructive`, `--radius`, … mapped into Tailwind `@theme`). Add only what's missing: `--surface-2`, and `--live` as an alias of `--accent` (one accent color). Set `--radius` so `--radius-sm`/`--radius-md` land at 8 px/12 px; put Inter first in `--font-sans`. Dark is the default theme (`.dark` on `<html>`), light stays available. Do not create a parallel token file.
 - `src/components/ui/{Button,Input,Textarea,Avatar,Card,Tabs,Dialog,Badge,Toast,Spinner}.btsx` wrapping `@octanejs/base-ui` where it has the primitive.
-- `src/components/shell/{AppShell,NavRail,BottomNav,DiscoveryRail}.btsx`; `src/App.btsx` renders the shell + route outlet; route table in `src/routes.ts` with placeholder pages for Home, Explore, Live, Notifications, Bookmarks, Profile, Create, Go Live, Settings, 404.
+- `src/lib/errors.ts`: `errorMessage(code: ErrorCode | string | undefined): string` mapping every Convex error code (see Conventions) to a short friendly message, plus a generic fallback; `Toast` uses it. Later tasks only refine copy.
+- `src/components/shell/{AppShell,NavRail,BottomNav,DiscoveryRail}.btsx`; `src/App.btsx` renders the shell + route outlet. Route table in `src/routes.ts`: each entry `{ path, page, auth: "required" | "optional", nav?: { label, icon } }`. Use the paths later tasks need: `/` Home (required), `/explore` (optional), `/live` (optional), `/notifications` (required), `/bookmarks` (required), `/u/:username` Profile (optional), `/creator/go-live` Go Live (required), `/settings` (required), `/login` and `/register` (optional), 404. "Create" is a nav button that will open the composer dialog (Task 9), not a route. Pages are placeholders; Task 3's sign-in guard reads the `auth` flag.
 - Below 768 px: single column, bottom nav, discovery rail hidden.
 
 **Tests**
+- `src/lib/errors.vitest.ts`: every `ErrorCode` has a non-empty message; unknown code → generic fallback.
 - `router.vitest.ts`: `matchRoute("/u/:username", "/u/ana")` → `{ username: "ana" }`; `matchRoute("/u/:username", "/u")` → `null`; `"/u/ana/"` matches; params are URI-decoded.
 
 **You can test**

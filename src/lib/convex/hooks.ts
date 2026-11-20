@@ -76,9 +76,10 @@ const SKIPPED_PAGES = new PaginatedQueryStore<never>(() => () => {}, 0)
 
 /**
  * A live, growing list. Starts with `initialNumItems`; `loadMore(n)` adds a page of `n`.
- * Every loaded page stays live (its own subscription, keyed by cursor) and results
- * concatenate in order. Status: `loading` (first page) → `canLoadMore` ⇄ `loadingMore`
- * → `exhausted`. Pass `'skip'` to not subscribe. Errors are thrown during render.
+ * Every loaded page stays live (its own subscription, keyed by cursor, pinned at its end
+ * cursor once a later page exists) and results concatenate in order. Status: `loading`
+ * (first page) → `canLoadMore` ⇄ `loadingMore` → `exhausted`. Pass `'skip'` to not
+ * subscribe. A failing page's error is thrown during render until that page answers again.
  */
 export function usePaginatedQuery<Q extends PaginatedQueryReference>(
   query: Q,
@@ -88,8 +89,9 @@ export function usePaginatedQuery<Q extends PaginatedQueryReference>(
   const key = args === 'skip' ? 'skip' : `${queryKey(query, args as Record<string, Value>)}:${opts.initialNumItems}`
   const store = useMemo((): PaginatedQueryStore<PaginatedQueryItem<Q>> => {
     if (args === 'skip') return SKIPPED_PAGES
-    return new PaginatedQueryStore<PaginatedQueryItem<Q>>((cursor, numItems, onResult, onError) => {
-      const pageArgs = { ...args, paginationOpts: { cursor, numItems } } as FunctionArgs<Q>
+    return new PaginatedQueryStore<PaginatedQueryItem<Q>>(({ cursor, numItems, endCursor }, onResult, onError) => {
+      const paginationOpts = endCursor === null ? { cursor, numItems } : { cursor, numItems, endCursor }
+      const pageArgs = { ...args, paginationOpts } as FunctionArgs<Q>
       return convex.onUpdate(query, pageArgs, (result) => onResult(result as FunctionReturnType<Q>), onError)
     }, opts.initialNumItems)
   }, [key])

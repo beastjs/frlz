@@ -18,6 +18,7 @@ import { useRoute } from '@/lib/router'
 import BottomNav from './BottomNav.btsx'
 import DiscoveryRail from './DiscoveryRail.btsx'
 import NavRail from './NavRail.btsx'
+import UserMenu from './UserMenu.btsx'
 import { TOP_BAR_ITEMS, isActive } from './nav'
 
 // Three columns from 1024 px (nav | main | discovery), two from 768 px (no discovery),
@@ -38,6 +39,8 @@ div(className='min-h-dvh bg-background text-foreground')
       each item in TOP_BAR_ITEMS key item.path
         Link(href={item.href} className={ICON_LINK_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
           Icon(name={item.icon} size={22})
+      // Phones have no NavRail: the account menu (or Sign in) lives here.
+      UserMenu(placement='bar')
   div(className='flex w-full justify-center')
     NavRail(onCreate={openComposer})
     main(className='min-w-0 flex-1 pb-(--bottom-nav-height) md:max-w-[600px] md:border-x md:border-border')

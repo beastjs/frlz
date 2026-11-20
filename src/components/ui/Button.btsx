@@ -14,6 +14,7 @@ module
     form?: string
     onClick?: (event: MouseEvent) => void
     'aria-label'?: string
+    'aria-describedby'?: string
     children?: OctaneNode
   }
 
@@ -21,7 +22,7 @@ import { Button as BaseButton } from '@octanejs/base-ui/button'
 import Spinner from './Spinner.btsx'
 import { buttonClass } from './variants'
 
-props { variant = 'primary', size = 'md', type = 'button', disabled = false, pending = false, className, title, form, onClick, 'aria-label': ariaLabel, children }: ButtonProps
+props { variant = 'primary', size = 'md', type = 'button', disabled = false, pending = false, className, title, form, onClick, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy, children }: ButtonProps
 
 setup
   const handleClick = (event: MouseEvent) => {
@@ -40,6 +41,7 @@ BaseButton(
   ~ form={form}
   ~ onClick={handleClick}
   ~ aria-label={ariaLabel}
+  ~ aria-describedby={ariaDescribedBy}
   ~ aria-busy={pending || undefined}
   ~ )
   if pending

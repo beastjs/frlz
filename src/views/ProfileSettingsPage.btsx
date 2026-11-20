@@ -5,7 +5,9 @@ module
 
 import { useId, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
+import type { Id } from '../../convex/_generated/dataModel'
 import { BIO_MAX, DISPLAY_NAME_MAX, WEBSITE_MAX } from '../../convex/profiles/fields'
+import ImageUpload from '@/components/media/ImageUpload.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Input from '@/components/ui/Input.btsx'
@@ -14,34 +16,61 @@ import Textarea from '@/components/ui/Textarea.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { useMutation } from '@/lib/convex/hooks'
 import { errorCodeOf } from '@/lib/errors'
-import { fieldsFrom, profileChanges, profileFormErrors, type ProfileFields } from '@/lib/profile/editForm'
+import { fieldsFrom, profileChanges, profileFormErrors, reconcileForm, type ProfileFields } from '@/lib/profile/editForm'
+import { initials } from '@/lib/profile/display'
 import { profilePath } from '@/lib/profile/paths'
 import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
 
-// /settings/profile: display name, bio and website. Compared against your live profile,
-// so Save enables only when something changed and settles once the save lands.
+// /settings/profile: profile photo and cover (each saved as soon as it uploads), then
+// display name, bio and website. The form follows your live profile: with nothing
+// unsaved it shows the latest values; with unsaved edits it keeps them, says the
+// profile changed elsewhere, and Save sends only what you edited.
 // Field errors show after the first Save attempt; the bio counter shows all along.
 setup
   const { me } = useSession()
   const profile = me?.profile ?? null
   const id = useId()
   const ids = { displayName: `${id}-name`, bio: `${id}-bio`, bioCount: `${id}-bio-count`, website: `${id}-website`, error: `${id}-error` }
-  const [fields, setFields] = useState<ProfileFields>(() => fieldsFrom(profile ?? { displayName: '' }))
+  const [form, setForm] = useState(() => {
+    const initial = fieldsFrom(profile ?? { displayName: '' })
+    return { base: initial, fields: initial }
+  })
   const [attempted, setAttempted] = useState(false)
   const [pending, setPending] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
   const updateMe = useMutation(api.users.updateMe)
 
-  const saved = profile === null ? fields : fieldsFrom(profile)
-  const changes = profileChanges(saved, fields)
+  const live = profile === null ? form.base : fieldsFrom(profile)
+  const sync = reconcileForm(form, live)
+  const fields = sync.fields
+  const changes = profileChanges(sync.base, fields)
   const dirty = Object.keys(changes).length > 0
   const errors = attempted ? profileFormErrors(fields) : {}
   const bioLength = fields.bio.trim().length
 
   const set = (key: keyof ProfileFields) => (value: string) => {
-    setFields((current) => ({ ...current, [key]: value }))
+    setForm((current) => {
+      const next = reconcileForm(current, live)
+      return { base: next.base, fields: { ...next.fields, [key]: value } }
+    })
     setServerError(null)
+  }
+
+  const loadLatest = () => {
+    setForm({ base: live, fields: live })
+    setAttempted(false)
+    setServerError(null)
+  }
+
+  const saveAvatar = async (avatarAssetId: Id<'media_assets'>) => {
+    await updateMe({ avatarAssetId })
+    toast.success('Profile photo updated')
+  }
+
+  const saveCover = async (coverAssetId: Id<'media_assets'>) => {
+    await updateMe({ coverAssetId })
+    toast.success('Cover updated')
   }
 
   const handleSubmit = async (event: SubmitEvent) => {
@@ -57,7 +86,11 @@ setup
     setPending(true)
     try {
       await updateMe(changes)
-      setFields((current) => ({ displayName: current.displayName.trim(), bio: current.bio.trim(), website: current.website.trim() }))
+      setForm((current) => {
+        const next = reconcileForm(current, live)
+        const trimmed = { displayName: next.fields.displayName.trim(), bio: next.fields.bio.trim(), website: next.fields.website.trim() }
+        return { base: { ...next.base, ...changes }, fields: trimmed }
+      })
       setAttempted(false)
       toast.success('Profile saved')
     } catch (err) {
@@ -75,57 +108,72 @@ PageHeader(title='Edit profile')
   if profile
     Link(href={profilePath(profile.username)} className={buttonClass('ghost', 'sm')}) View profile
 if profile
-  form(noValidate={true} onSubmit={handleSubmit} className='mx-auto flex w-full max-w-md flex-col gap-5 px-4 pb-16 pt-6')
-    div(className='flex flex-col gap-1.5')
-      label(htmlFor={ids.displayName} className={LABEL_CLASS}) Display name
-      Input(
-        ~ id={ids.displayName}
-        ~ name='displayName'
-        ~ value={fields.displayName}
-        ~ onValueChange={set('displayName')}
-        ~ autoComplete='name'
-        ~ maxLength={DISPLAY_NAME_MAX}
-        ~ invalid={errors.displayName !== undefined}
-        ~ aria-describedby={errors.displayName ? `${ids.displayName}-error` : undefined}
+  div(className='mx-auto flex w-full max-w-md flex-col gap-6 px-4 pb-16 pt-6')
+    section(aria-label='Photos' className='flex flex-col gap-5 border-b border-border pb-6')
+      ImageUpload(
+        ~ label='Profile photo'
+        ~ noun='photo'
+        ~ shape='avatar'
+        ~ currentUrl={profile.avatarUrl}
+        ~ fallback={initials(profile.displayName)}
+        ~ onUploaded={saveAvatar}
         ~ )
-      if errors.displayName
-        p(id={`${ids.displayName}-error`} className={ERROR_CLASS}) #{errors.displayName}
-    div(className='flex flex-col gap-1.5')
-      div(className='flex items-baseline justify-between gap-3')
-        label(htmlFor={ids.bio} className={LABEL_CLASS}) Bio
-        span(id={ids.bioCount} className={[HINT_CLASS, 'tabular-nums', bioLength > BIO_MAX ? 'text-destructive' : '']}) #{bioLength}/#{BIO_MAX}
-      Textarea(
-        ~ id={ids.bio}
-        ~ name='bio'
-        ~ value={fields.bio}
-        ~ onValueChange={set('bio')}
-        ~ rows={3}
-        ~ placeholder='A line or two about you'
-        ~ invalid={errors.bio !== undefined}
-        ~ aria-describedby={errors.bio ? `${ids.bioCount} ${ids.bio}-error` : ids.bioCount}
-        ~ )
-      if errors.bio
-        p(id={`${ids.bio}-error`} className={ERROR_CLASS}) #{errors.bio}
-    div(className='flex flex-col gap-1.5')
-      label(htmlFor={ids.website} className={LABEL_CLASS}) Website
-      Input(
-        ~ id={ids.website}
-        ~ name='website'
-        ~ type='url'
-        ~ inputMode='url'
-        ~ value={fields.website}
-        ~ onValueChange={set('website')}
-        ~ autoComplete='url'
-        ~ autoCapitalize='none'
-        ~ spellCheck={false}
-        ~ placeholder='https://'
-        ~ maxLength={WEBSITE_MAX}
-        ~ invalid={errors.website !== undefined}
-        ~ aria-describedby={errors.website ? `${ids.website}-error` : undefined}
-        ~ )
-      if errors.website
-        p(id={`${ids.website}-error`} className={ERROR_CLASS}) #{errors.website}
-    if serverError
-      p(id={ids.error} role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{serverError}
-    div(className='flex justify-end')
-      Button(type='submit' pending={pending} disabled={!dirty && !pending}) Save
+      ImageUpload(label='Cover image' noun='cover' shape='cover' currentUrl={profile.coverUrl} onUploaded={saveCover})
+    form(noValidate={true} onSubmit={handleSubmit} className='flex flex-col gap-5')
+      div(className='flex flex-col gap-1.5')
+        label(htmlFor={ids.displayName} className={LABEL_CLASS}) Display name
+        Input(
+          ~ id={ids.displayName}
+          ~ name='displayName'
+          ~ value={fields.displayName}
+          ~ onValueChange={set('displayName')}
+          ~ autoComplete='name'
+          ~ maxLength={DISPLAY_NAME_MAX}
+          ~ invalid={errors.displayName !== undefined}
+          ~ aria-describedby={errors.displayName ? `${ids.displayName}-error` : undefined}
+          ~ )
+        if errors.displayName
+          p(id={`${ids.displayName}-error`} className={ERROR_CLASS}) #{errors.displayName}
+      div(className='flex flex-col gap-1.5')
+        div(className='flex items-baseline justify-between gap-3')
+          label(htmlFor={ids.bio} className={LABEL_CLASS}) Bio
+          span(id={ids.bioCount} className={[HINT_CLASS, 'tabular-nums', bioLength > BIO_MAX ? 'text-destructive' : '']}) #{bioLength}/#{BIO_MAX}
+        Textarea(
+          ~ id={ids.bio}
+          ~ name='bio'
+          ~ value={fields.bio}
+          ~ onValueChange={set('bio')}
+          ~ rows={3}
+          ~ placeholder='A line or two about you'
+          ~ invalid={errors.bio !== undefined}
+          ~ aria-describedby={errors.bio ? `${ids.bioCount} ${ids.bio}-error` : ids.bioCount}
+          ~ )
+        if errors.bio
+          p(id={`${ids.bio}-error`} className={ERROR_CLASS}) #{errors.bio}
+      div(className='flex flex-col gap-1.5')
+        label(htmlFor={ids.website} className={LABEL_CLASS}) Website
+        Input(
+          ~ id={ids.website}
+          ~ name='website'
+          ~ type='url'
+          ~ inputMode='url'
+          ~ value={fields.website}
+          ~ onValueChange={set('website')}
+          ~ autoComplete='url'
+          ~ autoCapitalize='none'
+          ~ spellCheck={false}
+          ~ placeholder='https://'
+          ~ maxLength={WEBSITE_MAX}
+          ~ invalid={errors.website !== undefined}
+          ~ aria-describedby={errors.website ? `${ids.website}-error` : undefined}
+          ~ )
+        if errors.website
+          p(id={`${ids.website}-error`} className={ERROR_CLASS}) #{errors.website}
+      if sync.stale
+        div(className='flex items-start justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2.5 text-sm transition-opacity duration-200 ease-out starting:opacity-0')
+          p(role='status' className='text-muted-foreground') Your profile was changed somewhere else. Saving updates only the fields you edited; Load latest discards your edits.
+          Button(variant='ghost' size='sm' onClick={loadLatest}) Load latest
+      if serverError
+        p(id={ids.error} role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{serverError}
+      div(className='flex justify-end')
+        Button(type='submit' pending={pending} disabled={!dirty && !pending}) Save

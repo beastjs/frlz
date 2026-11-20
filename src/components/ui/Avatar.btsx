@@ -19,15 +19,8 @@ module
     xl: 'size-24 text-2xl',
   } as const satisfies Record<AvatarSize, string>
 
-  const initials = (name: string) =>
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((word) => word[0]?.toUpperCase() ?? '')
-      .join('')
-
 import { Avatar as BaseAvatar } from '@octanejs/base-ui/avatar'
+import { initials } from '@/lib/profile/display'
 import { cn } from '@/lib/utils'
 
 // The root carries the name (role img + label) whether the photo or the initials show,

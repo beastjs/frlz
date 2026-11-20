@@ -1,6 +1,13 @@
 {
   "version": 2,
   "skills": {
+    "beast": {
+      "source": "phtn/beast-skill",
+      "commit": "7c241a86f19c166e3a01073533e58c5f5e67b165",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "2701434b8b4ee7d505df52e173f675acf09533e98258fe5def4b765b83a7f4f5"
+    },
     "convex": {
       "source": "convex/agent-skills",
       "commit": "b32286cad1672916953ece2692535f72013f55d2",

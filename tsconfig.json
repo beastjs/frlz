@@ -27,6 +27,9 @@
     "src",
     "rsbuild.config.ts"
   ],
+  "exclude": [
+    "src/lib/consoles/route-trees.ts"
+  ],
   "tsrx": {
     "compiler": "octane"
   }

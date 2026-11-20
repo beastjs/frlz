@@ -7,9 +7,10 @@ module
     children?: OctaneNode
   }
 
-// Sticky title bar at the top of the main column.
+// Sticky title bar at the top of the main column. The h1 takes focus after each route
+// change (App.btsx), so it is focusable from script only and shows no ring.
 props { title, children }: PageHeaderProps
 
 header(className='sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md')
-  h1(className='truncate text-lg font-semibold tracking-tight') #{title}
+  h1(tabIndex={-1} className='truncate text-lg font-semibold tracking-tight outline-none') #{title}
   | #{children}

@@ -48,8 +48,8 @@ describe("buildPath", () => {
 describe("resolveRoute", () => {
   const page = () => {};
   const routes: RouteDef[] = [
-    { path: "/", page, auth: "required" },
-    { path: "/u/:username", page, auth: "optional" },
+    { path: "/", page, title: "Home", auth: "required" },
+    { path: "/u/:username", page, title: "Profile", auth: "optional" },
   ];
 
   test("returns the first matching route with its params", () => {

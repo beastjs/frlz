@@ -1,0 +1,81 @@
+module
+  import type { RelationshipState } from '../../../convex/follows/types'
+
+  export interface FollowButtonProps {
+    username: string
+    isPrivate: boolean
+    /** The state to show: `useFollow`'s, which already includes a press in flight. */
+    state: RelationshipState
+    /** Signed out, the button is a link to sign in. */
+    signedIn: boolean
+    /** Follows, unfollows or cancels the request (`useFollow().press`). */
+    onPress: () => void
+    className?: string
+  }
+
+  // Wide enough for its longest label ("Follow back"), so swapping labels never moves
+  // the ⋯ button beside it.
+  const BUTTON_CLASS = 'mb-1 min-w-26'
+  const VARIANT = { follow: 'primary', requested: 'secondary', following: 'secondary' } as const
+  const TITLE = { follow: undefined, requested: 'Cancel request', following: 'Unfollow' } as const
+
+  // The new label fades in from a slight blur (150 ms, strong ease-out) while the
+  // background crossfades (the button's own 150 ms colour transition), so Follow →
+  // Following reads as one button changing, not two swapping. Reduced motion: fade only.
+  const LABEL_CLASS = 'transition-[opacity,filter] duration-150 ease-out starting:opacity-0 starting:blur-[2px] motion-reduce:starting:blur-none'
+
+import { useState } from 'octane'
+import Button from '@/components/ui/Button.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { signInPath } from '@/lib/auth/guard'
+import { followButtonView, needsUnfollowConfirm, unfollowCopy } from '@/lib/graph/follow'
+import { useRoute } from '@/lib/router'
+import { cn } from '@/lib/utils'
+
+// Follow / Follow back / Requested / Following. A press changes the label at once
+// (`useFollow`); Following unfollows and Requested cancels the request. Unfollowing a
+// private account asks first. Nothing renders on your own profile or across a block.
+props { username, isPrivate, state, signedIn, onPress, className }: FollowButtonProps
+
+setup
+  const { path } = useRoute()
+  const view = followButtonView(state)
+  const [confirming, setConfirming] = useState(false)
+  const copy = unfollowCopy(username)
+
+  const handleClick = () => {
+    if (needsUnfollowConfirm(state, isPrivate)) setConfirming(true)
+    else onPress()
+  }
+
+  const handleConfirm = () => {
+    setConfirming(false)
+    onPress()
+  }
+
+if view
+  fragment
+    if signedIn
+      Button(
+        ~ variant={VARIANT[view.kind]}
+        ~ size='sm'
+        ~ className={cn(BUTTON_CLASS, className)}
+        ~ title={TITLE[view.kind]}
+        ~ aria-label={`${view.label} @${username}`}
+        ~ onClick={handleClick}
+        ~ )
+        each label in [view.label] key label
+          span(className={LABEL_CLASS}) #{label}
+    else
+      Link(href={signInPath(path)} className={buttonClass('primary', 'sm', BUTTON_CLASS, className)} aria-label={`Sign in to follow @${username}`}) Follow
+    ConfirmDialog(
+      ~ open={confirming}
+      ~ onOpenChange={setConfirming}
+      ~ title={copy.title}
+      ~ description={copy.description}
+      ~ confirmLabel={copy.confirmLabel}
+      ~ tone='danger'
+      ~ onConfirm={handleConfirm}
+      ~ )

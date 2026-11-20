@@ -3,7 +3,7 @@ module
 
   export interface ProfileActionsProps {
     profile: ProfileView
-    /** You have blocked this account (`blocks.isBlocked`): the menu offers only Unblock. */
+    /** You have blocked this account (`follows.relationship`): the menu offers only Unblock. */
     blocked: boolean
   }
 

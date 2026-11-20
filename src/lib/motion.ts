@@ -1,5 +1,5 @@
 // Small imperative animations (WAAPI: off the main thread, no library). Each respects
-// prefers-reduced-motion by doing nothing: the state change itself still shows.
+// prefers-reduced-motion: movement is dropped, and the state change itself still shows.
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -22,4 +22,17 @@ export function shake(element: Element | null): void {
     ],
     { duration: 300, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
   )
+}
+
+/**
+ * A count that just changed rolls in from the direction it moved: up when it grew,
+ * down when it shrank (200 ms, strong ease-out). State indication for follower counts,
+ * which change a few times a visit at most. Reduced motion keeps a plain fade.
+ */
+export function rollCount(element: Element | null, direction: 1 | -1): void {
+  if (element === null) return
+  for (const running of element.getAnimations()) running.cancel()
+  const from = prefersReducedMotion() ? { opacity: 0 } : { opacity: 0, transform: `translateY(${direction * 40}%)` }
+  const to = prefersReducedMotion() ? { opacity: 1 } : { opacity: 1, transform: 'translateY(0)' }
+  element.animate([from, to], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
 }

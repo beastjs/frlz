@@ -14,7 +14,6 @@ import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQuery } from '@/lib/convex/hooks'
-import { profileContentHidden } from '@/lib/graph/privacy'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useRoute } from '@/lib/router'
 import { profileTitle } from '@/lib/routeTitle'
@@ -25,20 +24,21 @@ import { useSession } from '@/stores/session'
 // /u/:username — anyone's profile, live: edits show here without a reload. The tab
 // reads "<Display name> (@username) · freshpic" once the profile has loaded.
 // The server returns null for a missing or deleted account and to someone the owner
-// blocked, so the null state stays neutral. Someone you blocked keeps their header and
-// shows "You blocked" with Unblock (`blocks.isBlocked`) in place of their content.
-// A private account shows its header to everyone and its content to followers only.
+// blocked, so the null state stays neutral. Everything else about what you may see
+// comes from `follows.relationship`: someone you blocked keeps their header and shows
+// "You blocked" with Unblock in place of their content, and a private account shows
+// its header to everyone and its content to the owner and followers
+// (`canViewContent`).
 setup
   const { path, params } = useRoute()
   const username = params.username ?? ''
   const { status, me } = useSession()
   const profile = useQuery(api.users.getByUsername, { username })
   const title = profile ? profileTitle(profile.displayName, profile.username) : null
-  const blockedArgs = me !== null && profile && !profile.isSelf ? { userId: profile.userId } : 'skip'
-  const blockedQuery = useQuery(api.blocks.isBlocked, blockedArgs)
-  // undefined while it can't be told yet (session loading, or the check in flight): the
-  // content area then waits rather than flashing posts before "You blocked".
-  const blocked = blockedArgs !== 'skip' ? blockedQuery : status === 'loading' ? undefined : false
+  const relationshipQuery = useQuery(api.follows.relationship, profile ? { userId: profile.userId } : 'skip')
+  // undefined while it can't be told yet (session loading, or the query in flight): the
+  // content area then waits rather than flashing posts before "You blocked" or "private".
+  const relationship = status === 'loading' ? undefined : relationshipQuery
   const [unblocking, setUnblocking] = useState(false)
   const unblock = useMutation(api.blocks.unblock)
 
@@ -76,8 +76,10 @@ elseif profile === null
 else
   fragment
     PageHeader(title={profile.displayName})
-    ProfileHeader(profile={profile} signedIn={me !== null} blocked={blocked === true})
-    if blocked === true
+    ProfileHeader(profile={profile} signedIn={me !== null} relationship={relationship})
+    if relationship === undefined
+      div(aria-hidden={true} className='min-h-40')
+    elseif relationship.state === 'blocked'
       section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
         div(className={STATE_ICON_CLASS})
           Icon(name='ban' size={22})
@@ -86,14 +88,15 @@ else
         div(className='mt-6 flex gap-2')
           Button(variant='secondary' size='sm' pending={unblocking} onClick={handleUnblock}) Unblock
           Link(href={BLOCKED_SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Blocked accounts
-    elseif blocked === undefined
-      div(aria-hidden={true} className='min-h-40')
-    elseif profileContentHidden(profile)
+    elseif !relationship.canViewContent
       section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
         div(className={STATE_ICON_CLASS})
           Icon(name='lock' size={22})
         p(className='mt-4 text-sm font-medium') This account is private
-        p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see their posts, lives and replays.`}
+        if relationship.state === 'requested'
+          p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`You asked to follow @${profile.username}. Their posts, lives and replays show up here once they accept.`}
+        else
+          p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see their posts, lives and replays.`}
         if me === null
           Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', 'mt-6')}) Sign in
     else

@@ -15,14 +15,10 @@ module
     onAction: (profile: ProfileView) => Promise<void>
   }
 
-  // A row leaves by folding its height to zero while it fades (200 ms, strong ease-out),
-  // so the rows below slide up instead of jumping. Reduced motion keeps the fade only.
-  // New rows fade in.
-  const ROW_CLASS = 'grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:opacity-0 data-[leaving]:grid-rows-[0fr] data-[leaving]:opacity-0 motion-reduce:transition-opacity'
-
 import { useState } from 'octane'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
+import { LEAVING_ROW_CLASS } from '@/components/ui/variants'
 import { toast } from '@/lib/toast'
 
 // One section of /settings/blocked: a heading, what it means, and the accounts with one
@@ -62,7 +58,7 @@ section(aria-label={title} className='border-b border-border pb-2 pt-5')
     fragment
       ul(className='mt-2')
         each profile in items key profile.userId
-          li(className={ROW_CLASS} data-leaving={leaving.includes(profile.userId) || undefined})
+          li(className={LEAVING_ROW_CLASS} data-leaving={leaving.includes(profile.userId) || undefined})
             div(className='min-h-0 overflow-hidden')
               div(className='flex items-center gap-3 px-4 py-3')
                 Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})

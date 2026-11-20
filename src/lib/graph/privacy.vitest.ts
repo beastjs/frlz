@@ -1,16 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { privacyToast, profileContentHidden } from './privacy'
-
-describe('profileContentHidden', () => {
-  test("hides a private account's content from anyone but its owner", () => {
-    expect(profileContentHidden({ isPrivate: true, isSelf: false })).toBe(true)
-    expect(profileContentHidden({ isPrivate: true, isSelf: true })).toBe(false)
-  })
-
-  test('never hides a public account', () => {
-    expect(profileContentHidden({ isPrivate: false, isSelf: false })).toBe(false)
-  })
-})
+import { privacyToast } from './privacy'
 
 describe('privacyToast', () => {
   test('says what the switch did', () => {

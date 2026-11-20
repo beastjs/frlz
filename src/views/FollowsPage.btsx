@@ -1,0 +1,97 @@
+module
+  import type { FollowsList } from '@/lib/graph/follow'
+
+  const PAGE_SIZE = 20
+  const STATE_CLASS = 'flex flex-col items-center px-6 py-16 text-center'
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+  const TAB_CLASS = 'flex h-12 flex-1 items-center justify-center border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-foreground aria-[current=page]:text-foreground'
+
+  const LISTS = [
+    { value: 'followers', label: 'Followers' },
+    { value: 'following', label: 'Following' },
+  ] as const satisfies readonly { value: FollowsList; label: string }[]
+
+  const EMPTY: Record<FollowsList, { self: string; other: (username: string) => string }> = {
+    followers: { self: "When people follow you, they're listed here.", other: (u) => `When people follow @${u}, they're listed here.` },
+    following: { self: "When you follow people, they're listed here.", other: (u) => `When @${u} follows people, they're listed here.` },
+  }
+
+import { api } from '../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import PersonRow from '@/components/follows/PersonRow.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
+import { FOLLOWING_ROUTE, followsPath } from '@/lib/graph/follow'
+import { profilePath } from '@/lib/profile/paths'
+import { matchRoute, useRoute } from '@/lib/router'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import { useSession } from '@/stores/session'
+
+// /u/:username/followers and /u/:username/following: the people on either side of
+// someone's follows, newest first, loading more as you scroll. A private account's
+// lists are for its owner and followers, like its posts (`canViewContent`).
+setup
+  const { path, params } = useRoute()
+  const username = params.username ?? ''
+  const list: FollowsList = matchRoute(FOLLOWING_ROUTE, path) !== null ? 'following' : 'followers'
+  const { status } = useSession()
+  const profile = useQuery(api.users.getByUsername, { username })
+  const relationshipQuery = useQuery(api.follows.relationship, profile ? { userId: profile.userId } : 'skip')
+  const relationship = status === 'loading' ? undefined : relationshipQuery
+  const listArgs = profile && relationship?.canViewContent === true ? { userId: profile.userId } : 'skip'
+  const people = usePaginatedQuery(list === 'followers' ? api.follows.listFollowers : api.follows.listFollowing, listArgs, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(people.status, people.loadMore, PAGE_SIZE)
+  const loading = profile === undefined || relationship === undefined || (listArgs !== 'skip' && people.status === 'loading')
+
+if profile === null
+  fragment
+    PageHeader(title='Profile')
+    section(className={STATE_CLASS})
+      div(className={STATE_ICON_CLASS})
+        Icon(name='user' size={22})
+      p(className='mt-4 text-sm font-medium') This account isn't available
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') There's no #{`@${username}`} you can view. Check the spelling and try again.
+      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+else
+  fragment
+    PageHeader(title={profile?.displayName ?? `@${username}`})
+      Link(href={profilePath(username)} className={buttonClass('ghost', 'sm')}) Profile
+    nav(aria-label='Follows' className='flex border-b border-border')
+      each item in LISTS key item.value
+        Link(href={followsPath(username, item.value)} replace={true} className={TAB_CLASS} aria-current={item.value === list ? 'page' : undefined}) #{item.label}
+    if loading
+      div(aria-busy={true} aria-label='Loading' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+        each row in [0, 1, 2] key row
+          div(className='flex items-center gap-3 px-4 py-3.5 motion-safe:animate-pulse')
+            div(className='size-10 rounded-full bg-surface-2')
+            div(className='flex-1')
+              div(className='h-4 w-32 rounded-sm bg-surface-2')
+              div(className='mt-1.5 h-3 w-20 rounded-sm bg-surface-2')
+    elseif profile && relationship && !relationship.canViewContent
+      section(className={STATE_CLASS})
+        div(className={STATE_ICON_CLASS})
+          Icon(name={relationship.state === 'blocked' ? 'ban' : 'lock'} size={22})
+        if relationship.state === 'blocked'
+          p(className='mt-4 text-sm font-medium') #{`You blocked @${profile.username}`}
+        else
+          fragment
+            p(className='mt-4 text-sm font-medium') This account is private
+            p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see who follows them and who they follow.`}
+    elseif people.results.length === 0
+      section(className={STATE_CLASS})
+        div(className={STATE_ICON_CLASS})
+          Icon(name='user' size={22})
+        p(className='mt-4 text-sm font-medium') #{list === 'followers' ? 'No followers yet' : 'Not following anyone yet'}
+        p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{profile?.isSelf ? EMPTY[list].self : EMPTY[list].other(username)}
+    else
+      fragment
+        ul(aria-label={list === 'followers' ? 'Followers' : 'Following'} className='py-1')
+          each person in people.results key person.userId
+            li(className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
+              PersonRow(profile={person})
+        div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+          if people.status === 'loadingMore'
+            Spinner(size={16})

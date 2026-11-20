@@ -52,3 +52,11 @@ export const DIALOG_POPUP_CLASS =
   'transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 ' +
   'data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-150 ' +
   'motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
+
+// A list row that leaves (an answered request, an unblocked account) folds its height to
+// zero while it fades (200 ms, strong ease-out), so the rows below slide up instead of
+// jumping; set `data-leaving` to start it. Reduced motion keeps the fade only. New rows
+// fade in. Put the row's content in a `min-h-0 overflow-hidden` child.
+export const LEAVING_ROW_CLASS =
+  'grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:opacity-0 ' +
+  'data-[leaving]:grid-rows-[0fr] data-[leaving]:opacity-0 motion-reduce:transition-opacity'

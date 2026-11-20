@@ -1,34 +1,49 @@
 module
+  import type { Relationship } from '../../../convex/follows/types'
   import type { ProfileView } from '../../../convex/profiles/types'
 
   export interface ProfileHeaderProps {
     profile: ProfileView
-    /** Signed-in viewers get the ⋯ menu (Mute, Block) on other people's profiles. */
+    /** Signed-in viewers get Follow and the ⋯ menu (Mute, Block); signed out, Follow leads to sign in. */
     signedIn: boolean
-    /** The viewer has blocked this account: the ⋯ menu offers Unblock. */
-    blocked: boolean
+    /** `follows.relationship` for this profile; undefined while it loads. */
+    relationship: Relationship | undefined
   }
 
-  // Follow counts arrive with follows (Task 7) and post counts with posts (Task 9).
-  const COUNTS = [
-    { label: 'Posts', value: 0 },
-    { label: 'Followers', value: 0 },
-    { label: 'Following', value: 0 },
-  ] as const
+  // One pending request is enough to show the Requests button.
+  const FIRST_REQUEST = { paginationOpts: { numItems: 1, cursor: null } }
 
+import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
+import FollowButton from '@/components/follows/FollowButton.btsx'
+import FollowCount from '@/components/follows/FollowCount.btsx'
 import ProfileActions from '@/components/profile/ProfileActions.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
+import Badge from '@/components/ui/Badge.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
+import { useQuery, useQueryState } from '@/lib/convex/hooks'
+import { countNoun, followsPath, followsYou, REQUESTS_PATH } from '@/lib/graph/follow'
+import { useFollow } from '@/lib/graph/useFollow'
 import { displayUrl } from '@/lib/profile/display'
 import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
 
-// Cover, avatar overlapping it, names, bio, website and counts. Your own profile gets
-// an Edit profile button; signed-in visitors get the ⋯ menu (Follow joins it later).
+// Cover, avatar overlapping it, names, bio, website and live counts. Your own profile
+// gets Edit profile (and Requests while someone is waiting); other people's get Follow
+// and the ⋯ menu. Follower and following counts open their lists when you may see them.
 // The page's h1 (PageHeader) already carries the display name, so the name here is not
 // another heading.
-props { profile, signedIn, blocked }: ProfileHeaderProps
+props { profile, signedIn, relationship }: ProfileHeaderProps
+
+setup
+  const counts = useQuery(api.follows.counts, { userId: profile.userId })
+  const follow = useFollow(profile, relationship?.state)
+  // Optional: if it fails (a suspended account, say), the button just stays hidden.
+  const requests = useQueryState(api.follows.listRequests, profile.isSelf ? FIRST_REQUEST : 'skip')
+  const hasRequests = (requests.value?.page.length ?? 0) > 0
+  const blocked = relationship?.state === 'blocked'
+  const listHref = relationship?.canViewContent === true ? (list: 'followers' | 'following') => followsPath(profile.username, list) : () => null
+  const followers = counts === undefined ? undefined : Math.max(0, counts.followers + follow.followerDelta)
 
 section(aria-label='Profile')
   div(className='relative h-32 overflow-hidden bg-gradient-to-br from-surface-2 via-surface to-background sm:h-44')
@@ -38,9 +53,18 @@ section(aria-label='Profile')
     div(className='-mt-10 flex items-end justify-between gap-3 sm:-mt-12')
       Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
       if profile.isSelf
-        Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
-      elseif signedIn
-        ProfileActions(profile={profile} blocked={blocked})
+        div(className='flex items-end gap-2')
+          if hasRequests
+            Link(href={REQUESTS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')} aria-label='Follow requests, some waiting')
+              | Requests
+              span(className='size-1.5 rounded-full bg-accent' aria-hidden={true})
+          Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
+      else
+        div(className='flex items-end gap-2')
+          if follow.state !== undefined
+            FollowButton(username={profile.username} isPrivate={profile.isPrivate} state={follow.state} signedIn={signedIn} onPress={follow.press})
+          if signedIn
+            ProfileActions(profile={profile} blocked={blocked})
     div(className='mt-3 min-w-0')
       div(className='flex items-center gap-1.5')
         p(className='truncate text-xl font-semibold tracking-tight') #{profile.displayName}
@@ -50,7 +74,10 @@ section(aria-label='Profile')
         if profile.isPrivate
           span(className='text-muted-foreground')
             Icon(name='lock' size={16} label='Private account')
-      p(className='truncate text-sm text-muted-foreground') #{`@${profile.username}`}
+      div(className='flex min-w-0 items-center gap-2')
+        p(className='truncate text-sm text-muted-foreground') #{`@${profile.username}`}
+        if follow.state !== undefined && followsYou(follow.state)
+          Badge(className='shrink-0 opacity-100 transition-opacity duration-150 ease-out starting:opacity-0') Follows you
     if profile.bio
       p(className='mt-3 whitespace-pre-line break-words text-[15px] leading-6') #{profile.bio}
     if profile.website
@@ -62,8 +89,8 @@ section(aria-label='Profile')
         ~ )
         Icon(name='link' size={14})
         span(className='truncate') #{displayUrl(profile.website)}
-    dl(className='mt-4 flex gap-5 pb-4 text-sm')
-      each count in COUNTS key count.label
-        div(className='flex gap-1')
-          dt(className='order-2 text-muted-foreground') #{count.label}
-          dd(className='order-1 font-semibold tabular-nums') #{count.value}
+    // Post counts arrive with posts (Task 9).
+    div(className='mt-3 flex flex-wrap gap-x-5 pb-3 text-sm')
+      FollowCount(value={0} label='Posts' href={null})
+      FollowCount(value={followers} label={countNoun(followers, 'Follower', 'Followers')} href={listHref('followers')})
+      FollowCount(value={counts?.following} label='Following' href={listHref('following')})

@@ -1,0 +1,30 @@
+module
+  import type { OctaneNode } from 'octane'
+  import type { ProfileView } from '../../../convex/profiles/types'
+
+  export interface PersonRowProps {
+    profile: ProfileView
+    /** Trailing actions, e.g. Accept / Decline. */
+    children?: OctaneNode
+  }
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { profilePath } from '@/lib/profile/paths'
+
+// One person in a list: avatar, name and @username, linking to their profile, with
+// room for actions on the right.
+props { profile, children }: PersonRowProps
+
+div(className='flex items-center gap-3 px-4 py-2')
+  Link(href={profilePath(profile.username)} className='-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-1.5 outline-none transition-colors duration-150 hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent')
+    Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})
+    div(className='min-w-0')
+      div(className='flex items-center gap-1')
+        p(className='truncate text-sm font-medium') #{profile.displayName}
+        if profile.verified
+          span(className='shrink-0 text-accent')
+            Icon(name='badge-check' size={14} label='Verified')
+      p(className='truncate text-[13px] text-muted-foreground') #{`@${profile.username}`}
+  | #{children}

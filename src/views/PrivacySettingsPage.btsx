@@ -1,10 +1,12 @@
 import { useId, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Switch from '@/components/ui/Switch.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { useMutation } from '@/lib/convex/hooks'
+import { REQUESTS_PATH } from '@/lib/graph/follow'
 import { privacyToast } from '@/lib/graph/privacy'
 import { SETTINGS_PATH } from '@/lib/settings/paths'
 import { toast } from '@/lib/toast'
@@ -53,3 +55,6 @@ if profile
     div(className='px-1 text-[13px] leading-5 text-muted-foreground')
       p Anyone can still find you and see your name, photo, bio and website.
       p(className='mt-2') When you're private, people ask to follow you and you choose who to accept. People who already follow you keep seeing your posts.
+    Link(href={REQUESTS_PATH} className='flex h-12 items-center justify-between rounded-md border border-border bg-surface px-4 text-sm font-medium outline-none transition-colors duration-150 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent')
+      | Follow requests
+      Icon(name='arrow-right' size={16} className='text-muted-foreground')

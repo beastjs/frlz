@@ -27,7 +27,7 @@ export const me = query({
  * A profile by username, in any case, or null when nobody holds it, the account is
  * deleted, or the owner has blocked the viewer. A blocker still gets the profile of
  * someone they blocked (the page shows "You blocked" and Unblock, from
- * `blocks.isBlocked`); its content stays hidden (`lib/visibility`). Public: signed-out
+ * `follows.relationship`); its content stays hidden (`lib/visibility`). Public: signed-out
  * visitors may call it; `isSelf` tells the owner apart.
  */
 export const getByUsername = query({

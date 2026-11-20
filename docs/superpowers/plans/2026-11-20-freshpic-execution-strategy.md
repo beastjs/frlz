@@ -321,9 +321,10 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** private accounts, blocking and muting, and the single visibility rulebook every later feature uses.
 
 **Backend**
-- `convex/graph/schema.ts`: `follows` (`followerId`, `followingId`, `createdAt`; indexes `by_follower`, `by_following`, `by_pair`), `follow_requests` (`fromId`, `toId`, `createdAt`; indexes `by_to`, `by_pair`), `blocks` (`blockerId`, `blockedId`; indexes `by_blocker`, `by_pair`), `muted_users` (`muterId`, `mutedId`; indexes `by_muter`, `by_pair`), `user_settings` (`userId`, `isPrivate`; index `by_user`). Keep `profiles.isPrivate` in sync for display.
-- `convex/lib/visibility.ts`: `isFollowing(ctx, follower, following): Promise<boolean>`, `isBlockedEither(ctx, a, b): Promise<boolean>`, `canViewProfileContent(ctx, viewer: Id<"users"> | null, owner): Promise<boolean>`, `canViewPost(ctx, viewer: Id<"users"> | null, post: { authorId; visibility; status; deletedAt? }): Promise<boolean>`.
-- `blocks.block({ userId })` (also deletes follows and pending requests both ways), `blocks.unblock`, `blocks.list`, `mutes.mute`, `mutes.unmute`, `mutes.list`, `settings.update({ isPrivate })`.
+- `convex/graph/schema.ts`: `follows` (`followerId`, `followingId`, `createdAt`; indexes `by_follower`, `by_following`, `by_pair`), `follow_requests` (`fromId`, `toId`, `createdAt`; indexes `by_to`, `by_pair`), `blocks` (`blockerId`, `blockedId`; indexes `by_blocker`, `by_pair`), `muted_users` (`muterId`, `mutedId`; indexes `by_muter`, `by_pair`). **No `user_settings` table:** account privacy lives only in `profiles.isPrivate` (Task 4).
+- `convex/graph/follows.ts`: `removeFollow(ctx, followerId, followingId): Promise<boolean>` — the one place a follow row is deleted (returns whether one existed). Block uses it; Task 7 adds counter updates inside it and routes unfollow through it.
+- `convex/lib/visibility.ts`: `isFollowing(ctx, follower, following): Promise<boolean>`, `isBlockedEither(ctx, a, b): Promise<boolean>`, `isMuted(ctx, muter, muted): Promise<boolean>`, `canViewProfileContent(ctx, viewer: Id<"users"> | null, owner): Promise<boolean>` (reads `profiles.isPrivate`), `canViewPost(ctx, viewer: Id<"users"> | null, post: { authorId; visibility; status; deletedAt? }): Promise<boolean>`. Status rules: `published` → normal visibility rules; `processing` / `failed` → author only; `removed` or `deletedAt` set → nobody (not even the author). Blocking either way → not visible. Muting never affects `canViewPost` (mutes only filter feeds and notifications later).
+- `blocks.block({ userId })` (also deletes follows via `removeFollow` and pending requests both ways; cannot block yourself → `VALIDATION`; idempotent), `blocks.unblock` (does not restore follows), `blocks.list({ paginationOpts })`, `mutes.mute`, `mutes.unmute`, `mutes.list({ paginationOpts })` (lists return `ProfileView` cards; pass `args.paginationOpts` unchanged via `paginationOptsValidator`), `settings.update({ isPrivate })` → writes `profiles.isPrivate`.
 - `users.getByUsername` returns `null` to a viewer in a block relationship.
 
 **Frontend**
@@ -332,8 +333,9 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - Profile overflow menu: Block / Mute (with confirm dialog).
 
 **Tests** (`convex/lib/visibility.test.ts`, `convex/graph/blocks.test.ts`)
-- `canViewPost matrix` — table-driven over viewer {anonymous, stranger, follower, author, blocked} × visibility {public, followers, private} × account {public, private}; plus `deleted or removed post is never visible` (Review Focus 2).
-- `block removes follows in both directions`; `blocked viewer gets null profile`.
+- `canViewPost matrix` — table-driven over viewer {anonymous, stranger, follower, author, blocked} × visibility {public, followers, private} × account {public, private}; plus status rows: `processing` and `failed` visible to the author only; `deleted or removed post is never visible`, even to the author (Review Focus 2).
+- `canViewProfileContent`: private account hides content from strangers and anonymous viewers, shows it to followers and the owner.
+- `block removes follows in both directions`; `block removes pending requests both ways`; `cannot block yourself`; `unblock does not restore follows`; `blocked viewer gets null profile`; `settings.update toggles profiles.isPrivate`.
 
 **You can test**
 - Account A blocks B: B can no longer open A's profile; A sees B in the blocked list and can unblock.
@@ -346,6 +348,8 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Backend**
 - Register Sharded Counter in `convex/convex.config.ts`.
 - `follows.follow({ userId })` → `{ status: "following" | "requested" }`, `follows.unfollow`, `follows.cancelRequest`, `follows.respondToRequest({ requestId, accept: boolean })`, `follows.listFollowers({ userId, paginationOpts })`, `follows.listFollowing(...)`, `follows.listRequests({ paginationOpts })`, `follows.counts({ userId })` → `{ followers, following }` (counter keys `followers:<id>`, `following:<id>`), `follows.relationship({ userId })` → `"none" | "following" | "requested" | "follows_you" | "mutual" | "blocked"`.
+- Route every follow deletion (unfollow, block) through Task 6's `removeFollow`, and update the follower/following counters inside it; add test `block decrements both counters`.
+- `respondToRequest(accept: true)` also calls `onFollowCreated`.
 - Internal hook `onFollowCreated(ctx, followerId, followingId)` in `convex/follows/hooks.ts` — no-op now; Task 10 adds feed backfill, Task 20 adds notifications.
 
 **Frontend**

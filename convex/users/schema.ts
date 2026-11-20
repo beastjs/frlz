@@ -1,0 +1,20 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const vUserRole = v.union(v.literal("user"), v.literal("moderator"), v.literal("admin"));
+export const vUserStatus = v.union(v.literal("active"), v.literal("suspended"), v.literal("deleted"));
+
+export const usersTables = {
+  // One row per Firebase account. `tokenIdentifier` is Convex's canonical identity key
+  // (issuer + subject); never parse it. `firebaseUid` comes from `identity.subject`.
+  users: defineTable({
+    tokenIdentifier: v.string(),
+    firebaseUid: v.string(),
+    email: v.optional(v.string()),
+    role: vUserRole,
+    status: vUserStatus,
+    /** Verified badge, granted by staff (not email verification). */
+    verified: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_token", ["tokenIdentifier"]),
+};

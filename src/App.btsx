@@ -1,0 +1,4 @@
+
+
+main(className='p-4')
+  img(src="/beast.svg" alt="Beast" width="28" height="28")

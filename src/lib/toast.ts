@@ -49,5 +49,7 @@ export const toast = {
   info: (title: string, description?: string) => show('info', title, description),
   /** Shows the friendly message for a thrown ConvexError (or a bare error code). */
   error: (error: unknown) => show('error', errorMessage(errorCodeOf(error))),
+  /** An error toast with your own copy (for errors that carry no Convex code). */
+  failure: (title: string, description?: string) => show('error', title, description),
   dismiss: (id?: string) => emit({ action: 'close', id }),
 }

@@ -3,9 +3,12 @@
 // with `useSession()`; main.ts calls `startSession()` once.
 import { useSyncExternalStore } from 'octane'
 import { api } from '../../convex/_generated/api'
+import { getRedirectResult } from 'firebase/auth'
+import { finishRedirectSignIn } from '@/lib/auth/redirectResult'
 import { connectConvexAuth, convex, disconnectConvexAuth } from '@/lib/convex/client'
-import { getCurrentUser, subscribeToAuthState } from '@/lib/firebase'
-import { consumeRedirectResult, signInWithGoogle as firebaseGoogleSignIn, signOutUser } from '@/lib/firebase/auth'
+import { auth, getCurrentUser, subscribeToAuthState } from '@/lib/firebase'
+import { rememberAccount } from '@/lib/firebase/accounts'
+import { signInWithGoogle as firebaseGoogleSignIn, signOutUser } from '@/lib/firebase/auth'
 import { toast } from '@/lib/toast'
 import { createSession, type SessionState } from './sessionCore'
 
@@ -23,6 +26,7 @@ const session = createSession({
     console.error('Session error', error)
     toast.error(error)
   },
+  log: (error) => console.error('Session error', error),
 })
 
 /** The vanilla store, for code outside components. */
@@ -34,8 +38,19 @@ let started = false
 export function startSession(): void {
   if (started) return
   started = true
-  // Finishes a Google redirect sign-in (in-app browsers that block popups).
-  void consumeRedirectResult()
+  // Finishes a Google redirect sign-in (in-app browsers that block popups). This is the
+  // generated consumeRedirectResult() without its catch-all, so failures (for example
+  // auth/account-exists-with-different-credential) reach the user.
+  const firebaseAuth = auth
+  if (firebaseAuth !== null) {
+    void finishRedirectSignIn(
+      async () => {
+        const credential = await getRedirectResult(firebaseAuth)
+        if (credential) rememberAccount(credential.user)
+      },
+      (message) => toast.failure("Couldn't sign you in", message),
+    )
+  }
   session.start()
 }
 
@@ -47,6 +62,11 @@ export function useSession(): SessionState {
 /** Google popup (redirect in in-app browsers). The session follows via Firebase's auth state. */
 export async function signInWithGoogle(): Promise<void> {
   await firebaseGoogleSignIn()
+}
+
+/** From the `error` state: load the account again. */
+export function retrySession(): void {
+  session.retry()
 }
 
 export async function signOut(): Promise<void> {

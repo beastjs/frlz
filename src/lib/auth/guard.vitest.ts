@@ -7,6 +7,8 @@ const settings: RouteDef = { path: '/settings', page, title: 'Settings', auth: '
 const explore: RouteDef = { path: '/explore', page, title: 'Explore', auth: 'optional' }
 const login: RouteDef = { path: '/login', page, title: 'Sign in', auth: 'optional' }
 const register: RouteDef = { path: '/register', page, title: 'Create account', auth: 'optional' }
+const onboarding: RouteDef = { path: '/onboarding', page, title: 'Welcome', auth: 'required' }
+const profile: RouteDef = { path: '/u/:username', page, title: 'Profile', auth: 'optional' }
 const at = (pathname: string, search = '', hash = '') => ({ pathname, search, hash })
 
 describe('safeNext', () => {
@@ -65,8 +67,26 @@ describe('guardRedirect', () => {
   })
 
   test('lets signed-in users through required routes', () => {
-    expect(guardRedirect(settings, 'ready', at('/settings'))).toBeNull()
-    expect(guardRedirect(settings, 'needsUsername', at('/settings'))).toBeNull()
+    expect(guardRedirect(settings, 'ready', at('/settings'), 'ana')).toBeNull()
+  })
+
+  test('sends users without a username to onboarding, from any page', () => {
+    expect(guardRedirect(settings, 'needsUsername', at('/settings'))).toBe('/onboarding')
+    expect(guardRedirect(explore, 'needsUsername', at('/explore'))).toBe('/onboarding')
+    expect(guardRedirect(profile, 'needsUsername', at('/u/ben'))).toBe('/onboarding')
+    expect(guardRedirect(login, 'needsUsername', at('/login', '?next=%2Fsettings'))).toBe('/onboarding')
+    expect(guardRedirect(onboarding, 'needsUsername', at('/onboarding'))).toBeNull()
+    expect(guardRedirect(null, 'needsUsername', at('/nope'))).toBeNull()
+  })
+
+  test('sends users who have a username from onboarding to their profile', () => {
+    expect(guardRedirect(onboarding, 'ready', at('/onboarding'), 'Ana_1')).toBe('/u/Ana_1')
+    expect(guardRedirect(onboarding, 'ready', at('/onboarding'), null)).toBe('/')
+  })
+
+  test('stays put while the session has failed (the app shows Retry)', () => {
+    expect(guardRedirect(settings, 'error', at('/settings'))).toBeNull()
+    expect(guardRedirect(login, 'error', at('/login'))).toBeNull()
   })
 
   test('leaves optional routes and the 404 page alone', () => {
@@ -90,6 +110,15 @@ describe('guardBlocksPage', () => {
     expect(guardBlocksPage(settings, 'loading')).toBe(true)
     expect(guardBlocksPage(settings, 'signedOut')).toBe(true)
     expect(guardBlocksPage(settings, 'ready')).toBe(false)
+    expect(guardBlocksPage(settings, 'error')).toBe(true)
+  })
+
+  test('holds every page but onboarding while a username is needed', () => {
+    expect(guardBlocksPage(settings, 'needsUsername')).toBe(true)
+    expect(guardBlocksPage(explore, 'needsUsername')).toBe(true)
+    expect(guardBlocksPage(onboarding, 'needsUsername')).toBe(false)
+    expect(guardBlocksPage(onboarding, 'ready')).toBe(true)
+    expect(guardBlocksPage(onboarding, 'loading')).toBe(true)
   })
 
   test('holds sign-in pages while loading or once signed in', () => {

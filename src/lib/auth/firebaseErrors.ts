@@ -18,6 +18,8 @@ const MESSAGES: Record<string, string | null> = {
   'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups and try again.',
   'auth/user-disabled': 'This account has been disabled.',
   'auth/operation-not-allowed': "This sign-in method isn't available right now.",
+  'auth/account-exists-with-different-credential':
+    'An account already uses this email with another sign-in method. Sign in that way instead.',
   // The user closed or replaced the Google popup: nothing to report.
   'auth/popup-closed-by-user': null,
   'auth/cancelled-popup-request': null,

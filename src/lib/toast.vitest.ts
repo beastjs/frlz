@@ -12,7 +12,10 @@ test("toasts raised before the Toaster mounts are delivered on subscribe, then l
   toast.error(new ConvexError({ code: "USERNAME_TAKEN" }));
   expect(seen[1]).toMatchObject({ action: "add", toast: { type: "error", title: ERROR_MESSAGES.USERNAME_TAKEN } });
 
+  toast.failure("Sign-in failed", "Try again.");
+  expect(seen[2]).toMatchObject({ action: "add", toast: { type: "error", title: "Sign-in failed", description: "Try again." } });
+
   stop();
   toast.dismiss(id);
-  expect(seen).toHaveLength(2);
+  expect(seen).toHaveLength(3);
 });

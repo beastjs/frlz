@@ -3,6 +3,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { MeResult } from '../../convex/users'
 import type { SessionStatus } from '../lib/auth/guard'
+import { errorCodeOf } from '../lib/errors'
 
 export type { MeResult, SessionStatus }
 
@@ -28,77 +29,124 @@ export interface SessionDeps {
   signOut(): Promise<void>
   /** Tell the user (toast). */
   onError(error: unknown): void
+  /** Record an error the UI already shows another way (console). */
+  log(error: unknown): void
 }
 
-/** `ready` once the account exists. Task 4 adds `needsUsername` while `me.profile` is null. */
-export function statusFor(_me: NonNullable<MeResult>): SessionStatus {
-  return 'ready'
+/** Waits between `ensureCurrent` retries after a transient failure; then the error state. */
+export const ENSURE_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000, 10_000]
+
+/** `needsUsername` until the account has claimed a username (`me.profile`), then `ready`. */
+export function statusFor(me: NonNullable<MeResult>): SessionStatus {
+  return me.profile === null ? 'needsUsername' : 'ready'
 }
 
 export interface Session {
   store: StoreApi<SessionState>
   /** Start following Firebase; returns stop. */
   start(): () => void
+  /** From the `error` state: load the account again. Otherwise does nothing. */
+  retry(): void
 }
 
 export function createSession(deps: SessionDeps): Session {
   const store = createStore<SessionState>()(() => ({ status: 'loading', me: null }))
 
-  // `undefined` until Firebase first reports. Each sign-in gets a new generation, so
-  // late answers for an earlier account are dropped.
+  // `undefined` until Firebase first reports. Each sign-in (and each retry) gets a new
+  // generation, so late answers for an earlier attempt are dropped.
   let uid: string | null | undefined
   let generation = 0
   let stopMe: (() => void) | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
 
-  const stopFollowingMe = () => {
+  const cancelPending = () => {
     stopMe?.()
     stopMe = null
+    if (retryTimer !== null) clearTimeout(retryTimer)
+    retryTimer = null
   }
 
   const signOutQuietly = () => {
     deps.signOut().catch(deps.onError)
   }
 
+  const followMe = (current: number) => {
+    stopMe = deps.watchMe(
+      (me) => {
+        if (current !== generation) return
+        if (me === null) {
+          // Signed in to Firebase but Convex has no live account (deleted, or the
+          // token stopped verifying): end the Firebase session too.
+          signOutQuietly()
+          return
+        }
+        store.setState({ status: statusFor(me), me })
+      },
+      (error) => {
+        if (current !== generation) return
+        // Before the first answer there is nothing to show: offer Retry and Sign out
+        // instead of loading forever. Afterwards, keep what is on screen and say so.
+        // Either way the subscription stays, so a later answer recovers by itself.
+        if (store.getState().status === 'loading') {
+          deps.log(error)
+          store.setState({ status: 'error', me: null })
+        } else {
+          deps.onError(error)
+        }
+      },
+    )
+  }
+
+  /** `users.ensureCurrent`, retried after transient failures; then follow `users.me`. */
+  const ensureThenFollow = (current: number, attempt: number) => {
+    deps.ensureCurrent().then(
+      () => {
+        if (current !== generation) return
+        followMe(current)
+      },
+      (error: unknown) => {
+        if (current !== generation) return
+        if (errorCodeOf(error) === 'UNAUTHENTICATED') {
+          // Convex refuses this account (deleted, or the token does not verify).
+          deps.onError(error)
+          signOutQuietly()
+          return
+        }
+        const delay = ENSURE_RETRY_DELAYS_MS[attempt]
+        if (attempt === 0) deps.onError(error)
+        else deps.log(error)
+        if (delay === undefined) {
+          store.setState({ status: 'error', me: null })
+          return
+        }
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          if (current === generation) ensureThenFollow(current, attempt + 1)
+        }, delay)
+      },
+    )
+  }
+
+  const signIn = () => {
+    const current = ++generation
+    cancelPending()
+    store.setState({ status: 'loading', me: null })
+    deps.connect()
+    ensureThenFollow(current, 0)
+  }
+
   const onAuthChange = () => {
     const next = deps.currentUid()
     if (next === uid) return
     uid = next
-    const current = ++generation
-    stopFollowingMe()
-
-    if (next === null) {
-      deps.disconnect()
-      store.setState({ status: 'signedOut', me: null })
+    if (next !== null) {
+      signIn()
       return
     }
-
-    store.setState({ status: 'loading', me: null })
-    deps.connect()
-    deps.ensureCurrent().then(
-      () => {
-        if (current !== generation) return
-        stopMe = deps.watchMe(
-          (me) => {
-            if (current !== generation) return
-            if (me === null) {
-              // Signed in to Firebase but Convex has no live account (deleted, or the
-              // token stopped verifying): end the Firebase session too.
-              signOutQuietly()
-              return
-            }
-            store.setState({ status: statusFor(me), me })
-          },
-          (error) => {
-            if (current === generation) deps.onError(error)
-          },
-        )
-      },
-      (error: unknown) => {
-        if (current !== generation) return
-        deps.onError(error)
-        signOutQuietly()
-      },
-    )
+    generation++
+    cancelPending()
+    deps.disconnect()
+    store.setState({ status: 'signedOut', me: null })
   }
 
   return {
@@ -108,8 +156,12 @@ export function createSession(deps: SessionDeps): Session {
       return () => {
         unsubscribe()
         generation++
-        stopFollowingMe()
+        cancelPending()
       }
+    },
+    retry() {
+      if (store.getState().status !== 'error' || typeof uid !== 'string') return
+      signIn()
     },
   }
 }

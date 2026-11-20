@@ -282,7 +282,7 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** upload a profile photo and cover image.
 
 **Backend**
-- Register `@convex-dev/r2` in `convex/convex.config.ts`.
+- Register `@convex-dev/r2` in `convex/convex.config.ts`, and register it in the test harness's single component-registration place in `convex/test/helpers.testing.ts` (the component's `/test` helper or `t.registerComponent`).
 - `convex/media/schema.ts`: `media_assets` — `ownerId`, `kind: "image" | "video"`, `status: "pending" | "ready" | "failed"`, `r2Key?`, `muxUploadId?`, `muxAssetId?`, `muxPlaybackId?`, `width?`, `height?`, `contentType`, `size`, `createdAt`; indexes `by_owner`, `by_mux_upload`, `by_mux_asset`.
 - `media.createImageUploadUrl({ contentType, size })` → `{ assetId, uploadUrl }`; `media.confirmImageUpload({ assetId })` → `{ assetId }` (marks it `ready`). Signed R2 URLs expire, so never store URLs: profiles store `avatarAssetId`/`coverAssetId` and `ProfileView` resolves URLs at read time.
 - `users.updateMe` gains `avatarAssetId?` / `coverAssetId?`: the server checks the asset is owned by the caller, is an image and is `ready`. Tighten the profile fields to `v.id("media_assets")`. Allowed `image/jpeg`, `image/png`, `image/webp`, `image/gif`; max 10 MB.
@@ -291,8 +291,20 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `src/components/media/ImageUpload.btsx`: pick/drag file, client-side type/size check, progress, preview, calls the two functions.
 - Avatar and cover pickers on `/settings/profile`.
 
+**Fix-ups from the Task 4 review** (same form and page; each needs a test where it has pure logic)
+- Usernames: also require the raw input to match `^[A-Za-z0-9_]+$` before lowercasing (rejects e.g. the Kelvin sign "K", which lowercases to "k").
+- Website: reject URLs with a username or password part (`https://google.com@evil.example`).
+- Edit form (`ProfileSettingsPage`): don't overwrite newer edits made elsewhere — when the live profile changes and the form is not dirty, refresh the fields; when it is dirty, show a "profile changed elsewhere" notice instead of silently overwriting.
+- Onboarding: show an inline message (wired with `aria-describedby`) for an empty or invalid display name, and shake/focus the right field; a failed `isUsernameAvailable` check shows "couldn't check right now" inside the page instead of throwing to the route error boundary.
+- Session store: once in the `error` state, further `users.me` errors only log (no repeated toasts).
+- Tests: add "suspended account cannot claim a username" (the existing test name claims it but only covers `updateMe`).
+- Nav: the Profile item is active on `/u/<name>` regardless of letter case.
+- Accessibility: SessionError renders an `h1`; the profile page doesn't repeat the display name as both `h1` and `h2`; the tab title on a profile reads `"<Display name> (@username) · freshpic"`; profile tabs reset when moving from `/u/a` to `/u/b`.
+
 **Tests** (`convex/media/media.test.ts`)
 - `rejects non-image content type` → `VALIDATION`; `rejects files over 10 MB`; `confirm by non-owner is FORBIDDEN`.
+
+**Setup the owner does first:** create a Cloudflare R2 bucket and API token, then set the R2 component's env vars on the Convex dev deployment (`bunx convex env set …`, names per the component docs). Without them, uploads are tested only through mocks.
 
 **You can test**
 - Upload a JPG avatar and a PNG cover; both show on your profile and in the nav menu.

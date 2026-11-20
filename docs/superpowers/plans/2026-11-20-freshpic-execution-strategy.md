@@ -1,40 +1,71 @@
 # Freshpic Execution Strategy
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. The **Execution configuration** section below overrides that skill's defaults where they differ.
 
-**Goal:** Turn `docs/PLAN.md` into an ordered set of independently testable tasks that take the Beast starter to a beta-ready social + live streaming web app.
+**Goal:** Turn `docs/PLAN.md` into 31 full-stack tasks that take the Beast starter to a beta-ready social + live streaming web app, with something the owner can click through and test after every task.
 
-**Architecture:** Beast/Octane web app in `src/` talks only to Convex (`convex/`), which owns data, permissions, realtime, jobs and search. Firebase proves identity; Mux handles video; R2 stores images. Every task lands a backend slice with tests first, then the UI that uses it.
+**Architecture:** Beast/Octane web app in `src/` talks only to Convex (`convex/`), which owns data, permissions, realtime, jobs and search. Firebase proves identity; Mux handles video; R2 stores images. Every task is a vertical slice: the Convex functions (with tests) **and** the screens that use them.
 
-**Tech Stack:** Beast (Octane) + rsbuild, TypeScript, Tailwind + `@octanejs/base-ui`, Zustand, Convex (+ components: Presence, Rate Limiter, Sharded Counter, Workpool, R2), Firebase Auth, Mux (`@mux/mux-node`, `@mux/mux-player`), Vitest + `convex-test`, Cloudflare (Wrangler).
+**Tech Stack:** Beast (Octane 0.19) + rsbuild, TypeScript, Tailwind + `@octanejs/base-ui`, Zustand (vanilla stores), Convex (`convex/browser` client; components: Presence, Rate Limiter, Sharded Counter, Workpool, R2), Firebase Auth (generated client in `src/lib/firebase/`), Mux (`@mux/mux-node`, `@mux/mux-player`), Vitest + `convex-test`, Cloudflare (Wrangler).
 
 **Spec:** `docs/PLAN.md`
 
-## How this strategy works
+## Execution configuration
 
-- **Phases** match PLAN §16. Each phase ends with a **milestone demo** that must work end to end before the next phase starts.
-- **Tasks** (`T01`…`T41`) are the unit of work: one branch, one review, one or more commits. Each task lists its files, the interfaces it produces for later tasks, the tests that prove it, and its dependencies.
-- **Tracks** let tasks inside a phase run in parallel: **B** = Convex backend, **F** = frontend, **M** = Mux/video, **O** = ops/infra. Tasks on different tracks with no dependency between them can be given to different people or agents at once.
-- **Before starting a phase**, the executor may expand that phase's tasks into a finer step-by-step plan with `superpowers:writing-plans`. The tasks here already fix every name, rule and test, so that expansion is mechanical.
+Decided by the project owner; binding for the controller.
+
+| Role                                     | Model             | Effort   |
+| ---------------------------------------- | ----------------- | -------- |
+| Implementer (one per task)               | `opus` (Opus 5.5) | `high`   |
+| Fix-loop implementer rounds (incl. 4–5)  | `opus`            | `high`   |
+| Pre-flight conflict scan                 | `opus`            | `medium` |
+| Task reviewer (spec + quality)           | `opus`            | `medium` |
+| Scoped re-reviews in the fix loop        | `opus`            | `medium` |
+| Final whole-branch reviewer              | `opus`            | `medium` |
+| Any other helper agent                   | `opus`            | `medium` |
+
+Always pass `model` and `effort` explicitly on every dispatch.
+
+### Owner checkpoints (overrides "continuous execution")
+
+The owner wants to test each slice and steer as the build goes. So:
+
+- **After every task** (review clean or parked), the controller stops and posts a short checkpoint: what was built, the task's **You can test** steps, anything parked, and the next task's title. It waits for the owner's go-ahead or change requests before dispatching the next task.
+- The owner can switch to **milestone-only checkpoints** (stop only after Tasks 5, 8, 12, 16, 21, 24, 28, 31) by saying so; the controller records that in the Change log.
+- **Change requests** from the owner are written to the **Change log** at the end of this file, then applied: changes to future tasks are edited into those tasks before dispatch; changes to finished work become a new task (`Task <N>b: …`) inserted right after the current one.
+- The skill's four hard stops still apply at any point (destructive operations, security-sensitive actions, pushes/merges/publishes, a plan too broken to continue).
+
+### Workspace
+
+- Work on branch `build/mvp` **in this checkout** (no separate worktree), so `bun run dev` in the project folder always shows the latest slice. Create the branch from `main` at the start, after committing pending setup changes with the owner's OK.
+- Keep `bunx convex dev` running in a terminal during execution; it pushes functions to the **dev** deployment. Never run `convex deploy` to production or `wrangler deploy` to production without asking.
+- Secrets live in `.env` (frontend, `PUBLIC_*` only reaches the bundle), `.dev.vars` (Wrangler), and Convex env (`bunx convex env set`, dev deployment). None are ever committed.
+
+## How each task works
+
+Every task is a vertical slice with four parts:
+
+1. **Backend** — Convex tables and functions, test-first.
+2. **Frontend** — the pages/components that use them.
+3. **Tests** — automated tests the implementer writes first (Vitest + `convex-test`; pure TS helpers under `src/` also use Vitest).
+4. **You can test** — the manual walkthrough the owner does at the checkpoint.
 
 ### Standard task cycle
 
-Every backend (B/M) task follows this cycle; it is not repeated in each task:
-
-- [ ] **1.** Write the tests listed under **Tests** in the named test file.
-- [ ] **2.** Run `bun run test <file>`; expect FAIL (missing function/table).
-- [ ] **3.** Implement the interfaces listed under **Produces**.
-- [ ] **4.** Run `bun run test <file>`; expect PASS. Run `bun run check`; expect no errors.
-- [ ] **5.** Commit with a `feat(<area>): …` message.
-
-Frontend (F) tasks replace steps 1–2 and 4 with: run `bun run dev`, walk through the **Verify** list in the browser at desktop and 375 px widths, then `bun run check`.
+- [ ] **1.** Write the tests listed under **Tests**; run `bun run test`; expect FAIL.
+- [ ] **2.** Implement the backend **Produces** items; run `bun run test`; expect PASS.
+- [ ] **3.** Build the frontend items; run `bun run dev` and walk the **You can test** steps at 1280 px and 375 px widths.
+- [ ] **4.** Run `bun run check` and `bun run test`; both pass.
+- [ ] **5.** Commit (`feat(<area>): …`). One or more commits per task is fine.
 
 ### Definition of done (every task)
 
-- Tests listed in the task exist and pass; `bun run check` passes; CI is green.
-- Every new Convex function checks auth and permissions itself (never trusts args like `userId` for the caller).
-- Every new query that lists or filters uses an index; every list query is paginated or capped.
+- Listed tests exist and pass; `bun run check` passes.
+- Every new Convex function checks auth and permissions itself; it never trusts an argument for the caller's identity.
+- Every list/filter query uses an index and is paginated or capped.
 - No stream key, Firebase token, or secret appears in a query result, log line, or client bundle.
+- Every **You can test** step works in the browser against the dev deployment.
+- Files marked "Generated by @beastjs/auth" are not edited by hand; wrap them instead.
 
 ## Global Constraints
 
@@ -45,661 +76,725 @@ Copied from `docs/PLAN.md`; every task inherits them.
 - `LiveStatus = "waiting" | "connecting" | "live" | "reconnecting" | "ended" | "failed"`.
 - `ReactionType = "like" | "love" | "laugh" | "fire" | "clap" | "wow"`; `LiveReactionType = "love" | "fire" | "clap"`.
 - `PostType = "text" | "image" | "video" | "carousel" | "live_announcement" | "replay"`; `PostVisibility = "public" | "followers" | "private"`.
-- One persistent Mux live stream per creator (`live_streams`); one `live_stream_sessions` row per broadcast.
+- One persistent Mux live stream per creator (`live_streams`, with `muxPlaybackId` and `muxSignedPlaybackId`); one `live_stream_sessions` row per broadcast.
 - Stream keys are never stored in Convex and never returned by a query; only owner/admin actions fetch or reset them.
 - Mux webhooks: verify `mux-signature`, dedupe by event ID in `webhook_events`, schedule processing, return 200 fast, never move a session backwards.
 - Following feed is fan-out on write into `feed_items`, cursor-paginated.
 - Live reactions and hot counts use sharded counters; viewer counts are snapshotted by a cron, not written per join.
 - Discovery score = `recency*0.25 + engagement*0.25 + relationship*0.20 + relevance*0.20 + quality*0.10`.
 - Notifications fan out through Workpool in batches; never from inside the webhook HTTP action.
-- Dark-first UI, 8–12 px radius, Inter or Geist, one accent color for live states and primary actions.
+- Dark-first UI, 8–12 px radius, Inter, one accent color for live states and primary actions.
 
 ### Conventions fixed by this strategy
 
-- **Errors:** throw `ConvexError({ code })` via `fail(code: ErrorCode, message?: string): never` from `convex/lib/errors.ts`. Codes: `UNAUTHENTICATED`, `ACCOUNT_SUSPENDED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `BLOCKED`, `RATE_LIMITED`, `USERNAME_TAKEN`, `SESSION_ACTIVE`, `BANNED`. Tests assert on the code.
-- **Time:** all timestamps are `number` (ms since epoch).
-- **Tests:** Vitest + `convex-test`, one `*.test.ts` beside each domain folder's functions (e.g. `convex/follows/follows.test.ts`). Authenticated calls use `t.withIdentity({ tokenIdentifier: "firebase|<uid>", subject: "<uid>" })`.
-- **Test helpers:** `convex/test/helpers.ts` exports `setup(): TestConvex`, `signUp(t, username, opts?: { isPrivate?: boolean }): Promise<{ as: TestConvexForIdentity; userId: Id<"users"> }>`.
-- **Env vars** (Convex): `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `R2_*` (per the R2 component), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `FIREBASE_SERVICE_ACCOUNT`. Frontend (`.env`, `PUBLIC_` prefix for rsbuild): `PUBLIC_CONVEX_URL`, `PUBLIC_FIREBASE_*`, `PUBLIC_VAPID_PUBLIC_KEY`. `.env.example` lists all of them with empty values.
+- **Errors:** `fail(code: ErrorCode, message?: string): never` in `convex/lib/errors.ts` throws `ConvexError({ code, message })`. Codes: `UNAUTHENTICATED`, `ACCOUNT_SUSPENDED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `BLOCKED`, `RATE_LIMITED`, `USERNAME_TAKEN`, `SESSION_ACTIVE`, `BANNED`. Tests assert on `code`. The UI maps each code to a toast message in `src/lib/errors.ts`.
+- **Time:** timestamps are `number` (ms since epoch).
+- **Backend tests:** `convex/<domain>/<domain>.test.ts`. Helpers in `convex/test/helpers.ts`: `setup(): TestConvex`, `signUp(t, username, opts?: { isPrivate?: boolean; role?: "user" | "moderator" | "admin" }): Promise<{ as: TestConvexForIdentity; userId: Id<"users"> }>`. Identity: `t.withIdentity({ tokenIdentifier: "firebase|<uid>", subject: "<uid>" })`.
+- **Frontend data access:** only through `src/lib/convex/hooks.ts` (Task 3): `useQuery`, `usePaginatedQuery`, `useMutation`, `useAction`.
+- **Routing:** only through `src/lib/router.ts` (Task 2).
+- **Env vars** — Convex: `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `R2_*` (per the R2 component), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `FIREBASE_SERVICE_ACCOUNT`. Frontend `.env`: `PUBLIC_CONVEX_URL`, `PUBLIC_FIREBASE_*`, `PUBLIC_VAPID_PUBLIC_KEY`. `.env.example` lists every name with an empty value.
 
 ## Review Focus
 
 Failure modes the spec implies but feature tests tend to miss. Each has a pinned test in its owning task.
 
-1. **Duplicate or out-of-order Mux webhooks** — a retried `active` must not re-notify followers; `active` after `idle` must not reopen an ended session. → T19 tests `dedupes by event id`, `ignores active after ended`.
-2. **Visibility leaks through side doors** — a followers-only or blocked author's post must not appear via feed, search, hashtag page, profile grid, repost, or notification. → T09 `canViewPost` matrix test, reused by T13, T14, T30.
-3. **First sign-in race** — two tabs calling `users.ensureCurrent` at once must yield one `users` row. → T03 `ensureCurrent is idempotent`.
-4. **Encoder reconnect** — OBS dropping for 20 s and reconnecting must keep the same session and replay, not create a new one. → T19 `reconnect within window keeps session`.
-5. **Stream key exposure** — no query, including admin and creator dashboards, may return a stream key. → T18 `broadcast config has no stream key`, T18 `non-owner cannot read stream key`.
+1. **Duplicate or out-of-order Mux webhooks** — a retried `active` must not re-notify followers; `active` after `idle` must not reopen an ended session. → Task 14.
+2. **Visibility leaks through side doors** — a followers-only or blocked author's post must not appear via feed, search, hashtag page, profile grid, repost, or notification. → Task 6 matrix, reused by Tasks 9, 10, 12, 22, 23.
+3. **First sign-in race** — two tabs calling `users.ensureCurrent` at once must yield one `users` row. → Task 3.
+4. **Encoder reconnect** — OBS dropping for 20 s and reconnecting must keep the same session and replay. → Task 14.
+5. **Stream key exposure** — no query, including creator and admin dashboards, may return a stream key. → Task 13.
+
+## Task overview
+
+| #  | Task                                      | Backend                          | Frontend                              | Milestone |
+| -- | ----------------------------------------- | -------------------------------- | ------------------------------------- | --------- |
+| 1  | Tooling, test runner, staging deploy      | test harness, errors, validators | env wiring, deploy script             |           |
+| 2  | App shell, router, design system          | —                                | tokens, UI kit, 3-column shell        |           |
+| 3  | Sign-in end to end                        | auth config, users, ensureCurrent| Convex hooks, session store, sign-in  |           |
+| 4  | Usernames and profiles                    | profiles, claim, update          | onboarding, profile, edit profile     |           |
+| 5  | Avatars and covers                        | R2 uploads, media_assets         | ImageUpload, edit profile images      | **M1**    |
+| 6  | Privacy, blocks, mutes                    | graph tables, visibility helpers | privacy + blocked settings            |           |
+| 7  | Follow and follow requests                | follows, requests, counts        | FollowButton, lists, requests inbox   |           |
+| 8  | People search                             | user search index                | search box + results                  | **M2**    |
+| 9  | Create and view posts                     | posts, media, parsing            | composer, PostCard, post page, grid   |           |
+| 10 | Following feed                            | feed_items fan-out, backfill     | Home feed with infinite scroll        |           |
+| 11 | Reactions and bookmarks                   | reactions, bookmarks             | reaction bar, bookmarks page          |           |
+| 12 | Comments and reposts                      | comments, pins, reposts          | comment thread, repost button         | **M3**    |
+| 13 | Creator channel and stream key            | Mux provider, channels, sessions | Go Live page, key reveal/copy/reset   |           |
+| 14 | Going live (webhooks)                     | webhook pipeline, state machine  | live status pill, announcement post   |           |
+| 15 | Watching a stream                         | viewer access, signed playback   | Live list, viewer page, replay        |           |
+| 16 | Video posts                               | Mux direct upload                | video in composer + player in feed    | **M4**    |
+| 17 | Live chat                                 | chat, slow mode, chat modes      | chat panel                            |           |
+| 18 | Viewers and live reactions                | presence, count cron, counters   | viewer count, reaction bar animation  |           |
+| 19 | Live moderation                           | moderators, bans, timeouts, logs | mod tools in chat                     |           |
+| 20 | In-app notifications                      | notifications, prefs, fan-out    | bell, notifications page, settings    |           |
+| 21 | Push and email                            | web push, email action           | push opt-in, service worker           | **M5**    |
+| 22 | Categories and hashtags                   | categories, hashtag queries      | category + hashtag pages              |           |
+| 23 | Search everything                         | post/live/hashtag search         | grouped search page                   |           |
+| 24 | Explore and recommendations               | scores cron, discover feed       | Explore tabs, discovery rail          | **M6**    |
+| 25 | Reporting and admin                       | reports, admin actions, roles    | report dialogs, admin dashboard       |           |
+| 26 | Rate limits and spam                      | limits config, spam check        | friendly limit/spam messages          |           |
+| 27 | Account deletion                          | deletion + purge                 | delete-account flow                   |           |
+| 28 | Creator analytics and monitoring          | session analytics, load script   | analytics page                        | **M7**    |
+| 29 | Production environment                    | prod deployment, security review | CSP, prod env wiring                  |           |
+| 30 | Polish and creator onboarding             | —                                | mobile pass, onboarding, empty states |           |
+| 31 | Beta release                              | —                                | MVP checklist walkthrough             | **M8**    |
+
+Tasks run in order; each depends on all earlier tasks unless noted.
 
 ---
 
-## Dependency map
+## Phase 1 — Foundation
 
-```mermaid
-flowchart LR
-  subgraph P1[Phase 1 Foundation]
-    T01 --> T02 --> T03 --> T04
-    T01 --> T05
-    T03 --> T06 --> T07
-    T01 --> T08
-  end
-  subgraph P2[Phase 2 Social graph]
-    T09 --> T10 --> T11
-    T09 --> T12
-  end
-  subgraph P3[Phase 3 Content]
-    T13 --> T14 --> T15
-    T14 --> T16
-  end
-  subgraph P4[Phase 4 Mux]
-    T17 --> T18 --> T19 --> T20 --> T22
-    T17 --> T21
-    T19 --> T21
-  end
-  subgraph P5[Phase 5 Realtime]
-    T23 --> T26
-    T24
-    T25
-    T27 --> T28
-    T23 & T24 & T25 & T26 & T27 --> T29
-  end
-  subgraph P6[Phase 6 Discovery]
-    T30 --> T31
-    T30 --> T32
-    T31 & T32 --> T33
-  end
-  subgraph P7[Phase 7 Safety & Ops]
-    T34 --> T35
-    T34 --> T36
-    T34 --> T37
-    T34 --> T38
-  end
-  subgraph P8[Phase 8 Beta]
-    T39 --> T40 --> T41
-  end
-  P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
-  T07 --> T13
-  T09 --> T13
-  T14 --> T19
-  T20 --> T23 & T24 & T25
-  T19 --> T27
-```
+### Task 1: Tooling, test runner, staging deploy
 
-### Parallel lanes per phase
+**Goal:** a test harness, shared backend helpers, and a one-command staging deploy, so every later slice can be tested and shown.
 
-| Phase | Lane B (backend)       | Lane F (frontend)     | Lane M / O              |
-| ----- | ---------------------- | --------------------- | ----------------------- |
-| 1     | T02, T03, T06          | T04, T05, T07         | T01, T08                |
-| 2     | T09, T10, T12          | T11                   | —                       |
-| 3     | T13, T14, T15          | T16                   | —                       |
-| 4     | T18, T19, T20          | T22                   | T17, T21                |
-| 5     | T23, T24, T25, T26, T27 | T29                  | T28                     |
-| 6     | T30, T31, T32          | T33                   | —                       |
-| 7     | T34, T36, T38          | T35                   | T37                     |
-| 8     | T39                    | T40                   | T41                     |
+**Backend**
+- Add `vitest`, `convex-test`, `@edge-runtime/vm`; create `vitest.config.ts` (`environment: "edge-runtime"`, `server.deps.inline: ["convex-test"]`, includes `convex/**/*.test.ts` and `src/**/*.vitest.ts`).
+- `package.json` scripts: `"test": "vitest run && bun test src/lib/firebase-admin"` (the generated Firebase admin tests use `node:test`), `"convex:dev": "convex dev"`.
+- `convex/lib/errors.ts` (`ErrorCode`, `fail`), `convex/lib/validators.ts` (`vReactionType`, `vLiveReactionType`, `vPostType`, `vVisibility`, `vLiveStatus` per Global Constraints), `convex/schema.ts` (empty `defineSchema({})` that later tasks extend by spreading `*Tables` objects from domain folders), `convex/test/helpers.ts` (`setup` now; `signUp` in Task 3).
 
----
+**Frontend / ops**
+- `.env.example`: add `PUBLIC_CONVEX_URL` and every name in Conventions.
+- `wrangler.jsonc`: static assets from `dist/`, `not_found_handling: "single-page-application"`, staging worker name `freshpic-staging`.
+- `scripts/deploy-staging.sh` + `"deploy:staging"` script: `bun run check && bun run test && bunx wrangler deploy --env staging`. (CI workflow `.github/workflows/ci.yml` running check + test is added too; it activates once a GitHub remote exists.)
 
-## Phase 1 — Foundation (weeks 1–2)
+**Tests**
+- `convex/lib/errors.test.ts`: `fail throws ConvexError with code` → `err.data.code === "FORBIDDEN"`.
+- `convex/test/smoke.test.ts`: `setup()` runs a trivial `t.run` that reads `_scheduled_functions` and gets `[]`.
 
-**Milestone demo:** sign in with Google or email on staging, pick a username, upload an avatar, see your profile page in the dark app shell.
+**You can test**
+- `bun run test` shows the new tests plus the 16 existing Firebase admin tests passing.
+- `bun run deploy:staging` (after `bunx wrangler login`) prints a `*.workers.dev` URL that serves the current starter screen.
 
-### T01: Tooling, Convex project, CI · Track O
+### Task 2: App shell, router, design system
 
-**Files:**
-- Modify: `package.json` (add `convex`, `vitest`, `convex-test`, `@edge-runtime/vm`; scripts `test`, `convex:dev`)
-- Create: `vitest.config.ts` (environment `edge-runtime`, `server.deps.inline: ["convex-test"]`)
-- Create: `convex/` via `bunx convex dev --once --configure new`, `convex/tsconfig.json`
-- Create: `convex/test/helpers.ts` (`setup`, `signUp` stubs filled in T03)
-- Create: `.env.example`, `.github/workflows/ci.yml` (bun install → `bun run check` → `bun run test`)
+**Goal:** the dark three-column shell with working navigation, so every later page has a home.
 
-**Produces:** `bun run test` runs all `convex/**/*.test.ts`; CI on every PR.
+**Frontend**
+- `src/lib/router.ts` + `src/lib/router.vitest.ts`: `matchRoute(pattern: string, path: string): Record<string, string> | null`, `navigate(path: string, opts?: { replace?: boolean }): void` (History API), `useRoute(): { path: string; params: Record<string, string> }` (Octane `useSyncExternalStore`), `Link` component in `src/components/ui/Link.btsx`.
+- `src/styles/tokens.css` (imported by `src/style.css`): `--bg`, `--surface`, `--surface-2`, `--border`, `--text`, `--text-muted`, `--accent`, `--live`, `--danger`, `--radius-sm: 8px`, `--radius-md: 12px`; Inter font. Dark by default.
+- `src/components/ui/{Button,Input,Textarea,Avatar,Card,Tabs,Dialog,Badge,Toast,Spinner}.btsx` wrapping `@octanejs/base-ui` where it has the primitive.
+- `src/components/shell/{AppShell,NavRail,BottomNav,DiscoveryRail}.btsx`; `src/App.btsx` renders the shell + route outlet; route table in `src/routes.ts` with placeholder pages for Home, Explore, Live, Notifications, Bookmarks, Profile, Create, Go Live, Settings, 404.
+- Below 768 px: single column, bottom nav, discovery rail hidden.
 
-**Tests:** `convex/test/smoke.test.ts` → `setup()` returns a client; `expect(1).toBe(1)` is not enough — assert `await t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())` returns `[]`.
+**Tests**
+- `router.vitest.ts`: `matchRoute("/u/:username", "/u/ana")` → `{ username: "ana" }`; `matchRoute("/u/:username", "/u")` → `null`; `"/u/ana/"` matches; params are URI-decoded.
 
-**Depends on:** —
+**You can test**
+- Every nav item opens its placeholder page; browser back/forward works; an unknown URL shows the 404 page.
+- Resize to phone width: bottom nav appears, right rail disappears.
 
-### T02: Error helpers and schema root · Track B
+### Task 3: Sign-in end to end
 
-**Files:**
-- Create: `convex/lib/errors.ts`, `convex/schema.ts` (imports `*Tables` objects from domain folders), `convex/lib/validators.ts` (`vReactionType`, `vLiveReactionType`, `vPostType`, `vVisibility`, `vLiveStatus` matching Global Constraints)
-- Test: `convex/lib/errors.test.ts`
+**Goal:** sign in with Google or email, and the app knows who you are in Convex.
 
-**Produces:** `type ErrorCode`, `fail(code, message?): never`, the validators above.
+**Backend**
+- `convex/auth.config.ts` with the Firebase provider (project ID `freshpic-01`).
+- `convex/users/schema.ts`: `users` — `tokenIdentifier`, `firebaseUid`, `email?`, `role: "user" | "moderator" | "admin"`, `status: "active" | "suspended" | "deleted"`, `verified: boolean`, `createdAt`; index `by_token`.
+- `convex/lib/auth.ts`: `getCurrentUser(ctx): Promise<Doc<"users"> | null>`, `requireUser(ctx): Promise<Doc<"users">>` (throws `UNAUTHENTICATED` / `ACCOUNT_SUSPENDED`), `requireRole(ctx, role: "moderator" | "admin"): Promise<Doc<"users">>` (admin satisfies moderator).
+- `users.me` query → `{ user, profile: Doc<"profiles"> | null } | null`; `users.ensureCurrent` mutation → `Id<"users">`.
+- Complete `signUp` in test helpers.
 
-**Tests:** `fail throws ConvexError with code` → `expect(() => fail("FORBIDDEN")).toThrow()` and `err.data.code === "FORBIDDEN"`.
+**Frontend**
+- `src/lib/convex/client.ts`: singleton `ConvexClient(import.meta.env.PUBLIC_CONVEX_URL)`; `client.setAuth(fetchToken)` where `fetchToken({ forceRefreshToken })` calls `auth.currentUser?.getIdToken(forceRefreshToken)`; cleared on sign-out.
+- `src/lib/convex/hooks.ts`:
+  - `useQuery<Q extends FunctionReference<"query">>(query: Q, args: FunctionArgs<Q> | "skip"): FunctionReturnType<Q> | undefined`
+  - `usePaginatedQuery<Q>(query: Q, args: Omit<FunctionArgs<Q>, "paginationOpts"> | "skip", opts: { initialNumItems: number }): { results: Item[]; status: "loading" | "canLoadMore" | "exhausted"; loadMore(n: number): void }` — each loaded page is its own subscription keyed by cursor; results concatenate in order.
+  - `useMutation(m)` / `useAction(a)` → `(args) => Promise<Return>`.
+- `src/stores/session.ts` (Zustand vanilla + `useSession()` via `useSyncExternalStore`): `{ status: "loading" | "signedOut" | "needsUsername" | "ready"; me: MeResult | null }`. Uses the generated `subscribeToAuthState` / `signInWithGoogle` / `signOutUser` from `src/lib/firebase/`; after Firebase sign-in calls `users.ensureCurrent`.
+- `src/lib/firebase/email.ts` (hand-written, beside the generated files): `signInWithEmail(email, password)`, `signUpWithEmail(email, password)`, `sendPasswordReset(email)`.
+- Pages: `/login`, `/register` (Google button + email form); signed-in user menu in `NavRail` with avatar + sign out; route guard: `/app/*`, `/creator/*`, `/settings/*` redirect to `/login` when signed out.
 
-**Depends on:** T01
-
-### T03: Auth and users · Track B
-
-**Files:**
-- Create: `convex/auth.config.ts`, `convex/users/schema.ts`, `convex/users/queries.ts`, `convex/users/mutations.ts`, `convex/lib/auth.ts`
-- Test: `convex/users/users.test.ts`
-
-**Produces:**
-- Table `users`: `tokenIdentifier`, `firebaseUid`, `email?`, `role: "user" | "moderator" | "admin"`, `status: "active" | "suspended" | "deleted"`, `verified: boolean`, `createdAt`; index `by_token`.
-- `getCurrentUser(ctx): Promise<Doc<"users"> | null>`, `requireUser(ctx): Promise<Doc<"users">>` (throws `UNAUTHENTICATED` / `ACCOUNT_SUSPENDED`), `requireRole(ctx, role): Promise<Doc<"users">>`.
-- `users.me` query → `{ user, profile } | null`; `users.ensureCurrent` mutation → `Id<"users">`.
-- `signUp` test helper completed.
-
-**Tests:**
+**Tests** (`convex/users/users.test.ts`)
 - `me is null when signed out`
-- `ensureCurrent creates one user` → one row with `role "user"`, `status "active"`
+- `ensureCurrent creates one active user with role "user"`
 - `ensureCurrent is idempotent` → two concurrent calls (`Promise.all`) leave exactly one row (Review Focus 3)
-- `requireUser rejects suspended user` → code `ACCOUNT_SUSPENDED`
+- `requireUser rejects suspended user` → `ACCOUNT_SUSPENDED`
 
-**Depends on:** T02
+**You can test**
+- Sign in with Google, then sign out; sign up and sign in with email/password; refresh keeps you signed in.
+- Convex dashboard → `users` table shows exactly one row per account, even after signing in from two tabs at once.
+- Visiting `/settings` while signed out sends you to `/login`.
 
-### T04: Web client wiring (Convex + Firebase + state) · Track F
+### Task 4: Usernames and profiles
 
-**Files:**
-- Modify: `package.json` (`firebase`, `zustand`, `convex`)
-- Create: `src/lib/firebase.ts`, `src/lib/convex.ts` (singleton `ConvexClient`, `setAuth` with Firebase `getIdToken`), `src/lib/live-query.ts`, `src/stores/session.ts`
+**Goal:** a new user picks a username and gets a public profile page.
 
-**Produces:**
-- `liveQuery<Q>(query: Q, args: Q["_args"]): { value: Signal<Q["_returnType"] | undefined>; dispose(): void }` — wraps `client.onUpdate` in an Octane signal; the one way UI code reads Convex.
-- `useSession` Zustand store: `{ status: "loading" | "signedOut" | "needsUsername" | "ready"; me: MeResult | null; signInWithGoogle(); signInWithEmail(email, password); signUpWithEmail(email, password); signOut() }`. After Firebase sign-in it calls `users.ensureCurrent`.
+**Backend**
+- `convex/profiles/schema.ts`: `profiles` — `userId`, `username`, `usernameLower`, `displayName`, `bio?`, `website?`, `avatarUrl?`, `coverUrl?`, `isPrivate: boolean`, `searchText`; indexes `by_user`, `by_username_lower`; search index `search_text` on `searchText`.
+- `convex/profiles/username.ts`: `validateUsername(name: string): string | null` (error message or null): 3–30 chars, `^[a-z0-9_]+$` after lowercasing, not in `["admin","api","app","creator","live","explore","settings","login","register","search","asgard"]`.
+- `profiles.claimUsername({ username, displayName })`, `users.getByUsername({ username })` → `ProfileView | null`, `users.updateMe({ displayName?, bio?, website?, avatarUrl?, coverUrl? })`. Bio ≤ 160 chars; website must be `https://`.
+- `users.me` now returns the profile; session status `needsUsername` when it is null.
 
-**Verify:** sign in with Google and email/password; refresh keeps you signed in; sign out clears `me`; Convex dashboard shows one `users` row.
+**Frontend**
+- `/onboarding` (username with live availability check via a `profiles.isUsernameAvailable` query, display name), auto-redirect there while `needsUsername`.
+- `/u/:username` profile page: cover, avatar, name, bio, website, counts placeholders, tabs (Posts / Live / Replays — empty states for now).
+- `/settings/profile` edit form.
 
-**Depends on:** T03
+**Tests** (`convex/profiles/profiles.test.ts`)
+- `username is case-insensitive unique` → `Ana` then `ana` → `USERNAME_TAKEN`
+- `rejects reserved names` / `rejects bad characters` / `rejects 2-char and 31-char names`
+- `bio over 160 chars rejected` → `VALIDATION`; `website must be https`
 
-### T05: Router, design system, app shell · Track F
+**You can test**
+- New account lands on onboarding; taken names show "taken" as you type; after saving you see `/u/<you>`.
+- Edit bio and website; changes show on the profile without a reload.
+- Another account can open your profile URL.
 
-**Files:**
-- Create: `src/lib/router.ts` + `src/lib/router.test.ts`, `src/styles/tokens.css` (imported by `src/style.css`), `src/components/ui/{Button,Input,Avatar,Card,Tabs,Dialog,Badge}.btsx`, `src/components/shell/{AppShell,NavRail,DiscoveryRail}.btsx`
-- Modify: `src/App.btsx` (shell + route outlet), `src/style.css`
+### Task 5: Avatars and covers
 
-**Produces:**
-- `matchRoute(pattern: string, path: string): Record<string, string> | null` and `navigate(path: string): void` (History API) + `currentRoute` signal.
-- Tokens: `--bg`, `--surface`, `--surface-2`, `--border`, `--text`, `--text-muted`, `--accent`, `--live`, `--radius-sm: 8px`, `--radius-md: 12px`; font Inter.
-- Three-column desktop shell from PLAN §15; single column + bottom nav below 768 px.
+**Goal:** upload a profile photo and cover image.
 
-**Tests:** `router.test.ts` → `matchRoute("/u/:username", "/u/ana")` → `{ username: "ana" }`; `matchRoute("/u/:username", "/u")` → `null`; trailing slash tolerated.
+**Backend**
+- Register `@convex-dev/r2` in `convex/convex.config.ts`.
+- `convex/media/schema.ts`: `media_assets` — `ownerId`, `kind: "image" | "video"`, `status: "pending" | "ready" | "failed"`, `r2Key?`, `muxUploadId?`, `muxAssetId?`, `muxPlaybackId?`, `width?`, `height?`, `contentType`, `size`, `createdAt`; indexes `by_owner`, `by_mux_upload`, `by_mux_asset`.
+- `media.createImageUploadUrl({ contentType, size })` → `{ assetId, uploadUrl }`; `media.confirmImageUpload({ assetId })` → `{ url }`. Allowed `image/jpeg`, `image/png`, `image/webp`, `image/gif`; max 10 MB.
 
-**Verify:** nav items from PLAN §15 render; Messages hidden (after MVP); layout correct at 1280 px and 375 px.
+**Frontend**
+- `src/components/media/ImageUpload.btsx`: pick/drag file, client-side type/size check, progress, preview, calls the two functions.
+- Avatar and cover pickers on `/settings/profile`.
 
-**Depends on:** T01
+**Tests** (`convex/media/media.test.ts`)
+- `rejects non-image content type` → `VALIDATION`; `rejects files over 10 MB`; `confirm by non-owner is FORBIDDEN`.
 
-### T06: Profiles and usernames · Track B + F
+**You can test**
+- Upload a JPG avatar and a PNG cover; both show on your profile and in the nav menu.
+- Try a PDF or a 15 MB image: you get a clear error and nothing uploads.
 
-**Files:**
-- Create: `convex/profiles/schema.ts`, `convex/profiles/queries.ts`, `convex/profiles/mutations.ts`, `convex/profiles/username.ts`, `convex/profiles/profiles.test.ts`
-- Create: `src/pages/Onboarding.btsx`, `src/pages/Profile.btsx`, `src/pages/settings/EditProfile.btsx`
-
-**Produces:**
-- Table `profiles`: `userId`, `username`, `usernameLower`, `displayName`, `bio?`, `website?`, `avatarUrl?`, `coverUrl?`, `isPrivate: boolean`, `searchText` (username + displayName); indexes `by_user`, `by_username_lower`; search index `search_text`.
-- `validateUsername(name: string): string | null` (returns error message): 3–30 chars, `^[a-z0-9_]+$` after lowercasing, not in reserved list `["admin","api","app","creator","live","explore","settings","login","register","search"]`.
-- `profiles.claimUsername({ username, displayName })`, `users.getByUsername({ username })` (alias in `convex/users/queries.ts`), `users.updateMe({ displayName?, bio?, website?, avatarUrl?, coverUrl? })`.
-
-**Tests:** `username is case-insensitive unique` → `Ana` then `ana` → `USERNAME_TAKEN`; `rejects reserved names`; `rejects bad characters`; `bio over 160 chars rejected`; `website must be https URL`.
-
-**Verify:** new user lands on onboarding, picks a username, sees profile at `/u/:username`.
-
-**Depends on:** T03, T05
-
-### T07: Image uploads to R2 · Track B + F
-
-**Files:**
-- Modify: `convex/convex.config.ts` (register `@convex-dev/r2`)
-- Create: `convex/media/schema.ts`, `convex/media/r2.ts`, `convex/media/media.test.ts`, `src/components/media/ImageUpload.btsx`
-
-**Produces:**
-- Table `media_assets`: `ownerId`, `kind: "image" | "video"`, `status: "pending" | "ready" | "failed"`, `r2Key?`, `muxUploadId?`, `muxAssetId?`, `muxPlaybackId?`, `width?`, `height?`, `contentType`, `createdAt`; indexes `by_owner`, `by_mux_upload`, `by_mux_asset`.
-- `media.createImageUploadUrl({ contentType, size })` → `{ assetId, uploadUrl }`; `media.confirmImageUpload({ assetId })` → `{ url }`.
-- Allowed types `image/jpeg`, `image/png`, `image/webp`, `image/gif`; max 10 MB.
-
-**Tests:** `rejects non-image content type` → `VALIDATION`; `rejects files over 10 MB`; `confirm by non-owner is FORBIDDEN`.
-
-**Verify:** upload avatar and cover from Edit Profile; images appear on profile.
-
-**Depends on:** T06
-
-### T08: Deploy pipeline (staging) · Track O
-
-**Files:**
-- Create: `wrangler.jsonc` (static assets from `dist/`, `not_found_handling: "single-page-application"`), `.github/workflows/deploy.yml` (on `main`: `bunx convex deploy --cmd "bun run build"` then `wrangler deploy`)
-
-**Produces:** a staging URL that updates on every merge to `main`, backed by a Convex staging deployment.
-
-**Verify:** merge a trivial change; staging serves it; deep link `/u/<name>` loads (SPA fallback).
-
-**Depends on:** T01
+**Milestone 1:** sign in, pick a username, set avatar and cover, see the profile — on staging (`bun run deploy:staging`).
 
 ---
 
-## Phase 2 — Social graph (weeks 3–4)
+## Phase 2 — Social graph
 
-**Milestone demo:** two accounts; one private. Follow, request, accept, block, mute; search finds users; blocked users disappear.
+### Task 6: Privacy, blocks, mutes
 
-### T09: Graph schema, privacy, blocks, mutes, visibility rules · Track B
+**Goal:** private accounts, blocking and muting, and the single visibility rulebook every later feature uses.
 
-**Files:**
-- Create: `convex/graph/schema.ts` (all social-graph tables: `follows`, `follow_requests`, `blocks`, `muted_users`, `user_settings`), `convex/graph/blocks.ts`, `convex/lib/visibility.ts`, `convex/lib/visibility.test.ts`
+**Backend**
+- `convex/graph/schema.ts`: `follows` (`followerId`, `followingId`, `createdAt`; indexes `by_follower`, `by_following`, `by_pair`), `follow_requests` (`fromId`, `toId`, `createdAt`; indexes `by_to`, `by_pair`), `blocks` (`blockerId`, `blockedId`; indexes `by_blocker`, `by_pair`), `muted_users` (`muterId`, `mutedId`; indexes `by_muter`, `by_pair`), `user_settings` (`userId`, `isPrivate`; index `by_user`). Keep `profiles.isPrivate` in sync for display.
+- `convex/lib/visibility.ts`: `isFollowing(ctx, follower, following): Promise<boolean>`, `isBlockedEither(ctx, a, b): Promise<boolean>`, `canViewProfileContent(ctx, viewer: Id<"users"> | null, owner): Promise<boolean>`, `canViewPost(ctx, viewer: Id<"users"> | null, post: { authorId; visibility; status; deletedAt? }): Promise<boolean>`.
+- `blocks.block({ userId })` (also deletes follows and pending requests both ways), `blocks.unblock`, `blocks.list`, `mutes.mute`, `mutes.unmute`, `mutes.list`, `settings.update({ isPrivate })`.
+- `users.getByUsername` returns `null` to a viewer in a block relationship.
 
-**Produces:**
-- Tables `follows` (`followerId`, `followingId`, `createdAt`; indexes `by_follower`, `by_following`, `by_pair`), `follow_requests` (`fromId`, `toId`, `createdAt`; indexes `by_to`, `by_pair`), `blocks` (`blockerId`, `blockedId`; indexes `by_blocker`, `by_pair`), `muted_users`, `user_settings`. Follow mutations come in T10; tests here seed follows directly.
-- `isFollowing(ctx, follower: Id<"users">, following: Id<"users">): Promise<boolean>`
-- `isBlockedEither(ctx, a: Id<"users">, b: Id<"users">): Promise<boolean>`
-- `canViewProfileContent(ctx, viewer: Id<"users"> | null, owner: Id<"users">): Promise<boolean>` (private account → followers only)
-- `canViewPost(ctx, viewer: Id<"users"> | null, post: Doc<"posts">): Promise<boolean>` (written against the `posts` shape defined in T13; until then tested with fixture docs)
-- `blocks.block({ userId })`, `blocks.unblock({ userId })`, `mutes.mute`, `mutes.unmute`, `settings.update({ isPrivate?, ... })`
+**Frontend**
+- `/settings/privacy`: private-account toggle with an explanation.
+- `/settings/blocked`: blocked and muted lists with unblock/unmute.
+- Profile overflow menu: Block / Mute (with confirm dialog).
 
-**Tests:** `canViewPost matrix` — table-driven over {anonymous, stranger, follower, author, blocked} × {public, followers, private} × {public account, private account}, plus `deleted post is never visible` (Review Focus 2). `block removes follows in both directions`.
+**Tests** (`convex/lib/visibility.test.ts`, `convex/graph/blocks.test.ts`)
+- `canViewPost matrix` — table-driven over viewer {anonymous, stranger, follower, author, blocked} × visibility {public, followers, private} × account {public, private}; plus `deleted or removed post is never visible` (Review Focus 2).
+- `block removes follows in both directions`; `blocked viewer gets null profile`.
 
-**Depends on:** T06
+**You can test**
+- Account A blocks B: B can no longer open A's profile; A sees B in the blocked list and can unblock.
+- Turn on private account: the profile shows a "This account is private" state to signed-out visitors.
 
-### T10: Follows and follow requests · Track B
+### Task 7: Follow and follow requests
 
-**Files:**
-- Create: `convex/follows/mutations.ts`, `convex/follows/queries.ts`, `convex/follows/follows.test.ts`
-- Modify: `convex/convex.config.ts` (register Sharded Counter)
+**Goal:** follow people; private accounts approve requests.
 
-**Produces:** (uses the `follows` and `follow_requests` tables from T09)
-- `follows.follow({ userId })` → `{ status: "following" | "requested" }`; `follows.unfollow`; `follows.respondToRequest({ requestId, accept: boolean })`; `follows.listFollowers({ userId, paginationOpts })`, `follows.listFollowing(...)`, `follows.listRequests({ paginationOpts })`, `follows.counts({ userId })` → `{ followers, following }` (sharded counter keys `followers:<id>`, `following:<id>`).
-- Internal hook `onFollowCreated(ctx, followerId, followingId)` — no-op now; T15 adds feed backfill, T28 adds notifications.
+**Backend**
+- Register Sharded Counter in `convex/convex.config.ts`.
+- `follows.follow({ userId })` → `{ status: "following" | "requested" }`, `follows.unfollow`, `follows.cancelRequest`, `follows.respondToRequest({ requestId, accept: boolean })`, `follows.listFollowers({ userId, paginationOpts })`, `follows.listFollowing(...)`, `follows.listRequests({ paginationOpts })`, `follows.counts({ userId })` → `{ followers, following }` (counter keys `followers:<id>`, `following:<id>`), `follows.relationship({ userId })` → `"none" | "following" | "requested" | "follows_you" | "mutual" | "blocked"`.
+- Internal hook `onFollowCreated(ctx, followerId, followingId)` in `convex/follows/hooks.ts` — no-op now; Task 10 adds feed backfill, Task 20 adds notifications.
 
-**Tests:** `cannot follow self` → `VALIDATION`; `follow public account is immediate`; `follow private account creates request`; `accepting creates follow and deletes request`; `follow is idempotent`; `blocked user cannot follow` → `BLOCKED`; `private account followers list hidden from strangers` → `FORBIDDEN`.
+**Frontend**
+- `FollowButton` (Follow / Requested / Following / Unblock states, optimistic update), counts on profile, `/u/:username/followers` and `/following` lists with infinite scroll, `/requests` inbox with accept/decline, "Follows you" badge.
 
-**Depends on:** T09
+**Tests** (`convex/follows/follows.test.ts`)
+- `cannot follow self` → `VALIDATION`; `follow public account is immediate`; `follow private account creates request`; `accepting creates follow and deletes request`; `follow is idempotent`; `blocked user cannot follow` → `BLOCKED`; `private account's followers list is FORBIDDEN to strangers`; `counts update on follow and unfollow`.
 
-### T11: Social graph UI · Track F
+**You can test**
+- With two browsers (or one normal + one private window): follow, unfollow, see counts change live on both screens.
+- Make one account private, request from the other, accept from the inbox; the button flips to Following.
 
-**Files:** `src/components/profile/FollowButton.btsx`, `src/pages/Followers.btsx`, `src/pages/Following.btsx`, `src/pages/settings/Privacy.btsx`, `src/pages/settings/Blocked.btsx`, `src/pages/FollowRequests.btsx`
+### Task 8: People search
 
-**Verify:** button shows Follow / Requested / Following / Unblock states; private toggle hides posts tab from strangers; blocked list allows unblock.
+**Goal:** find people by name or username.
 
-**Depends on:** T10
+**Backend**
+- `search.users({ q, limit? })` (default 20, max 50) on `profiles.search_text`; excludes non-active users and anyone in a block relationship with the viewer.
 
-### T12: User search · Track B + F
+**Frontend**
+- Search box in the nav rail and on `/search`; results as profile cards with FollowButton; debounced 200 ms; empty and no-result states.
 
-**Files:** `convex/search/users.ts`, `convex/search/search.test.ts`, `src/components/search/SearchBox.btsx`, `src/pages/Search.btsx`
+**Tests** (`convex/search/search.test.ts`)
+- `finds by username prefix`; `finds by display name word`; `excludes suspended users`; `excludes users who blocked the viewer`.
 
-**Produces:** `search.users({ q, limit? = 20 })` → `ProfileCard[]` using `profiles.search_text`, excluding `status !== "active"` users and users in a block relationship with the viewer.
+**You can test**
+- Search part of a username and a display name; both find the person. A blocked account never appears.
 
-**Tests:** `finds by username prefix`; `excludes suspended users`; `excludes users who blocked viewer`.
-
-**Depends on:** T09
+**Milestone 2:** two accounts can find, follow, request, block and mute each other.
 
 ---
 
-## Phase 3 — Content engine (weeks 5–6)
+## Phase 3 — Content
 
-**Milestone demo:** post text and images; followers see them in Following feed; like, comment, reply, bookmark, repost.
+### Task 9: Create and view posts
 
-### T13: Posts · Track B
+**Goal:** write text and image posts and see them on a post page and your profile.
 
-**Files:**
-- Create: `convex/posts/schema.ts`, `convex/posts/mutations.ts`, `convex/posts/queries.ts`, `convex/posts/parse.ts`, `convex/posts/posts.test.ts`, `convex/posts/parse.test.ts`
+**Backend**
+- `convex/posts/schema.ts`: `posts` (`authorId`, `type`, `text?`, `visibility`, `status: "published" | "processing" | "removed" | "failed"`, `repostOfId?`, `liveSessionId?`, `location?`, `editedAt?`, `deletedAt?`, `createdAt`; indexes `by_author_and_created`, `by_live_session`; search index `search_text` on `text` with filter field `visibility`), `post_media` (`postId`, `assetId`, `order`; index `by_post`), `hashtags` (`tag`, `postCount`; index `by_tag`), `post_hashtags` (`postId`, `tag`, `createdAt`; indexes `by_tag_and_created`, `by_post`), `mentions`.
+- `convex/posts/parse.ts`: `extractHashtags(text): string[]` (lowercased, unique, `#[\p{L}\p{N}_]{1,50}`), `extractMentions(text): string[]` (`@[a-z0-9_]{3,30}`, lowercased, unique).
+- `posts.create({ type, text?, mediaIds?, visibility })` → `Id<"posts">`; `posts.get({ postId })` → `PostView | null` (via `canViewPost`); `posts.update({ postId, text?, visibility? })`; `posts.remove({ postId })` (soft delete); `posts.listByAuthor({ userId, paginationOpts })`.
+- Limits: text ≤ 2,000 chars; ≤ 10 media; `image` needs exactly 1 image, `carousel` 2–10; `text` needs non-empty text.
+- `PostView` = post + author card + media URLs + counts (zeros until Task 11) + `viewerReaction?` + `bookmarked`.
 
-**Produces:**
-- Tables `posts` (`authorId`, `type`, `text?`, `visibility`, `status: "published" | "processing" | "removed"`, `repostOfId?`, `liveSessionId?`, `location?`, `editedAt?`, `deletedAt?`, `createdAt`; indexes `by_author_and_created`, `by_live_session`; search index `search_text` on `text` filtered by `visibility`), `post_media` (`postId`, `assetId`, `order`), `hashtags` (`tag`, `postCount`), `post_hashtags`, `mentions`.
-- `extractHashtags(text): string[]` (lowercased, unique, `#[\p{L}\p{N}_]{1,50}`), `extractMentions(text): string[]` (`@[a-z0-9_]{3,30}`).
-- `posts.create({ type, text?, mediaIds?, visibility })` → `Id<"posts">`; `posts.get({ postId })` → `PostView | null` (uses `canViewPost`); `posts.update({ postId, text?, visibility? })`; `posts.remove({ postId })` (soft delete); `posts.listByAuthor({ userId, paginationOpts })`.
-- Limits: text ≤ 2,000 chars; ≤ 10 media; `image` needs 1 image, `carousel` 2–10.
-- `PostView` = post + author card + media URLs + counts + `viewerReaction?` + `bookmarked`.
+**Frontend**
+- `Composer` (dialog from the Create button): text with live character count, up to 10 images via ImageUpload, visibility picker, post button.
+- `PostCard` (author, time, text with linked #hashtags and @mentions, media grid, overflow menu Edit/Delete for the author).
+- `/p/:postId` post page; profile Posts tab shows the author's posts (respecting visibility).
 
-**Tests:** `parse` unit tests for hashtags/mentions incl. unicode and duplicates; `followers post hidden from stranger` (reuses `canViewPost`); `only author can edit`; `removed post returns null`; `media must belong to author` → `FORBIDDEN`.
+**Tests** (`convex/posts/parse.test.ts`, `convex/posts/posts.test.ts`)
+- Parse: hashtags and mentions incl. unicode, duplicates, punctuation.
+- `followers post hidden from stranger`; `only author can edit`; `removed post returns null`; `media must belong to author` → `FORBIDDEN`; `2,001-char text rejected`.
 
-**Depends on:** T07, T09
+**You can test**
+- Post text-only, one image, and a 3-image carousel; each opens on its own page.
+- Set a post to Followers: a non-follower account sees "not available" at its URL.
+- Edit and delete your own post; you get no edit option on others' posts.
 
-### T14: Following feed fan-out · Track B
+### Task 10: Following feed
 
-**Files:**
-- Modify: `convex/convex.config.ts` (register Workpool `feedPool`, max parallelism 10)
-- Create: `convex/feed/schema.ts`, `convex/feed/fanout.ts`, `convex/feed/queries.ts`, `convex/feed/feed.test.ts`
-- Modify: `convex/posts/mutations.ts` (enqueue fan-out), `convex/follows/mutations.ts` (`onFollowCreated` → backfill)
+**Goal:** Home shows posts from people you follow, newest first, with infinite scroll.
 
-**Produces:**
-- Table `feed_items` (`userId`, `postId`, `authorId`, `createdAt`; indexes `by_user_and_created`, `by_post`).
-- `internal.feed.fanout.fanOutPost({ postId, cursor? })` — batches of 500 followers; reschedules itself with the next cursor.
-- `internal.feed.fanout.backfill({ followerId, authorId })` — newest 20 visible posts.
+**Backend**
+- Register Workpool `feedPool` (max parallelism 10).
+- `convex/feed/schema.ts`: `feed_items` (`userId`, `postId`, `authorId`, `createdAt`; indexes `by_user_and_created`, `by_post`, `by_user_and_author`).
+- `internal.feed.fanout.fanOutPost({ postId, cursor? })` — batches of 500 followers, reschedules itself; author always gets the item; `private` posts go to the author only.
+- `internal.feed.fanout.backfill({ followerId, authorId })` — newest 20 visible posts; called from `onFollowCreated`. On unfollow/block, a job removes that author's items for that user.
 - `feed.following({ paginationOpts })` hydrates through `canViewPost` and drops muted authors.
 
-**Tests:** `follower sees new post`; `stranger does not`; `private post reaches only author`; `fan-out handles 1,200 followers across batches`; `backfill on follow adds 20 newest`; `blocked author's posts disappear from feed` (Review Focus 2); `deleted post disappears`.
+**Frontend**
+- `/` (signed in) → Following feed with `usePaginatedQuery`, 20 per page, load more on scroll; "new posts" pill when items arrive above; empty state suggesting people to follow.
 
-**Depends on:** T13
+**Tests** (`convex/feed/feed.test.ts`)
+- `follower sees new post`; `stranger does not`; `private post reaches only author`; `fan-out handles 1,200 followers across batches`; `backfill on follow adds 20 newest`; `blocked author's posts disappear` (Review Focus 2); `deleted post disappears`; `muted author hidden`.
 
-### T15: Reactions, comments, bookmarks, reposts · Track B
+**You can test**
+- Account B follows A; A posts; the post appears at the top of B's Home within a second, with a "new posts" pill if B has scrolled.
+- B unfollows A: A's posts leave B's feed. B follows again: A's latest posts come back.
 
-**Files:** `convex/reactions/*`, `convex/comments/*`, `convex/bookmarks/*`, `convex/reposts/*` (schema, mutations, queries, one test file each)
+### Task 11: Reactions and bookmarks
 
-**Produces:**
-- `reactions.set({ postId, type: ReactionType })` (one row per user per post; changing type replaces), `reactions.clear({ postId })`; counts in sharded counter `post:<id>:reactions`.
-- `comments.create({ postId, text, parentId? })` (≤ 1,000 chars; replies one level deep — a reply to a reply attaches to the top-level parent), `comments.list({ postId, sort: "top" | "new", paginationOpts })`, `comments.remove`, `comments.pin({ commentId })` (post author only, one pinned per post), `comments.like`.
-- `bookmarks.add/remove`, `bookmarks.list({ paginationOpts })`.
-- `reposts.create({ postId })` creates a `posts` row with `repostOfId` and fans out; `reposts.remove`.
+**Goal:** react to posts and save them for later.
 
-**Tests:** `set twice keeps one reaction`; `cannot react to invisible post` → `NOT_FOUND`; `reply to reply flattens to parent`; `only author can pin`; `cannot repost followers-only post` → `FORBIDDEN`; `repost of deleted post renders as unavailable`.
+**Backend**
+- `reactions` (`postId`, `userId`, `type`, `createdAt`; indexes `by_post_and_user`, `by_user`), counts via sharded counter `post:<id>:reactions` and per type `post:<id>:reaction:<type>`.
+- `reactions.set({ postId, type })` (one per user per post; replaces type), `reactions.clear({ postId })`, `reactions.summary({ postId })` → `{ total, byType: Record<ReactionType, number>, viewerReaction? }`.
+- `bookmarks` (`userId`, `postId`, `createdAt`; indexes `by_user_and_created`, `by_user_and_post`); `bookmarks.add`, `bookmarks.remove`, `bookmarks.list({ paginationOpts })`.
+- `PostView` counts and `viewerReaction` / `bookmarked` now filled.
 
-**Depends on:** T14
+**Frontend**
+- `ReactionBar` on PostCard: tap = like, long-press/hover = pick from the six reactions; counts update live; bookmark icon.
+- `/bookmarks` page with infinite scroll.
 
-### T16: Feed and post UI · Track F
+**Tests** (`convex/reactions/reactions.test.ts`, `convex/bookmarks/bookmarks.test.ts`)
+- `set twice keeps one reaction and switches type`; `clear removes it`; `cannot react to invisible post` → `NOT_FOUND`; `bookmark list hides posts that became invisible`.
 
-**Files:** `src/components/post/{PostCard,Composer,MediaGrid,ReactionBar,CommentThread}.btsx`, `src/pages/{Home,PostDetail,Bookmarks}.btsx`, profile posts grid in `src/pages/Profile.btsx`
+**You can test**
+- React from two accounts; counts change live on both. Switch your reaction type; total stays the same.
+- Bookmark three posts; they appear on `/bookmarks` newest first; un-bookmark one.
 
-**Verify:** composer posts text + up to 10 images with visibility picker; infinite scroll in Following feed; reactions update live in a second tab; comment threads and pinning; bookmarks page.
+### Task 12: Comments and reposts
 
-**Depends on:** T14 (T15 for reactions/comments UI)
+**Goal:** conversations under posts and resharing.
+
+**Backend**
+- `comments` (`postId`, `authorId`, `parentId?`, `text`, `pinned: boolean`, `deletedAt?`, `createdAt`; indexes `by_post_and_created`, `by_parent`), comment likes via sharded counter `comment:<id>:likes` + `comment_likes` table.
+- `comments.create({ postId, text, parentId? })` (≤ 1,000 chars; replies are one level deep — replying to a reply attaches to its top-level parent), `comments.list({ postId, sort: "top" | "new", paginationOpts })` (pinned first), `comments.replies({ commentId, paginationOpts })`, `comments.remove` (author or post author), `comments.pin({ commentId })` (post author only; one pinned per post), `comments.like` / `unlike`.
+- `reposts.create({ postId })` creates a `posts` row with `repostOfId` and fans out; `reposts.remove`; only `public` posts can be reposted.
+
+**Frontend**
+- `CommentThread` on the post page: sort toggle, reply, like, pin (post author), delete; comment count on PostCard.
+- Repost button with undo; reposts render as "<name> reposted" above the original card; deleted originals show "Post unavailable".
+
+**Tests** (`convex/comments/comments.test.ts`, `convex/reposts/reposts.test.ts`)
+- `reply to reply flattens to parent`; `only post author can pin`; `pinning a second comment unpins the first`; `post author can delete others' comments`; `cannot repost followers-only post` → `FORBIDDEN`; `repost of deleted post renders as unavailable`.
+
+**You can test**
+- Comment and reply from two accounts; replies nest one level; pin one as the post author.
+- Repost a public post: it appears in your followers' feeds with the repost label; the repost button is disabled on followers-only posts.
+
+**Milestone 3:** a small social network — post, follow, feed, react, comment, repost, bookmark.
 
 ---
 
-## Phase 4 — Mux integration (weeks 7–8)
+## Phase 4 — Live streaming and video
 
-**Milestone demo:** a creator streams from OBS on staging; a follower watches the live HLS stream; after stopping, the replay appears on the creator's profile. A video post uploads and plays.
+### Task 13: Creator channel and stream key
 
-### T17: Mux provider · Track M
+**Goal:** a creator sets up their channel and gets RTMP settings for OBS.
 
-**Files:**
-- Create: `convex/live/providers/mux/{client,service,webhooks,types}.ts`, `convex/live/providers/types.ts` (the `StreamingProvider` interface from PLAN §21), `convex/live/providers/mux/mux.test.ts`
+**Backend**
+- `convex/live/providers/types.ts`: the `StreamingProvider` interface from PLAN §21. `convex/live/providers/mux/{client,service,webhooks,types}.ts` implement it (`"use node"` only in files that import `@mux/mux-node`).
+  - `createStream` → Mux with `playback_policy: ["public", "signed"]`, `reconnect_window: 60`, `latency_mode: "low"`, `new_asset_settings: { playback_policy: ["public", "signed"] }`; returns `{ liveStreamId, publicPlaybackId, signedPlaybackId }`.
+  - `verifyWebhook(headers, body)` checks `mux-signature` (`t=<ts>,v1=<hex HMAC-SHA256 of "<ts>.<body>">` with `MUX_WEBHOOK_SECRET`, Web Crypto), rejects timestamps older than 300 s.
+  - `createPlaybackToken(playbackId, { expiresInSeconds = 3600, type: "video" | "thumbnail" })` signs RS256 with `MUX_SIGNING_KEY_ID` / `MUX_SIGNING_PRIVATE_KEY` (`aud: "v"` for video, `"t"` for thumbnail).
+- `convex/live/schema.ts`: all live tables from PLAN §9 — `live_streams`, `live_stream_sessions`, `live_stream_moderators`, `live_stream_bans` — plus session fields `chatMode: "open" | "followers" | "disabled"` and `slowModeSeconds: number`.
+- `live.ensureChannel()` action → `{ streamId, rtmpUrl: "rtmps://global-live.mux.com:443/app" }`; `live.getBroadcastConfig()` query → `{ rtmpUrl, channelExists, activeSession? }` (never a key); `live.getStreamKey()` / `live.resetStreamKey()` actions (owner or admin); `live.prepareSession({ title, description?, visibility, categoryId?, thumbnailAssetId? })`; `live.updateSession`; `live.endSession({ sessionId })` action; `isFinal(status): boolean`.
 
-**Produces:**
-- `muxProvider: StreamingProvider`. `createStream` calls Mux with `playback_policy: ["public", "signed"]`, `reconnect_window: 60`, `new_asset_settings: { playback_policy: ["public", "signed"] }`, `latency_mode: "low"`; returns `{ liveStreamId, publicPlaybackId, signedPlaybackId }`.
-- `verifyWebhook(headers, body)` checks `mux-signature` (`t=<ts>,v1=<hex HMAC-SHA256 of "<ts>.<body>">` with `MUX_WEBHOOK_SECRET`) using Web Crypto, rejects timestamps older than 300 s.
-- `createPlaybackToken(playbackId, { expiresInSeconds = 3600, type: "video" | "thumbnail" })` signs an RS256 JWT with `MUX_SIGNING_KEY_ID` / `MUX_SIGNING_PRIVATE_KEY`.
+**Frontend**
+- `/creator/go-live`: "Set up channel" button → shows RTMP URL, masked stream key with Reveal / Copy / Reset (reset needs confirm), and a "Prepare broadcast" form (title, description, visibility, thumbnail).
+- OBS help panel: server URL, key, recommended 1080p30, 6 Mbps, keyframe interval 2 s.
 
-**Tests:** `valid signature passes`; `tampered body fails`; `stale timestamp fails`; `createStream sends reconnect_window 60 and both playback policies` (mocked fetch); `playback token has kid, aud "v", sub = playbackId, exp ≈ now+3600`.
+**Tests** (`convex/live/providers/mux/mux.test.ts`, `convex/live/live.test.ts`)
+- `valid signature passes`; `tampered body fails`; `stale timestamp fails`; `createStream sends reconnect_window 60 and both playback policies` (mocked fetch); `playback token has kid, aud "v", sub = playbackId, exp ≈ now+3600`.
+- `second prepareSession while one is open` → `SESSION_ACTIVE`; `broadcast config has no stream key` → `expect(JSON.stringify(result)).not.toMatch(/stream_?key/i)` (Review Focus 5); `non-owner cannot read stream key` → `FORBIDDEN`; `admin can reset any key`.
 
-**Doc update:** done — PLAN §9 already stores `muxPlaybackId` and `muxSignedPlaybackId`.
+**Setup the owner does first:** create a Mux account (test environment is fine), an API token, a signing key and a webhook pointing at `<CONVEX_SITE_URL>/webhooks/mux`; set the five `MUX_*` vars with `bunx convex env set`.
 
-**Depends on:** Phase 3 complete
+**You can test**
+- Click "Set up channel": RTMP URL and masked key appear; Reveal and Copy work; Reset gives a new key.
+- Paste server + key into OBS and click Start Streaming: OBS connects (status in the app comes in Task 14).
 
-### T18: Channels, sessions, stream keys · Track B
+### Task 14: Going live (webhooks)
 
-**Files:** `convex/live/schema.ts` (all live tables from PLAN §9 — `live_streams`, `live_stream_sessions`, `live_stream_moderators`, `live_stream_bans` — with the T17 playback ID change), `convex/live/channels.ts` (actions), `convex/live/sessions.ts`, `convex/live/permissions.ts`, `convex/live/live.test.ts`
+**Goal:** the app knows, from Mux, when a creator is connecting, live, reconnecting, or done.
 
-**Produces:**
-- `live.ensureChannel()` action → `{ streamId, rtmpUrl: "rtmps://global-live.mux.com:443/app" }` (creates Mux stream once).
-- `live.prepareSession({ title, description?, visibility, categoryId?, thumbnailAssetId? })` → `Id<"live_stream_sessions">`, status `waiting`.
-- `live.updateSession({ sessionId, ... })`, `live.endSession({ sessionId })` action (disables Mux stream via `/disable` then re-enables after `idle`), `live.getBroadcastConfig()` query → `{ rtmpUrl, channelExists, activeSession? }`.
-- `live.getStreamKey()` / `live.resetStreamKey()` actions (owner or admin).
-- `isFinal(status: LiveStatus): boolean` (`ended`, `failed`).
+**Backend**
+- `convex/infra/schema.ts`: `webhook_events` (`provider`, `eventId`, `type`, `receivedAt`, `processedAt?`; index `by_provider_event`).
+- `convex/http.ts`: `POST /webhooks/mux` → verify → insert `webhook_events` (skip if the ID exists) → `ctx.scheduler.runAfter(0, internal.live.webhooks.process, { eventId })` → 200. Bad signature → 401, nothing stored.
+- `convex/live/stateMachine.ts`: `nextStatus(current: LiveStatus, event: MuxLiveEvent): LiveStatus | null` — `connected → connecting`, `active → live`, `disconnected → reconnecting` (only from `live`), `idle → ended`; `null` for any move out of `ended`/`failed`; out-of-order events older than the session's last applied event timestamp are ignored.
+- Session resolution: newest non-final session for that Mux stream; if `connected` arrives with none, create one titled `"<displayName> is live"`, `visibility: "public"`.
+- First move to `live`: set `startedAt`, create a `live_announcement` post (fans out via Task 10), call `onLiveStarted(ctx, sessionId)` hook (no-op until Task 20).
+- `video.asset.ready` for a live asset → set `muxAssetId`, `replayPlaybackId`, create a `replay` post. `video.asset.errored` → mark replay failed.
 
-**Tests:** `second prepareSession while one is open` → `SESSION_ACTIVE`; `broadcast config has no stream key` → `expect(JSON.stringify(result)).not.toMatch(/stream_?key/i)` (Review Focus 5); `non-owner cannot read stream key` → `FORBIDDEN`; `admin can reset any key`.
+**Frontend**
+- `StatusPill` (waiting / connecting / live / reconnecting / ended / failed, `--live` color for live) on Go Live page, updating in real time; "End broadcast" button.
+- `live_announcement` and `replay` post cards in feeds (placeholder player link until Task 15).
 
-**Depends on:** T17
+**Tests** (`convex/live/stateMachine.test.ts`, `convex/live/webhooks.test.ts`)
+- State machine table test for every (status, event) pair.
+- `dedupes by event id` → posting the same `active` twice creates one announcement post (Review Focus 1); `ignores active after ended` (Review Focus 1); `reconnect within window keeps session` → `active, disconnected, active` leaves one session in `live` with the original `startedAt` (Review Focus 4); `idle sets endedAt`; `asset.ready creates replay post`; `bad signature returns 401 and stores nothing`; `unknown stream returns 200 and is logged`.
 
-### T19: Webhook pipeline and session state machine · Track B
+**You can test**
+- Start OBS: the pill goes connecting → live within a few seconds; followers see a "<you> is live" post.
+- Stop OBS for 20 s and restart: pill shows reconnecting, then live again — same session.
+- Stop for over a minute: pill shows ended; a replay post appears once Mux finishes processing.
 
-**Files:** `convex/http.ts`, `convex/live/webhooks.ts`, `convex/live/stateMachine.ts`, `convex/live/stateMachine.test.ts`, `convex/live/webhooks.test.ts`, `convex/infra/schema.ts` (`webhook_events`: `provider`, `eventId`, `type`, `receivedAt`, `processedAt?`; index `by_provider_event`)
+### Task 15: Watching a stream
 
-**Produces:**
-- `POST /webhooks/mux`: verify → insert `webhook_events` (skip if exists) → `ctx.scheduler.runAfter(0, internal.live.webhooks.process, { eventId })` → 200.
-- `nextStatus(current: LiveStatus, event: MuxLiveEvent): LiveStatus | null` — `connected → connecting`, `active → live`, `disconnected → reconnecting` (only from `live`), `idle → ended`; returns `null` for any transition out of `ended`/`failed`.
-- Session resolution: newest non-final session for the Mux stream; if `connected` arrives with none, auto-create one titled `"<displayName> is live"`, `visibility: "public"`.
-- On first `live`: set `startedAt`, create a `live_announcement` post (fan-out via T14), enqueue `live_started` notifications (hook, implemented in T28).
-- On `video.asset.ready` for a live stream asset: set `muxAssetId`, `replayPlaybackId`, create a `replay` post. On `video.asset.errored`: mark replay failed (session keeps `ended`).
+**Goal:** viewers find live streams and watch them; restricted streams use signed playback.
 
-**Tests:** `stateMachine` table test for every (status, event) pair; `dedupes by event id` → posting the same `active` twice creates one announcement post (Review Focus 1); `ignores active after ended` (Review Focus 1); `reconnect within window keeps session` → `active, disconnected, active` leaves one session in `live` with original `startedAt` (Review Focus 4); `idle sets endedAt`; `asset.ready creates replay post`; `bad signature returns 401 and stores nothing`; `unknown stream returns 200 and is logged`.
-
-**Depends on:** T18, T14
-
-### T20: Viewer access and playback · Track B
-
-**Files:** `convex/live/viewer.ts`, `convex/live/viewer.test.ts`
-
-**Produces:**
+**Backend**
 - `live.getForViewer({ sessionId })` → `{ access: "granted"; session; creator; playback: { kind: "public"; playbackId } | { kind: "signed" } } | { access: "denied"; reason: "private" | "followers_only" | "banned" | "blocked" } | null`.
 - `live.getPlaybackToken({ sessionId })` action → `{ playbackId, token }` after re-checking access.
 - `live.listLive({ categoryId?, paginationOpts })` ordered by `viewerCount` desc (index `by_status_and_viewers`).
+- Ended sessions return the replay playback when ready.
 
-**Tests:** `followers-only denies stranger`; `follower gets token`; `stream-banned viewer denied` (seed a `live_stream_bans` row directly); `viewer blocked by creator denied`; `ended session returns replay playback`; `public session never returns a token`.
+**Frontend**
+- `/live` grid of live streams (thumbnail, title, creator, viewer count placeholder).
+- `/live/:sessionId` viewer page per PLAN §6 layout using `@mux/mux-player` (PiP, fullscreen, quality menu); denied states with a Follow CTA for followers-only; replay playback after the stream ends.
+- Profile "Live" badge on avatars of creators who are live; Live and Replays tabs on profiles.
 
-**Depends on:** T19
+**Tests** (`convex/live/viewer.test.ts`)
+- `followers-only denies stranger`; `follower gets token`; `stream-banned viewer denied` (seed a `live_stream_bans` row); `viewer blocked by creator denied`; `ended session returns replay playback`; `public session never returns a token`.
 
-### T21: Video posts via Mux direct upload · Track M
+**You can test**
+- Go live from OBS with account A; account B opens `/live`, clicks the stream and watches with low latency.
+- Switch the session to Followers only: a signed-out window sees the denied state; a follower still plays.
+- After ending, the same URL plays the replay.
 
-**Files:** `convex/media/video.ts`, `convex/media/video.test.ts`; modify `convex/live/webhooks.ts` (route non-live assets by `passthrough`)
+### Task 16: Video posts
 
-**Produces:** `media.createVideoUpload({ size })` action → `{ assetId, uploadUrl }` (Mux direct upload, `passthrough = assetId`, `cors_origin` = app origin, max 2 GB / 10 min); posts with video are created `status: "processing"` and switch to `published` (and fan out) on `video.asset.ready`.
+**Goal:** upload a video as a post.
 
-**Tests:** `video post invisible while processing`; `asset.ready publishes and fans out`; `asset.errored marks post failed and notifies author`.
+**Backend**
+- `media.createVideoUpload({ size })` action → `{ assetId, uploadUrl }` (Mux direct upload, `passthrough = assetId`, `cors_origin` = app origin; max 2 GB).
+- Video posts are created `status: "processing"`; webhook routes non-live `video.asset.ready` by `passthrough` → asset `ready`, post `published`, fan out. `video.asset.errored` → post `failed`.
 
-**Depends on:** T17, T19
+**Frontend**
+- Composer accepts one video (progress bar, cancel); "Processing…" state on the author's own post card; inline Mux player in PostCard (muted autoplay when in view, tap for sound).
 
-### T22: Live UI — studio and viewer · Track F
+**Tests** (`convex/media/video.test.ts`)
+- `video post invisible to others while processing`; `asset.ready publishes and fans out`; `asset.errored marks post failed`.
 
-**Files:** `src/pages/creator/{Dashboard,GoLive,StreamKey}.btsx`, `src/pages/live/{LiveList,LiveViewer}.btsx`, `src/components/live/{Player,StatusPill,StreamKeyField}.btsx`; add `@mux/mux-player`
+**You can test**
+- Upload a short phone video: you see "Processing…", then it plays in your feed and in a follower's feed.
 
-**Verify:** Go Live shows RTMP URL, masked key with reveal/copy/reset (reset asks for confirmation); status pill follows `waiting → connecting → live → reconnecting → ended` as OBS starts/stops; viewer page plays public and followers-only streams; PiP and fullscreen work; replay plays after the stream ends; thumbnail upload uses `ImageUpload`.
-
-**Depends on:** T20
+**Milestone 4:** stream from OBS, watch live from another account, replay afterwards, and post videos.
 
 ---
 
-## Phase 5 — Realtime (weeks 9–10)
+## Phase 5 — Realtime
 
-**Milestone demo:** two viewers chat in a live stream, see reactions and the viewer count move, a moderator times one out; followers get a live notification and web push.
+### Task 17: Live chat
 
-### T23: Live chat · Track B
+**Goal:** viewers chat during a stream.
 
-**Files:** `convex/chat/{schema,mutations,queries}.ts`, `convex/chat/chat.test.ts`; modify `convex/convex.config.ts` (Rate Limiter)
+**Backend**
+- Register Rate Limiter. `live_stream_chat_messages` (shape from PLAN §11; index `by_session_and_created`).
+- `chat.send({ sessionId, content })` — 1–500 chars; token bucket `chatSend` 3 per 5 s per user; honours `chatMode` and `slowModeSeconds`; banned → `BANNED`; closed after the session ends.
+- `chat.listRecent({ sessionId })` (newest 50, returned oldest-first), `chat.remove({ messageId })` (creator or moderator).
 
-**Produces:**
-- Table `live_stream_chat_messages` (shape from PLAN §11; index `by_session_and_created`).
-- Session field `chatMode: "open" | "followers" | "disabled"` and `slowModeSeconds: 0 | 5 | 10 | 30 | 60`.
-- `chat.send({ sessionId, content })` (1–500 chars, rate limit `chatSend` token bucket 3 per 5 s per user), `chat.listRecent({ sessionId })` (newest 50, ascending), `chat.remove({ messageId })`.
+**Frontend**
+- `ChatPanel` on the viewer page and Go Live page: auto-scroll with "jump to latest" when scrolled up, input with character counter, inline messages for rate limit / slow mode / followers-only.
 
-**Tests:** `rate limit` → 4th message within 5 s → `RATE_LIMITED`; `slow mode 10 s enforced`; `followers-only chat rejects stranger` → `FORBIDDEN`; `disabled chat rejects all but creator`; `removed message hidden from listRecent`; `chat closed after session ends`.
+**Tests** (`convex/chat/chat.test.ts`)
+- `4th message within 5 s` → `RATE_LIMITED`; `slow mode 10 s enforced`; `followers-only rejects stranger` → `FORBIDDEN`; `disabled chat rejects all but creator`; `removed message hidden from listRecent`; `chat closed after session ends`.
 
-**Depends on:** T20
+**You can test**
+- Chat from two accounts during a stream; messages appear instantly on both and on the creator's Go Live page.
+- Send 4 messages fast: the 4th is refused with a friendly message.
 
-### T24: Presence and viewer counts · Track B
+### Task 18: Viewers and live reactions
 
-**Files:** `convex/live/presence.ts`, `convex/crons.ts`, `convex/live/presence.test.ts`; modify `convex/convex.config.ts` (Presence)
+**Goal:** live viewer counts and floating reactions.
 
-**Produces:** `live.heartbeat({ sessionId, sessionToken })` (10 s interval), `live.leave(...)`; cron `snapshotViewerCounts` every 10 s writes `viewerCount` and raises `peakViewerCount` for sessions in `live`/`reconnecting`.
+**Backend**
+- Register Presence. `live.heartbeat({ sessionId, sessionToken })` every 10 s, `live.leave(...)`; cron `snapshotViewerCounts` every 10 s writes `viewerCount` and raises `peakViewerCount` for `live`/`reconnecting` sessions.
+- `reactions.sendLive({ sessionId, reaction: LiveReactionType })` — 5 per second per user; sharded counter `live:<sessionId>:<reaction>`; `reactions.liveTotals({ sessionId })` → `Record<LiveReactionType, number>`.
 
-**Tests:** `snapshot only raises peak`; `snapshot ignores ended sessions`; `count excludes viewers silent > 30 s`.
+**Frontend**
+- `ViewerCount` on viewer page, Go Live page and live cards; `LiveReactionBar` (❤️ love, 🔥 fire, 👏 clap) with floating animation driven by `liveTotals` deltas.
 
-**Depends on:** T20
+**Tests** (`convex/live/presence.test.ts`, `convex/reactions/live.test.ts`)
+- `snapshot only raises peak`; `snapshot ignores ended sessions`; `count excludes viewers silent > 30 s`; `rejects non-live reaction types` → `VALIDATION`; `rejects when session not live`; `rate limited at 6/s`; `totals sum per type`.
 
-### T25: Live reactions · Track B
+**You can test**
+- Open the stream in three windows: the count reaches 3 within ~10 s; close one and it drops.
+- Tap reactions in one window: they float up in all windows.
 
-**Files:** `convex/reactions/live.ts`, `convex/reactions/live.test.ts`
+### Task 19: Live moderation
 
-**Produces:** `reactions.sendLive({ sessionId, reaction: LiveReactionType })` (rate limit 5 per second per user), sharded counter key `live:<sessionId>:<reaction>`; `reactions.liveTotals({ sessionId })` → `Record<LiveReactionType, number>`.
+**Goal:** creators and their moderators keep chat under control.
 
-**Tests:** `rejects non-live reaction types` → `VALIDATION`; `rejects when session not live`; `rate limited at 6/s`; `totals sum per type`.
+**Backend**
+- `moderation_logs` (PLAN §13 shape). `live.addModerator({ userId })`, `live.removeModerator`, `moderation.timeout({ sessionId, userId, seconds: 60 | 300 | 600 })`, `moderation.banFromStream({ userId })`, `moderation.unban`, `moderation.setChatMode`, `moderation.setSlowMode({ seconds: 0 | 5 | 10 | 30 | 60 })`, `moderation.emergencyEnd({ sessionId, reason })` (admin; calls `endSession`). Every action writes `moderation_logs`.
 
-**Depends on:** T20
+**Frontend**
+- In ChatPanel for creator/moderators: per-message menu (delete, timeout, ban), chat settings (mode, slow mode), moderators manager on Go Live page; "You are timed out for N s" banner for the affected viewer.
 
-### T26: Live moderation · Track B
+**Tests** (`convex/moderation/live.test.ts`)
+- `moderator can delete messages, viewer cannot`; `timeout blocks chat until expiry`; `ban denies playback and chat`; `every action writes a log row`.
 
-**Files:** `convex/moderation/{schema,live}.ts`, `convex/moderation/live.test.ts`
+**You can test**
+- As creator, make account B a moderator; B deletes C's message and times C out; C sees the banner and cannot chat for the duration.
+- Turn on slow mode 10 s and followers-only; a non-follower is refused.
 
-**Produces:** table `moderation_logs` (PLAN §13 shape); fills in `live_stream_bans` rows (`streamId`, `userId`, `until?`) and `live_stream_moderators` from T18. `live.addModerator`, `live.removeModerator`, `moderation.timeout({ sessionId, userId, seconds: 60 | 300 | 600 })`, `moderation.banFromStream`, `moderation.setChatMode`, `moderation.setSlowMode`, `moderation.emergencyEnd({ sessionId, reason })` (admin; calls `endSession`). Every action writes `moderation_logs`.
+### Task 20: In-app notifications
 
-**Tests:** `moderator can delete messages, viewer cannot`; `timeout blocks chat until expiry`; `ban denies playback` (feeds T20 test); `every action writes a log row`.
+**Goal:** a bell that lights up for follows, likes, comments, mentions, reposts and live streams.
 
-**Depends on:** T23
-
-### T27: Notifications · Track B
-
-**Files:** `convex/notifications/{schema,create,queries,mutations,fanout}.ts`, `convex/notifications/notifications.test.ts`; modify follow, reaction, comment, mention, repost, follow-request and live hooks to call `notify`
-
-**Produces:**
-- Tables `notifications` (`userId`, `type: NotificationType`, `actorId?`, `postId?`, `sessionId?`, `readAt?`, `createdAt`; index `by_user_and_created`, `by_user_unread`), `notification_preferences` (per type: `inApp`, `push`, `email` booleans).
-- `notify(ctx, { userId, type, actorId?, postId?, sessionId? })` — skips self, blocked/muted actors, and disabled prefs; collapses duplicate `like` from same actor+post.
-- `internal.notifications.fanout.liveStarted({ sessionId, cursor? })` — Workpool, batches of 500 followers.
+**Backend**
+- Register Workpool `notifyPool`. `notifications` (`userId`, `type: NotificationType`, `actorId?`, `postId?`, `commentId?`, `sessionId?`, `readAt?`, `createdAt`; indexes `by_user_and_created`, `by_user_unread`), `notification_preferences` (per type: `inApp`, `push`, `email`).
+- `notify(ctx, { userId, type, actorId?, postId?, commentId?, sessionId? })` — skips self, blocked/muted actors, disabled prefs; collapses repeat `like` from the same actor on the same post.
+- Wire into: follow, follow request, request accepted, reaction, comment, mention (post and comment text), repost, and `onLiveStarted` → `internal.notifications.fanout.liveStarted({ sessionId, cursor? })` in batches of 500.
 - `notifications.list`, `notifications.unreadCount`, `notifications.markRead`, `notifications.markAllRead`, `notifications.getPreferences`, `notifications.updatePreferences`.
 
-**Tests:** `no self-notification`; `respects disabled preference`; `blocked actor does not notify`; `live_started reaches 1,200 followers in batches`; `duplicate webhook does not double notify` (pairs with T19).
+**Frontend**
+- Bell with unread badge in nav; `/notifications` grouped by day with deep links; `/settings/notifications` matrix of types × channels (push/email columns disabled until Task 21).
 
-**Depends on:** T19
+**Tests** (`convex/notifications/notifications.test.ts`)
+- `no self-notification`; `respects disabled preference`; `blocked actor does not notify`; `live_started reaches 1,200 followers in batches`; `duplicate webhook does not double notify`; `mention in a comment notifies the mentioned user`.
 
-### T28: Web push and email delivery · Track O
+**You can test**
+- From account B: follow A, like and comment on A's post, mention @A. A's bell counts up live; each item links to the right place.
+- Go live as A: B gets a "A is live" notification.
 
-**Files:** `public/sw.js`, `src/lib/push.ts`, `convex/notifications/push.ts` (`"use node"`, `web-push`), `convex/notifications/email.ts`, `convex/notifications/delivery.test.ts`
+### Task 21: Push and email
 
-**Produces:** `push.subscribe({ subscription })` / `push.unsubscribe`; table `push_subscriptions`; `internal.notifications.push.deliver({ notificationId })` scheduled by `notify` when the push pref is on; HTTP 404/410 from the push service deletes the subscription. Email only for `follow_request` and `live_started` digests in the MVP, via one provider action.
+**Goal:** notifications reach you when the tab is closed.
 
-**Tests:** `410 deletes subscription` (mocked); `push skipped when pref off`.
+**Backend**
+- `push_subscriptions` (`userId`, `endpoint`, `keys`, `createdAt`; indexes `by_user`, `by_endpoint`); `push.subscribe({ subscription })`, `push.unsubscribe({ endpoint })`.
+- `internal.notifications.push.deliver({ notificationId })` (`"use node"`, `web-push`, VAPID) scheduled by `notify` when the push pref is on; push-service 404/410 deletes the subscription.
+- `internal.notifications.email.send(...)` via one email provider action, MVP types only: `follow_request` and `live_started`.
 
-**Depends on:** T27
+**Frontend**
+- `public/sw.js` service worker (shows notification, click opens the deep link); "Enable push" prompt in `/settings/notifications`; push/email columns enabled.
 
-### T29: Realtime UI · Track F
+**Tests** (`convex/notifications/delivery.test.ts`)
+- `410 deletes subscription` (mocked); `push skipped when pref off`; `email only for allowed types`.
 
-**Files:** `src/components/live/{ChatPanel,ReactionBar,ViewerCount,ModTools}.btsx`, `src/components/notifications/{Bell,NotificationItem}.btsx`, `src/pages/Notifications.btsx`, `src/pages/settings/Notifications.btsx`
+**You can test**
+- On staging (HTTPS), enable push, close the tab, have another account follow you: a system notification appears and opens the profile.
 
-**Verify:** chat auto-scrolls and shows rate-limit/slow-mode messages; reactions animate from `liveTotals` deltas; viewer count updates within ~10 s; mod tools appear only for moderators; bell badge updates live; push permission prompt works on staging (HTTPS).
-
-**Depends on:** T23, T24, T25, T26, T27
-
----
-
-## Phase 6 — Discovery (weeks 11–12)
-
-**Milestone demo:** Explore shows trending posts, live now, recommended creators, categories and hashtag pages; search covers users, posts, live and hashtags.
-
-### T30: Categories and hashtags · Track B
-
-**Files:** `convex/discovery/categories.ts` (seed: Gaming, Music, Art, Finance, Fitness, Education, Tech, IRL), `convex/discovery/hashtags.ts`, tests
-
-**Produces:** `categories.list()`, `hashtags.posts({ tag, paginationOpts })` filtered by `canViewPost`, `hashtags.trending({ limit = 10 })` (most posts in the last 24 h).
-
-**Tests:** `hashtag page hides followers-only posts from strangers` (Review Focus 2); `trending counts only last 24 h`.
-
-**Depends on:** Phase 5 complete
-
-### T31: Search across content · Track B
-
-**Files:** `convex/search/{posts,live,hashtags,all}.ts`, extend `convex/search/search.test.ts`
-
-**Produces:** `search.posts`, `search.live`, `search.hashtags`, `search.all({ q })` → `{ users, posts, live, hashtags }` (5 each). Posts search returns only `public` posts.
-
-**Tests:** `post search excludes followers-only and removed`; `live search returns only live sessions`.
-
-**Depends on:** T30
-
-### T32: Discovery ranking · Track B
-
-**Files:** `convex/discovery/score.ts`, `convex/discovery/score.test.ts`, `convex/discovery/feed.ts`; cron in `convex/crons.ts`
-
-**Produces:**
-- `baseScore({ ageHours, engagement, quality }): number` with `recencyScore = 1 / (1 + ageHours / 6)`, `engagementScore = log10(1 + reactions + 2*comments + 3*reposts) / 4` capped at 1, weights from Global Constraints.
-- Table `post_scores` (`postId`, `baseScore`, `updatedAt`; index `by_score`); cron every 5 min recomputes posts from the last 72 h.
-- `feed.discover({ paginationOpts })` adds `relationshipScore` (0.2 if viewer follows author, 0.1 if mutual follower follows author) and `relevanceScore` (shared hashtags with viewer's recent likes) at read time; max 2 posts per author per page.
-- `discovery.recommendedCreators({ limit = 5 })`, `discovery.trendingLive({ limit = 6 })`.
-
-**Tests:** `weights match spec` (exact numbers for a fixed input); `newer post outranks older with equal engagement`; `author diversity cap of 2 per page`.
-
-**Depends on:** T30
-
-### T33: Explore UI · Track F
-
-**Files:** `src/pages/Explore.btsx`, `src/pages/Hashtag.btsx`, `src/pages/Category.btsx`, `src/components/shell/DiscoveryRail.btsx` (fill with trending + suggestions)
-
-**Verify:** tabs For you / Live / Creators; search page shows grouped results; category and hashtag pages paginate.
-
-**Depends on:** T31, T32
+**Milestone 5:** a live stream feels alive — chat, viewers, reactions, moderation, notifications and push.
 
 ---
 
-## Phase 7 — Safety & operations (weeks 13–14)
+## Phase 6 — Discovery
 
-**Milestone demo:** a user reports a post and a chat message; a moderator reviews them in the admin dashboard, removes the post, suspends the account; the suspended user is signed out of all actions.
+### Task 22: Categories and hashtags
 
-### T34: Reports and admin actions · Track B
+**Goal:** browse by category and by hashtag.
 
-**Files:** `convex/moderation/{reports,admin}.ts`, `convex/moderation/admin.test.ts`
+**Backend**
+- `categories` seeded: Gaming, Music, Art, Finance, Fitness, Education, Tech, IRL (`slug`, `name`, `order`). `categories.list()`.
+- `hashtags.posts({ tag, paginationOpts })` filtered through `canViewPost`; `hashtags.trending({ limit = 10 })` (most posts in the last 24 h).
 
-**Produces:** table `reports` (`reporterId`, `targetType: "user" | "post" | "comment" | "live_session" | "chat_message"`, `targetId`, `reason: "spam" | "harassment" | "nudity" | "violence" | "other"`, `details?`, `status: "open" | "actioned" | "dismissed"`, `createdAt`; index `by_status_and_created`). `reports.create`, `admin.listReports`, `admin.resolveReport({ reportId, action: "dismiss" | "hide" | "remove" | "suspend_user" })`, `admin.setVerified({ userId, verified })`, `admin.setRole`, `admin.suspend({ userId, reason })`, `admin.unsuspend`. All write `moderation_logs`.
+**Frontend**
+- `/c/:slug` category page (live now in that category + recent replays); `/tag/:tag` hashtag page; category picker on Prepare broadcast; trending hashtags in the discovery rail.
 
-**Tests:** `non-moderator gets FORBIDDEN`; `remove sets post status removed and hides it from feeds`; `suspended user's mutations throw ACCOUNT_SUSPENDED`; `duplicate report by same user is ignored`.
+**Tests** (`convex/discovery/discovery.test.ts`)
+- `hashtag page hides followers-only posts from strangers` (Review Focus 2); `trending counts only last 24 h`; `seed is idempotent`.
 
-**Depends on:** Phase 6 complete
+**You can test**
+- Tag a few posts `#test`; open `/tag/test`; a followers-only tagged post is hidden from a stranger.
+- Stream in Music; `/c/music` shows it live.
 
-### T35: Admin dashboard UI · Track F
+### Task 23: Search everything
 
-**Files:** `src/pages/admin/{Dashboard,Users,Reports,LiveMonitoring,Content}.btsx`, route guard on `role`
+**Goal:** one search for people, posts, streams and hashtags.
 
-**Verify:** reports queue with target preview and actions; live monitoring lists live sessions with emergency end; users page can suspend, verify, change role; non-admins redirected.
+**Backend**
+- `search.posts` (public posts only), `search.live` (live sessions only, by title), `search.hashtags` (prefix), `search.all({ q })` → `{ users, posts, live, hashtags }` (5 each).
 
-**Depends on:** T34
+**Frontend**
+- `/search?q=` with tabs All / People / Posts / Live / Tags; "see all" per group.
 
-### T36: Rate limits and spam checks everywhere · Track B
+**Tests** (extend `convex/search/search.test.ts`)
+- `post search excludes followers-only and removed`; `live search returns only live sessions`; `hashtag prefix match`.
 
-**Files:** `convex/lib/rateLimits.ts`, `convex/lib/spam.ts`, `convex/lib/rateLimits.test.ts`
+**You can test**
+- Search a word from a public post, a stream title, and a hashtag: each shows in its tab; followers-only posts never do.
 
-**Produces:** one config: `postCreate` 10/min, `commentCreate` 20/min, `follow` 60/hour, `report` 20/hour, `chatSend` (T23), `liveReaction` (T25), `uploadUrl` 30/hour. `looksLikeSpam(text): boolean` (more than 3 links, or same text posted 3× in 10 min by the user). Applied to every listed mutation.
+### Task 24: Explore and recommendations
 
-**Tests:** one `RATE_LIMITED` test per limit; `spam check rejects 4 links`.
+**Goal:** an Explore page that surfaces good content beyond who you follow.
 
-**Depends on:** T34
+**Backend**
+- `convex/discovery/score.ts`: `baseScore({ ageHours, reactions, comments, reposts, quality }): number` with `recencyScore = 1 / (1 + ageHours / 6)`, `engagementScore = min(1, log10(1 + reactions + 2*comments + 3*reposts) / 4)`; weights from Global Constraints (relationship and relevance added at read time).
+- `post_scores` (`postId`, `baseScore`, `updatedAt`; index `by_score`); cron every 5 min recomputes public posts from the last 72 h.
+- `feed.discover({ paginationOpts })`: adds `relationshipScore` (0.2 if you follow the author, 0.1 if someone you follow does) and `relevanceScore` (shared hashtags with your recent reactions); max 2 posts per author per page.
+- `discovery.recommendedCreators({ limit = 5 })` (followed-by-people-you-follow, then popular), `discovery.trendingLive({ limit = 6 })`.
 
-### T37: Analytics, logging, monitoring, load test · Track O
+**Frontend**
+- `/explore` with tabs For you / Live / Creators; discovery rail on desktop shows trending live, trending tags, suggested creators.
 
-**Files:** `convex/analytics/creator.ts`, `src/pages/creator/Analytics.btsx`, `scripts/load/live-chat.ts`, `docs/runbooks/monitoring.md`
+**Tests** (`convex/discovery/score.test.ts`)
+- `weights match spec` (exact number for a fixed input); `newer post outranks older with equal engagement`; `author diversity cap of 2 per page`.
 
-**Produces:** creator analytics per session (duration, peak viewers, chat messages, reactions, new followers during stream); Convex log streaming configured to the team's log tool; frontend error reporting; a load script (Node `ConvexClient`) simulating 1,000 viewers and 20 chat msgs/s on one session.
+**You can test**
+- With a few accounts posting, Explore shows public posts you don't follow, ranked; no author appears more than twice per screen.
 
-**Verify:** load test on staging: chat send p95 < 500 ms, no function errors, viewer count within ±5% of simulated viewers.
-
-**Depends on:** T34
-
-### T38: Account deletion · Track B
-
-**Files:** `convex/users/deletion.ts` (`"use node"` for Firebase Admin), `convex/users/deletion.test.ts`
-
-**Produces:** `users.requestDeletion()` → marks `status "deleted"`, schedules `internal.users.deletion.purge` that removes posts, comments, reactions, follows, feed items, notifications, media (R2 + Mux), and deletes the Firebase user.
-
-**Tests:** `deleted user disappears from search and feeds immediately`; `purge removes all owned rows` (counts per table go to 0).
-
-**Depends on:** T34
-
----
-
-## Phase 8 — Beta launch (weeks 15–16)
-
-**Milestone demo:** production URL; invited creators onboard and stream; the PLAN §17 MVP checklist passes item by item.
-
-### T39: Production environment and security review · Track B + O
-
-**Files:** `docs/runbooks/deploy.md`, `docs/runbooks/security-review.md`, production Convex deployment + Cloudflare route
-
-**Verify:** separate prod Firebase project, Convex prod deployment, Mux prod environment and webhook URL; all env vars set; security checklist run: every public function calls `requireUser`/visibility helpers (grep audit), no secrets in bundle (`grep -r MUX_ dist/` empty), webhook signature enforced, signed playback for non-public sessions, CSP header set in `wrangler.jsonc`.
-
-**Depends on:** Phase 7 complete
-
-### T40: UX polish, mobile, creator onboarding · Track F
-
-**Files:** `src/pages/creator/Onboarding.btsx`, fixes across pages
-
-**Verify:** every page usable at 375 px; creator onboarding walks through channel creation, OBS settings (server URL, key, recommended 1080p30 / 6 Mbps / keyframe 2 s), test stream; empty states and error toasts for every `ErrorCode`.
-
-**Depends on:** T39
-
-### T41: Beta release · Track O
-
-**Verify:** PLAN §17 checklist walked end to end on production by two people; performance pass (Lighthouse ≥ 90 on Home and Live Viewer, mobile); invite list loaded; rollback steps in `docs/runbooks/deploy.md` rehearsed once.
-
-**Depends on:** T40
+**Milestone 6:** discovery works — explore, search, categories, hashtags, recommendations.
 
 ---
 
-## Spec coverage
+## Phase 7 — Safety and operations
 
-| PLAN section                    | Tasks                       |
-| ------------------------------- | --------------------------- |
-| §3 Stack, auth wiring           | T01–T04, T08                |
-| §4 Architecture, repo layout    | T01, T02                    |
-| §5 Streaming lifecycle          | T17, T18, T19, T20          |
-| §6 Studio, viewer experience    | T22, T29                    |
-| §7 Accounts, follows, posts, comments, reactions | T03, T06, T09, T10, T13, T15, T25 |
-| §8 Feeds                        | T14, T32                    |
-| §9 Database                     | owned by the task that introduces each table |
-| §10 Functions                   | each listed in its domain task |
-| §11 Realtime                    | T23, T24, T25               |
-| §12 Notifications               | T27, T28                    |
-| §13 Moderation                  | T26, T34, T35, T36          |
-| §14 Pages                       | T05, T06, T11, T16, T22, T29, T33, T35 |
-| §15 UI direction                | T05, T40                    |
-| §17 MVP checklist               | T41                         |
-| §18 Mux details                 | T17, T18, T19, T20, T21     |
-| §20 Scaling                     | T24, T25, T36, T37          |
-| §21 Provider abstraction        | T17                         |
-| Account deletion (§7A)          | T38                         |
-| After MVP (DMs, stories, monetization, ML, mobile apps) | not scheduled |
+### Task 25: Reporting and admin
+
+**Goal:** users report content; staff review and act.
+
+**Backend**
+- `reports` (`reporterId`, `targetType: "user" | "post" | "comment" | "live_session" | "chat_message"`, `targetId`, `reason: "spam" | "harassment" | "nudity" | "violence" | "other"`, `details?`, `status: "open" | "actioned" | "dismissed"`, `createdAt`; index `by_status_and_created`, `by_reporter_and_target`).
+- `reports.create`, `admin.listReports({ status, paginationOpts })`, `admin.resolveReport({ reportId, action: "dismiss" | "hide" | "remove" | "suspend_user" })`, `admin.setVerified`, `admin.setRole`, `admin.suspend({ userId, reason })`, `admin.unsuspend`, `admin.listUsers`, `admin.liveNow`. All need `requireRole`; all write `moderation_logs`.
+- `scripts/make-admin.ts`: promotes a user by username on the dev deployment (bootstrap the first admin).
+
+**Frontend**
+- Report dialog from post, comment, profile, stream and chat-message menus.
+- `/admin` (guarded by role): Dashboard counts, Reports queue with target preview + actions, Users (search, suspend, verify, role), Live monitoring with emergency end, Moderation log.
+- Verified badge next to names.
+
+**Tests** (`convex/moderation/admin.test.ts`)
+- `non-moderator gets FORBIDDEN`; `remove sets post status removed and hides it from feeds`; `suspended user's mutations throw ACCOUNT_SUSPENDED`; `duplicate report by same user is ignored`; `every admin action writes a log row`.
+
+**You can test**
+- Make yourself admin with the script; report a post from another account; resolve it with Remove — it disappears everywhere.
+- Suspend a test account: it can read but every action shows "account suspended".
+
+### Task 26: Rate limits and spam
+
+**Goal:** abuse protection on every write path.
+
+**Backend**
+- `convex/lib/rateLimits.ts` (one config): `postCreate` 10/min, `commentCreate` 20/min, `follow` 60/hour, `report` 20/hour, `chatSend` 3 per 5 s, `liveReaction` 5/s, `uploadUrl` 30/hour. Applied to every matching mutation.
+- `convex/lib/spam.ts`: `looksLikeSpam(text: string, recentTexts: string[]): boolean` — more than 3 links, or the same text 3× in 10 min.
+
+**Frontend**
+- `src/lib/errors.ts` maps every `ErrorCode` to a friendly toast (e.g. `RATE_LIMITED` → "Slow down — try again in a moment").
+
+**Tests** (`convex/lib/rateLimits.test.ts`)
+- One `RATE_LIMITED` test per limit; `spam check rejects 4 links`; `spam check rejects 3rd duplicate`.
+
+**You can test**
+- Post 11 times in a minute: the 11th shows the friendly limit toast. Paste a post with 4 links: it's refused.
+
+### Task 27: Account deletion
+
+**Goal:** users can delete their account and data.
+
+**Backend**
+- `users.requestDeletion()` → `status "deleted"`, schedules `internal.users.deletion.purge` (batched) removing posts, comments, reactions, follows, feed items, notifications, media (R2 + Mux), push subscriptions, then deletes the Firebase user (`"use node"`, Firebase Admin with `FIREBASE_SERVICE_ACCOUNT`).
+
+**Frontend**
+- `/settings/account` → "Delete account" with typed-username confirmation; signs out after.
+
+**Tests** (`convex/users/deletion.test.ts`)
+- `deleted user disappears from search and feeds immediately`; `purge removes all owned rows` (per-table counts reach 0); `deleted user cannot sign back in to the same account`.
+
+**You can test**
+- Delete a throwaway account: it signs out, its profile 404s, its posts leave other feeds, and Firebase console no longer lists it.
+
+### Task 28: Creator analytics and monitoring
+
+**Goal:** creators see how streams went; the team can watch the system.
+
+**Backend**
+- `analytics.sessionStats({ sessionId })` → duration, peak viewers, chat messages, reactions, new followers during the stream; `analytics.creatorOverview({ days: 7 | 30 })`.
+- `scripts/load/live-chat.ts`: Node `ConvexClient` load script simulating 1,000 viewers and 20 chat msgs/s on one session against the dev deployment.
+- `docs/runbooks/monitoring.md`: Convex log streaming setup and what to watch.
+
+**Frontend**
+- `/creator/analytics`: per-stream table and 7/30-day overview; `/creator` dashboard links Go Live, Analytics, Content.
+
+**Tests** (`convex/analytics/analytics.test.ts`)
+- `stats count only events inside the session window`; `new followers counted only during the stream`.
+
+**You can test**
+- After a test stream with chat and reactions, `/creator/analytics` shows matching numbers.
+- Run the load script: chat send p95 under 500 ms, no function errors in the Convex dashboard.
+
+**Milestone 7:** safe to open to outsiders — reporting, admin, limits, deletion, analytics.
+
+---
+
+## Phase 8 — Beta
+
+### Task 29: Production environment
+
+**Goal:** a production deployment that is separate and locked down.
+
+- Separate production Firebase project, Convex production deployment, Mux production environment and webhook; all env vars set; `wrangler.jsonc` `production` env with CSP header (`default-src 'self'`; allow Convex, Firebase, Mux, R2 origins).
+- `docs/runbooks/deploy.md` (deploy + rollback) and `docs/runbooks/security-review.md`: every public Convex function calls `requireUser`/visibility helpers (grep audit), no secrets in `dist/` (`grep -r MUX_ dist/` empty), webhook signature enforced, signed playback for non-public sessions.
+- Deploying to production is an owner-approved step (hard stop).
+
+**You can test**
+- Production URL loads; sign-in uses the production Firebase project; a test stream works end to end; staging is unaffected.
+
+### Task 30: Polish and creator onboarding
+
+**Goal:** the app feels finished on phones and creators can self-serve.
+
+- Mobile pass on every page at 375 px; empty, loading and error states everywhere; skeleton loaders on feeds.
+- `/creator/onboarding`: channel setup, OBS settings walkthrough, test stream check (waits for `connecting`).
+
+**You can test**
+- Use the whole app on your phone for 10 minutes; nothing overflows or is unreachable. A new creator can go from sign-up to live without help.
+
+### Task 31: Beta release
+
+**Goal:** ship to invited users.
+
+- Walk the PLAN §17 MVP checklist end to end on production with two people; Lighthouse ≥ 90 (mobile) on Home and Live viewer; rehearse rollback once; load invite list.
+
+**You can test**
+- Every ✅ row in PLAN §17 works on production.
+
+**Milestone 8:** beta live.
+
+---
+
+## Change log
+
+Owner change requests and controller rulings that alter this plan, newest last.
+
+- 2026-11-20 — Restructured into 31 full-stack slices with owner checkpoints after every task; execution on Opus 5.5 (implementer `high`, everything else `medium`).

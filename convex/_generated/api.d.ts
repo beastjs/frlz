@@ -9,6 +9,10 @@
  */
 
 import type * as blocks from "../blocks.js";
+import type * as follows from "../follows.js";
+import type * as follows_hooks from "../follows/hooks.js";
+import type * as follows_types from "../follows/types.js";
+import type * as graph_counters from "../graph/counters.js";
 import type * as graph_follows from "../graph/follows.js";
 import type * as graph_people from "../graph/people.js";
 import type * as http from "../http.js";
@@ -38,6 +42,10 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   blocks: typeof blocks;
+  follows: typeof follows;
+  "follows/hooks": typeof follows_hooks;
+  "follows/types": typeof follows_types;
+  "graph/counters": typeof graph_counters;
   "graph/follows": typeof graph_follows;
   "graph/people": typeof graph_people;
   http: typeof http;
@@ -88,4 +96,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   r2: import("@convex-dev/r2/_generated/component.js").ComponentApi<"r2">;
+  shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
 };

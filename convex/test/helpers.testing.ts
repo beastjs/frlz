@@ -1,6 +1,7 @@
 // Shared convex-test harness. The `.testing.ts` name (two dots) keeps this file
 // out of `convex dev`/`convex deploy` pushes, like `*.test.ts`.
 import r2Test from "@convex-dev/r2/test";
+import shardedCounterTest from "@convex-dev/sharded-counter/test";
 import { convexTest, type TestConvex } from "convex-test";
 import { ConvexError } from "convex/values";
 import { expect } from "vitest";
@@ -19,6 +20,7 @@ export type TestAs = ReturnType<Test["withIdentity"]>;
  */
 function registerComponents(t: Test): void {
   r2Test.register(t);
+  shardedCounterTest.register(t);
 }
 
 /** A fresh in-memory backend per test. convex-test finds `convex/` itself. */

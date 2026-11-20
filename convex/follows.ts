@@ -1,0 +1,207 @@
+import { paginationOptsValidator, type PaginationResult } from "convex/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { FollowRequestCard, Relationship } from "./follows/types";
+import { followCounter, followersKey, followingKey } from "./graph/counters";
+import { createFollow, followRequestRow, removeFollow, removeFollowRequest } from "./graph/follows";
+import { profileCard, requireOtherUser } from "./graph/people";
+import { getCurrentUser, requireUser } from "./lib/auth";
+import { fail } from "./lib/errors";
+import { canViewProfileContent, isBlockedEither, isFollowing } from "./lib/visibility";
+import type { ProfileView } from "./profiles/types";
+import { profileForUser } from "./profiles/view";
+
+/**
+ * Follows `userId`. A public account is followed at once (`following`); a private one
+ * gets a follow request it can accept or decline (`requested`). Following again, or
+ * asking again, changes nothing. `VALIDATION` for yourself, `NOT_FOUND` for a deleted
+ * account or one without a username, `BLOCKED` when either of you blocked the other.
+ */
+export const follow = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<{ status: "following" | "requested" }> => {
+    const user = await requireUser(ctx);
+    const target = await requireOtherUser(ctx, user, args.userId);
+    const profile = await profileForUser(ctx, target._id);
+    if (profile === null) return fail("NOT_FOUND");
+    if (await isBlockedEither(ctx, user._id, target._id)) return fail("BLOCKED");
+    if (await isFollowing(ctx, user._id, target._id)) return { status: "following" };
+    if (profile.isPrivate) {
+      if ((await followRequestRow(ctx, user._id, target._id)) === null) {
+        await ctx.db.insert("follow_requests", { fromId: user._id, toId: target._id, createdAt: Date.now() });
+      }
+      return { status: "requested" };
+    }
+    // A request left from when the account was private is answered by following.
+    await removeFollowRequest(ctx, user._id, target._id);
+    await createFollow(ctx, user._id, target._id);
+    return { status: "following" };
+  },
+});
+
+/** Stops following `userId`, if you do. A private account then needs a new request. */
+export const unfollow = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    await removeFollow(ctx, user._id, args.userId);
+    return null;
+  },
+});
+
+/** Withdraws your pending request to follow `userId`, if there is one. */
+export const cancelRequest = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    await removeFollowRequest(ctx, user._id, args.userId);
+    return null;
+  },
+});
+
+/**
+ * Accepts or declines a request to follow you. Either way the request is gone;
+ * accepting starts the follow (unless the asker's account has since been deleted).
+ * `NOT_FOUND` when the request no longer exists, `FORBIDDEN` when it isn't to you.
+ */
+export const respondToRequest = mutation({
+  args: { requestId: v.id("follow_requests"), accept: v.boolean() },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    const request = await ctx.db.get("follow_requests", args.requestId);
+    if (request === null) return fail("NOT_FOUND");
+    if (request.toId !== user._id) return fail("FORBIDDEN");
+    await ctx.db.delete("follow_requests", request._id);
+    if (args.accept) {
+      const asker = await ctx.db.get("users", request.fromId);
+      if (asker !== null && asker.status !== "deleted") await createFollow(ctx, request.fromId, user._id);
+    }
+    return null;
+  },
+});
+
+/** How many people follow `userId` and how many they follow. Public. */
+export const counts = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<{ followers: number; following: number }> => {
+    const [followers, following] = await Promise.all([
+      followCounter.count(ctx, followersKey(args.userId)),
+      followCounter.count(ctx, followingKey(args.userId)),
+    ]);
+    return { followers: Math.max(0, followers), following: Math.max(0, following) };
+  },
+});
+
+/**
+ * How you and `userId` are connected (see `RelationshipState`), and whether you may see
+ * their content: the profile page decides what to show from this alone. Signed out,
+ * it's `none`, with content only for a public account.
+ */
+export const relationship = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<Relationship> => {
+    const viewer = await getCurrentUser(ctx);
+    if (viewer === null) return { state: "none", canViewContent: await canViewProfileContent(ctx, null, args.userId) };
+    if (viewer._id === args.userId) return { state: "self", canViewContent: true };
+    if (await isBlockedEither(ctx, viewer._id, args.userId)) return { state: "blocked", canViewContent: false };
+    const [following, followedBy, request, canViewContent] = await Promise.all([
+      isFollowing(ctx, viewer._id, args.userId),
+      isFollowing(ctx, args.userId, viewer._id),
+      followRequestRow(ctx, viewer._id, args.userId),
+      canViewProfileContent(ctx, viewer._id, args.userId),
+    ]);
+    const state = following
+      ? followedBy
+        ? "mutual"
+        : "following"
+      : request !== null
+        ? "requested"
+        : followedBy
+          ? "follows_you"
+          : "none";
+    return { state, canViewContent };
+  },
+});
+
+/**
+ * The viewer (null when signed out) for a list of `userId`'s follows. `NOT_FOUND` when
+ * the account is deleted or has no username; `FORBIDDEN` when its content is hidden
+ * from the viewer (a private account you don't follow, or a block either way).
+ */
+async function requireListAccess(ctx: QueryCtx, userId: Id<"users">): Promise<Doc<"users"> | null> {
+  const [owner, profile] = await Promise.all([ctx.db.get("users", userId), profileForUser(ctx, userId)]);
+  if (owner === null || owner.status === "deleted" || profile === null) return fail("NOT_FOUND");
+  const viewer = await getCurrentUser(ctx);
+  if (!(await canViewProfileContent(ctx, viewer?._id ?? null, userId))) return fail("FORBIDDEN");
+  return viewer;
+}
+
+/** Profile cards for `ids` as `viewer` sees them, leaving out anyone in a block with the viewer. */
+async function visibleCards(ctx: QueryCtx, ids: Id<"users">[], viewer: Doc<"users"> | null): Promise<ProfileView[]> {
+  const cards = await Promise.all(
+    ids.map(async (id) => {
+      if (viewer !== null && id !== viewer._id && (await isBlockedEither(ctx, viewer._id, id))) return null;
+      return await profileCard(ctx, id, viewer?._id ?? null);
+    }),
+  );
+  return cards.filter((card) => card !== null);
+}
+
+/** Who follows `userId`, newest first. Public for public accounts. */
+export const listFollowers = query({
+  args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<ProfileView>> => {
+    const viewer = await requireListAccess(ctx, args.userId);
+    const result = await ctx.db
+      .query("follows")
+      .withIndex("by_following_and_created", (q) => q.eq("followingId", args.userId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const page = await visibleCards(
+      ctx,
+      result.page.map((row) => row.followerId),
+      viewer,
+    );
+    return { ...result, page };
+  },
+});
+
+/** Who `userId` follows, newest first. Public for public accounts. */
+export const listFollowing = query({
+  args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<ProfileView>> => {
+    const viewer = await requireListAccess(ctx, args.userId);
+    const result = await ctx.db
+      .query("follows")
+      .withIndex("by_follower", (q) => q.eq("followerId", args.userId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const page = await visibleCards(
+      ctx,
+      result.page.map((row) => row.followingId),
+      viewer,
+    );
+    return { ...result, page };
+  },
+});
+
+/** The requests to follow you that you haven't answered, newest first. */
+export const listRequests = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<FollowRequestCard>> => {
+    const user = await requireUser(ctx);
+    const result = await ctx.db
+      .query("follow_requests")
+      .withIndex("by_to", (q) => q.eq("toId", user._id))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const cards = await Promise.all(
+      result.page.map(async (row) => {
+        const card = await profileCard(ctx, row.fromId, user._id);
+        return card === null ? null : { ...card, requestId: row._id };
+      }),
+    );
+    return { ...result, page: cards.filter((card) => card !== null) };
+  },
+});

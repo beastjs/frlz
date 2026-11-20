@@ -1,5 +1,5 @@
-// Shared by the block and mute functions: checking who an action targets, and turning
-// listed user ids into profile cards.
+// Shared by the follow, block and mute functions: checking who an action targets, and
+// turning listed user ids into profile cards.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { fail } from "../lib/errors";
@@ -18,10 +18,11 @@ export async function requireOtherUser(ctx: QueryCtx, caller: Doc<"users">, user
 }
 
 /**
- * `userId`'s profile card as `viewerId` sees it, or null when the account is deleted or
- * has no username yet (lists skip those, so a page can come back shorter than asked).
+ * `userId`'s profile card as `viewerId` (null when signed out) sees it, or null when the
+ * account is deleted or has no username yet (lists skip those, so a page can come back
+ * shorter than asked).
  */
-export async function profileCard(ctx: QueryCtx, userId: Id<"users">, viewerId: Id<"users">): Promise<ProfileView | null> {
+export async function profileCard(ctx: QueryCtx, userId: Id<"users">, viewerId: Id<"users"> | null): Promise<ProfileView | null> {
   const [owner, profile] = await Promise.all([ctx.db.get("users", userId), profileForUser(ctx, userId)]);
   if (owner === null || owner.status === "deleted" || profile === null) return null;
   return await toProfileView(ctx, profile, owner, viewerId);

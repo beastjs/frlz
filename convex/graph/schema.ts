@@ -12,6 +12,8 @@ export const graphTables = {
   })
     .index("by_follower", ["followerId"])
     .index("by_following", ["followingId"])
+    // New followers in a time window (Task 28's live-stream stats).
+    .index("by_following_and_created", ["followingId", "createdAt"])
     .index("by_pair", ["followerId", "followingId"]),
 
   // A pending request to follow a private account; accepting turns it into a follow.

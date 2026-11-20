@@ -1,6 +1,6 @@
 // Blocks, mutes and the privacy setting: the mutations people use, and what they do to
 // follows, follow requests and profile lookups. Follows and requests are written
-// straight to their tables (the follow mutations arrive in Task 7).
+// straight to their tables, past the counters (convex/follows/follows.test.ts covers those).
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";

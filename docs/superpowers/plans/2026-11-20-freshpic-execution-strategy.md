@@ -84,12 +84,13 @@ Copied from `docs/PLAN.md`; every task inherits them.
 - Discovery score = `recency*0.25 + engagement*0.25 + relationship*0.20 + relevance*0.20 + quality*0.10`.
 - Notifications fan out through Workpool in batches; never from inside the webhook HTTP action.
 - Dark-first UI, 8–12 px radius, Inter, one accent color for live states and primary actions.
+- **Frontend skills (owner requirement):** before writing or changing any UI (`.btsx`, CSS, components, pages), the implementer invokes the `anthropic-skills:emil-design-eng` skill and follows it. Before adding or changing any motion (transitions, animated reactions, toasts, dialogs, skeletons, live pill pulses), the implementer also invokes `anthropic-skills:animate` and follows it. Reviewers check UI work against both.
 
 ### Conventions fixed by this strategy
 
 - **Errors:** `fail(code: ErrorCode, message?: string): never` in `convex/lib/errors.ts` throws `ConvexError({ code, message })`. Codes: `UNAUTHENTICATED`, `ACCOUNT_SUSPENDED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `BLOCKED`, `RATE_LIMITED`, `USERNAME_TAKEN`, `SESSION_ACTIVE`, `BANNED`. Tests assert on `code`. The UI maps each code to a toast message in `src/lib/errors.ts`.
 - **Time:** timestamps are `number` (ms since epoch).
-- **Backend tests:** `convex/<domain>/<domain>.test.ts`. Helpers in `convex/test/helpers.ts`: `setup(): TestConvex`, `signUp(t, username, opts?: { isPrivate?: boolean; role?: "user" | "moderator" | "admin" }): Promise<{ as: TestConvexForIdentity; userId: Id<"users"> }>`. Identity: `t.withIdentity({ tokenIdentifier: "firebase|<uid>", subject: "<uid>" })`.
+- **Backend tests:** `convex/<domain>/<domain>.test.ts`. Helpers in `convex/test/helpers.testing.ts` (two dots so the Convex CLI does not push it): `setup(): TestConvex`, `signUp(t, username, opts?: { isPrivate?: boolean; role?: "user" | "moderator" | "admin" }): Promise<{ as: TestConvexForIdentity; userId: Id<"users"> }>`. Identity: `t.withIdentity({ tokenIdentifier: "firebase|<uid>", subject: "<uid>" })`.
 - **Frontend data access:** only through `src/lib/convex/hooks.ts` (Task 3): `useQuery`, `usePaginatedQuery`, `useMutation`, `useAction`.
 - **Routing:** only through `src/lib/router.ts` (Task 2).
 - **Env vars** — Convex: `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `R2_*` (per the R2 component), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `FIREBASE_SERVICE_ACCOUNT`. Frontend `.env`: `PUBLIC_CONVEX_URL`, `PUBLIC_FIREBASE_*`, `PUBLIC_VAPID_PUBLIC_KEY`. `.env.example` lists every name with an empty value.
@@ -152,21 +153,22 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 
 **Backend**
 - Add `vitest`, `convex-test`, `@edge-runtime/vm`; create `vitest.config.ts` (`environment: "edge-runtime"`, `server.deps.inline: ["convex-test"]`, includes `convex/**/*.test.ts` and `src/**/*.vitest.ts`).
-- `package.json` scripts: `"test": "vitest run && bun test src/lib/firebase-admin"` (the generated Firebase admin tests use `node:test`), `"convex:dev": "convex dev"`.
-- `convex/lib/errors.ts` (`ErrorCode`, `fail`), `convex/lib/validators.ts` (`vReactionType`, `vLiveReactionType`, `vPostType`, `vVisibility`, `vLiveStatus` per Global Constraints), `convex/schema.ts` (empty `defineSchema({})` that later tasks extend by spreading `*Tables` objects from domain folders), `convex/test/helpers.ts` (`setup` now; `signUp` in Task 3).
+- `package.json` scripts: `"test": "vitest run && bun test src/lib/firebase-admin"` (the generated Firebase admin tests use `node:test`), `"convex:dev": "convex dev"`, and `"typecheck": "tsrx-tsc --noEmit && tsc -p convex/tsconfig.json --noEmit"` so `check` also typechecks `convex/`.
+- `convex/lib/errors.ts` (`ErrorCode`, `fail`), `convex/lib/validators.ts` (`vReactionType`, `vLiveReactionType`, `vPostType`, `vVisibility`, `vLiveStatus` per Global Constraints), `convex/schema.ts` (empty `defineSchema({})` that later tasks extend by spreading `*Tables` objects from domain folders), `convex/test/helpers.testing.ts` (`setup` now; `signUp` in Task 3). `setup()` calls `convexTest(schema)` with **no** modules glob (convex-test finds `convex/` itself when inlined), and has a single place where later tasks register Convex components for tests (e.g. `register(t)` from `@convex-dev/<x>/test`). No file under `convex/` may contain `import.meta.glob`.
 
 **Frontend / ops**
-- `.env.example`: add `PUBLIC_CONVEX_URL` and every name in Conventions.
-- `wrangler.jsonc`: static assets from `dist/`, `not_found_handling: "single-page-application"`, staging worker name `freshpic-staging`.
+- `.env.example`: keep the generated Firebase block untouched; append a separate `# Freshpic` block with `PUBLIC_CONVEX_URL` and every other name in Conventions. `convex dev` writes `CONVEX_URL` to `.env.local`, but the browser only sees `PUBLIC_*`: document in `.env.example` that `PUBLIC_CONVEX_URL` must equal it.
+- Add `wrangler` as a pinned devDependency. `wrangler.jsonc`: static assets from `dist/`, `not_found_handling: "single-page-application"`, staging worker name `freshpic-staging`.
 - `scripts/deploy-staging.sh` + `"deploy:staging"` script: `bun run check && bun run test && bunx wrangler deploy --env staging`. (CI workflow `.github/workflows/ci.yml` running check + test is added too; it activates once a GitHub remote exists.)
 
 **Tests**
 - `convex/lib/errors.test.ts`: `fail throws ConvexError with code` → `err.data.code === "FORBIDDEN"`.
-- `convex/test/smoke.test.ts`: `setup()` runs a trivial `t.run` that reads `_scheduled_functions` and gets `[]`.
+- `convex/test/smoke.test.ts` (harness check only — it proves the test setup starts): `setup()` runs a trivial `t.run` that reads `_scheduled_functions` and gets `[]`.
 
 **You can test**
 - `bun run test` shows the new tests plus the 16 existing Firebase admin tests passing.
-- `bun run deploy:staging` (after `bunx wrangler login`) prints a `*.workers.dev` URL that serves the current starter screen.
+- `bun run deploy:staging` (after `bunx wrangler login`) prints a `*.workers.dev` URL that serves the current starter screen. Staging uses the **dev** Convex deployment for now.
+- With `bunx convex dev` running, nothing under `convex/test/` is pushed and the push succeeds.
 
 ### Task 2: App shell, router, design system
 
@@ -798,3 +800,5 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 Owner change requests and controller rulings that alter this plan, newest last.
 
 - 2026-11-20 — Restructured into 31 full-stack slices with owner checkpoints after every task; execution on Opus 5.5 (implementer `high`, everything else `medium`).
+- 2026-11-20 — Owner: all UI work uses the `anthropic-skills:emil-design-eng` and `anthropic-skills:animate` skills (added to Global Constraints).
+- 2026-11-20 — Ruling: the owner's uncommitted `@mux/convex`, `@mux/convex-mux-init`, `@mux/mux-node` dependencies in `package.json`/`bun.lock` are left in place; Task 1's commit will include them because the lockfile can't be split. Task 13 should evaluate `@mux/convex` (a Convex component for Mux) before hand-rolling the provider.

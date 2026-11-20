@@ -3,7 +3,8 @@ module
     onCreate: () => void
   }
 
-  const ITEM_CLASS = 'grid h-14 flex-1 place-items-center text-muted-foreground outline-none transition-colors duration-150 focus-visible:text-foreground aria-[current=page]:text-foreground'
+  // The ring sits inside the item (inset): the bar is flush with the screen edges.
+  const ITEM_CLASS = 'grid h-14 flex-1 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent aria-[current=page]:text-foreground'
 
 import Icon from '@/lib/icons/Icon.btsx'
 import Link from '@/components/ui/Link.btsx'

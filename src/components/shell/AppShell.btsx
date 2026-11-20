@@ -5,7 +5,8 @@ module
     children?: OctaneNode
   }
 
-  const ICON_LINK_CLASS = 'grid size-10 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:text-foreground'
+  // 40 px to the eye; the ::after hit area reaches 44 px (it meets its neighbour's in the 4 px gap).
+  const ICON_LINK_CLASS = 'relative grid size-10 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:text-foreground after:absolute after:-inset-0.5'
 
 import { useState } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'

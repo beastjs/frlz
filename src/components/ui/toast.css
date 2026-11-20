@@ -84,10 +84,14 @@
   transform: translateX(calc(var(--toast-swipe-movement-x) + 150%)) translateY(var(--offset-y));
 }
 
+/* The negative margin and matching padding stretch the clip box over the toast's own
+   padding without moving anything, so the dismiss button's 44 px hit area is not clipped. */
 .fp-toast-content {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  margin: -12px;
+  padding: 12px;
   overflow: hidden;
   transition: opacity 250ms var(--ease-out);
 }

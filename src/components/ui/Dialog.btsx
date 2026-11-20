@@ -32,8 +32,9 @@ BaseDialog.Root(open={open} onOpenChange={(next: boolean) => onOpenChange(next)}
           BaseDialog.Title(className='text-base font-semibold leading-6') #{title}
           if description
             BaseDialog.Description(className='mt-1 text-sm text-muted-foreground') #{description}
+        // 32 px to the eye; the ::after hit area makes it 44 px to a finger.
         BaseDialog.Close(
-          ~ className='-m-1.5 grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent'
+          ~ className='relative -m-1.5 grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent after:absolute after:-inset-1.5'
           ~ aria-label='Close'
           ~ )
           Icon(name='close' size={16})

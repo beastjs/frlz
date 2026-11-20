@@ -17,8 +17,10 @@ component ToastList
         div(className='min-w-0 flex-1')
           BaseToast.Title(className='text-sm font-medium leading-5 text-foreground')
           BaseToast.Description(className='mt-0.5 text-[13px] leading-5 text-muted-foreground')
+        // 28 px to the eye; the ::after hit area makes it 44 px to a finger (toast.css
+        // widens the content's clip box so the hit area is not cut off).
         BaseToast.Close(
-          ~ className='-m-1 grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent'
+          ~ className='relative -m-1 grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent after:absolute after:-inset-2'
           ~ aria-label='Dismiss'
           ~ )
           Icon(name='close' size={14})

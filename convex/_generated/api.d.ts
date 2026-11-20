@@ -11,6 +11,11 @@
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as profiles from "../profiles.js";
+import type * as profiles_fields from "../profiles/fields.js";
+import type * as profiles_types from "../profiles/types.js";
+import type * as profiles_username from "../profiles/username.js";
+import type * as profiles_view from "../profiles/view.js";
 import type * as users from "../users.js";
 
 import type {
@@ -23,6 +28,11 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/errors": typeof lib_errors;
   "lib/validators": typeof lib_validators;
+  profiles: typeof profiles;
+  "profiles/fields": typeof profiles_fields;
+  "profiles/types": typeof profiles_types;
+  "profiles/username": typeof profiles_username;
+  "profiles/view": typeof profiles_view;
   users: typeof users;
 }>;
 

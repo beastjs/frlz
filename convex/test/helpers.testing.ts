@@ -25,13 +25,15 @@ export function setup(): Test {
 
 export interface SignUpOptions {
   role?: "user" | "moderator" | "admin";
+  /** Claim `username` (display name = username). Default true; false leaves the account at onboarding. */
+  claim?: boolean;
 }
 
 /**
  * Signs a new account in and creates its `users` row, exactly as the app does
- * (`users.ensureCurrent`). The identity is derived from `username`, so each username
- * is a distinct account. The username itself is stored from Task 4 (profiles);
- * `isPrivate` arrives in Task 6.
+ * (`users.ensureCurrent`), then claims `username` (`profiles.claimUsername`) unless
+ * `claim: false`. The identity is derived from `username`, so each username is a
+ * distinct account. `isPrivate` arrives in Task 6.
  */
 export async function signUp(
   t: Test,
@@ -48,6 +50,9 @@ export async function signUp(
   if (opts.role !== undefined && opts.role !== "user") {
     const role = opts.role;
     await t.run((ctx) => ctx.db.patch("users", userId, { role }));
+  }
+  if (opts.claim !== false) {
+    await as.mutation(api.profiles.claimUsername, { username, displayName: username });
   }
   return { as, userId };
 }

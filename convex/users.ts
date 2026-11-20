@@ -1,18 +1,79 @@
+import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { getCurrentUser } from "./lib/auth";
+import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { validateBio, validateDisplayName, validateWebsite } from "./profiles/fields";
+import type { ProfileView } from "./profiles/types";
+import { profileForUser, profileForUsername, searchTextFor, toProfileView } from "./profiles/view";
 
-/** `profile` stays null until profiles exist (Task 4 widens it). */
-export type MeResult = { user: Doc<"users">; profile: null } | null;
+/** `profile` is null until the user claims a username (the app then shows onboarding). */
+export type MeResult = { user: Doc<"users">; profile: ProfileView | null } | null;
 
-/** The signed-in caller's account, or null when signed out or not yet created. */
+/** The signed-in caller's account and profile, or null when signed out or not yet created. */
 export const me = query({
   args: {},
   handler: async (ctx): Promise<MeResult> => {
     const user = await getCurrentUser(ctx);
     if (user === null) return null;
-    return { user, profile: null };
+    const profile = await profileForUser(ctx, user._id);
+    return { user, profile: profile === null ? null : toProfileView(profile, user, user._id) };
+  },
+});
+
+/**
+ * A profile by username, in any case, or null when nobody holds it or the account is
+ * deleted. Public: signed-out visitors may call it; `isSelf` tells the owner apart.
+ */
+export const getByUsername = query({
+  args: { username: v.string() },
+  handler: async (ctx, args): Promise<ProfileView | null> => {
+    const profile = await profileForUsername(ctx, args.username.trim());
+    if (profile === null) return null;
+    const owner = await ctx.db.get("users", profile.userId);
+    if (owner === null || owner.status === "deleted") return null;
+    const viewer = await getCurrentUser(ctx);
+    return toProfileView(profile, owner, viewer?._id ?? null);
+  },
+});
+
+/**
+ * Edits the caller's profile. Each field is trimmed; an empty bio or website clears it.
+ * Images arrive in Task 5 as asset ids, never as client URLs.
+ */
+export const updateMe = mutation({
+  args: {
+    displayName: v.optional(v.string()),
+    bio: v.optional(v.string()),
+    website: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    const profile = await profileForUser(ctx, user._id);
+    if (profile === null) return fail("VALIDATION", "Choose a username first.");
+
+    const patch: Partial<Doc<"profiles">> = {};
+    if (args.displayName !== undefined) {
+      const displayName = args.displayName.trim();
+      const problem = validateDisplayName(displayName);
+      if (problem !== null) return fail("VALIDATION", problem);
+      patch.displayName = displayName;
+      patch.searchText = searchTextFor(profile.username, displayName);
+    }
+    if (args.bio !== undefined) {
+      const bio = args.bio.trim();
+      const problem = validateBio(bio);
+      if (problem !== null) return fail("VALIDATION", problem);
+      patch.bio = bio === "" ? undefined : bio;
+    }
+    if (args.website !== undefined) {
+      const website = args.website.trim();
+      const problem = validateWebsite(website);
+      if (problem !== null) return fail("VALIDATION", problem);
+      patch.website = website === "" ? undefined : website;
+    }
+    await ctx.db.patch("profiles", profile._id, patch);
+    return null;
   },
 });
 

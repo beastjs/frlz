@@ -346,17 +346,19 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** follow people; private accounts approve requests.
 
 **Backend**
-- Register Sharded Counter in `convex/convex.config.ts`.
-- `follows.follow({ userId })` → `{ status: "following" | "requested" }`, `follows.unfollow`, `follows.cancelRequest`, `follows.respondToRequest({ requestId, accept: boolean })`, `follows.listFollowers({ userId, paginationOpts })`, `follows.listFollowing(...)`, `follows.listRequests({ paginationOpts })`, `follows.counts({ userId })` → `{ followers, following }` (counter keys `followers:<id>`, `following:<id>`), `follows.relationship({ userId })` → `"none" | "following" | "requested" | "follows_you" | "mutual" | "blocked"`.
+- Register Sharded Counter in `convex/convex.config.ts` and in the test harness's component-registration place (`convex/test/helpers.testing.ts`).
+- Add index `by_following_and_created` (`followingId`, `createdAt`) to `follows` (Task 28 needs new-followers-in-a-window).
+- `follows.follow({ userId })` → `{ status: "following" | "requested" }`, `follows.unfollow`, `follows.cancelRequest`, `follows.respondToRequest({ requestId, accept: boolean })`, `follows.listFollowers({ userId, paginationOpts })`, `follows.listFollowing(...)`, `follows.listRequests({ paginationOpts })`, `follows.counts({ userId })` → `{ followers, following }` (counter keys `followers:<id>`, `following:<id>`), `follows.relationship({ userId })` → `{ state: "self" | "none" | "following" | "requested" | "follows_you" | "mutual" | "blocked"; canViewContent: boolean }` where `canViewContent` comes from `canViewProfileContent` (server is the only place privacy is decided). Signed-out callers get `{ state: "none", canViewContent: <public account> }`. List queries (`listFollowers`, `listFollowing`, `listRequests`) take `paginationOptsValidator`, pass `args.paginationOpts` unchanged, and return `ProfileView` cards; followers/following lists of a private account are visible only to the owner and its followers; lists exclude users in a block relationship with the viewer.
 - Route every follow deletion (unfollow, block) through Task 6's `removeFollow`, and update the follower/following counters inside it; add test `block decrements both counters`.
 - `respondToRequest(accept: true)` also calls `onFollowCreated`.
 - Internal hook `onFollowCreated(ctx, followerId, followingId)` in `convex/follows/hooks.ts` — no-op now; Task 10 adds feed backfill, Task 20 adds notifications.
 
 **Frontend**
-- `FollowButton` (Follow / Requested / Following / Unblock states, optimistic update), counts on profile, `/u/:username/followers` and `/following` lists with infinite scroll, `/requests` inbox with accept/decline, "Follows you" badge.
+- Replace the client-side `profileContentHidden` (`src/lib/graph/privacy.ts`, which ignores followers) with `relationship.canViewContent` from the server, so followers of a private account see its content tabs.
+- `FollowButton` (Follow / Requested / Following states with optimistic update and rollback; Follow back when `follows_you`; hidden on your own profile; not rendered while you have blocked them — the Task 6 "You blocked @x" + Unblock state already covers that; Unfollow on a private account asks for confirmation because you'd need to request again), counts on profile, `/u/:username/followers` and `/following` lists with infinite scroll, `/requests` inbox with accept/decline, "Follows you" badge.
 
 **Tests** (`convex/follows/follows.test.ts`)
-- `cannot follow self` → `VALIDATION`; `follow public account is immediate`; `follow private account creates request`; `accepting creates follow and deletes request`; `follow is idempotent`; `blocked user cannot follow` → `BLOCKED`; `private account's followers list is FORBIDDEN to strangers`; `counts update on follow and unfollow`.
+- `cannot follow self` → `VALIDATION`; `follow public account is immediate`; `follow private account creates request`; `accepting creates follow and deletes request`; `follow is idempotent`; `blocked user cannot follow` → `BLOCKED`; `private account's followers list is FORBIDDEN to strangers`; `counts update on follow and unfollow`; `cancelRequest removes the request`; `declining deletes the request without a follow`; `only the target can respond to a request` → `FORBIDDEN`; `relationship.canViewContent is true for a follower of a private account`; `lists hide users in a block relationship with the viewer`.
 
 **You can test**
 - With two browsers (or one normal + one private window): follow, unfollow, see counts change live on both screens.

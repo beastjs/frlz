@@ -591,8 +591,8 @@ export const liveTables = {
   live_streams: defineTable({
     creatorId: v.id("users"),
     muxLiveStreamId: v.string(),
-    muxPlaybackId: v.string(),
-    playbackPolicy: v.union(v.literal("public"), v.literal("signed")),
+    muxPlaybackId: v.string(),        // public playback ID
+    muxSignedPlaybackId: v.string(),  // used for followers-only and private sessions
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1226,7 +1226,7 @@ Action signs a short-lived Mux playback token
 Client plays with the signed token
 ```
 
-Mux supports public and signed playback policies. For restricted content, signed playback is the right model instead of simply hiding a playback URL. A creator's channel needs a signed playback ID if they ever stream to followers only.
+Mux supports public and signed playback policies. For restricted content, signed playback is the right model instead of simply hiding a playback URL. Every channel is created with both a public and a signed playback ID, so a creator can switch a session's visibility without touching Mux.
 
 ## **Webhook handling**
 

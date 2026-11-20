@@ -87,9 +87,11 @@ export function createSession(deps: SessionDeps): Session {
         // Before the first answer there is nothing to show: offer Retry and Sign out
         // instead of loading forever. Afterwards, keep what is on screen and say so.
         // Either way the subscription stays, so a later answer recovers by itself.
-        if (store.getState().status === 'loading') {
+        // Once the error state shows, more failures add nothing for the user: log only.
+        const { status } = store.getState()
+        if (status === 'loading' || status === 'error') {
           deps.log(error)
-          store.setState({ status: 'error', me: null })
+          if (status === 'loading') store.setState({ status: 'error', me: null })
         } else {
           deps.onError(error)
         }

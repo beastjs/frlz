@@ -2,8 +2,8 @@
 // "Create" is not a route: it opens the composer dialog, so surfaces render it themselves.
 import { useMemo } from 'octane'
 import type { IconName } from '@/lib/icons/icons'
+import { isNavActive } from '@/lib/navMatch'
 import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
-import { matchRoute } from '@/lib/router'
 import { routes } from '@/routes'
 import { useSession } from '@/stores/session'
 
@@ -40,10 +40,8 @@ export function useNavItems(items: readonly NavItem[]): readonly NavItem[] {
   )
 }
 
-/** True when `path` is the page this item links to (Profile's sign-in fallback never is). */
-export function isActive(navItem: NavItem, path: string): boolean {
-  return matchRoute(navItem.path, path) !== null && matchRoute(navItem.href, path) !== null
-}
+/** True when `path` is the page this item links to (Profile's: in any letter case). */
+export const isActive: (navItem: NavItem, path: string) => boolean = isNavActive
 
 export const GO_LIVE = item('/creator/go-live')
 

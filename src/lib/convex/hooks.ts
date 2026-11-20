@@ -58,6 +58,20 @@ export function useQuery<Q extends FunctionReference<'query'>>(
   query: Q,
   args: FunctionArgs<Q> | 'skip',
 ): FunctionReturnType<Q> | undefined {
+  const { value, error } = useQueryState(query, args)
+  if (error !== null) throw error
+  return value
+}
+
+/**
+ * `useQuery` for a page that handles a failure itself: the error is returned, not
+ * thrown (`value` keeps the last good result). For checks that are optional, such as
+ * a live username availability hint.
+ */
+export function useQueryState<Q extends FunctionReference<'query'>>(
+  query: Q,
+  args: FunctionArgs<Q> | 'skip',
+): { value: FunctionReturnType<Q> | undefined; error: Error | null } {
   const key = args === 'skip' ? 'skip' : queryKey(query, args)
   const watch = useMemo((): QueryWatch<FunctionReturnType<Q>> => {
     if (args === 'skip') return SKIPPED
@@ -67,9 +81,7 @@ export function useQuery<Q extends FunctionReference<'query'>>(
     )
     // `key` captures query + args by value; new object literals each render do not resubscribe.
   }, [key])
-  const snapshot = useSyncExternalStore(watch.subscribe, watch.getSnapshot)
-  if (snapshot.error !== null) throw snapshot.error
-  return snapshot.value
+  return useSyncExternalStore(watch.subscribe, watch.getSnapshot)
 }
 
 const SKIPPED_PAGES = new PaginatedQueryStore<never>(() => () => {}, 0)

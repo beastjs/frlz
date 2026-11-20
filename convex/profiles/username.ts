@@ -29,7 +29,9 @@ export const RESERVED_USERNAMES: readonly string[] = [
 ];
 
 const RESERVED = new Set(RESERVED_USERNAMES);
-const ALLOWED = /^[a-z0-9_]+$/;
+// Checked on the name as typed: some non-ASCII letters (the Kelvin sign "\u212A")
+// lowercase to ASCII ones and would otherwise pass as look-alikes.
+const ALLOWED = /^[A-Za-z0-9_]+$/;
 
 /** The case-insensitive key a username is unique by. */
 export function usernameKey(name: string): string {
@@ -40,8 +42,8 @@ export function usernameKey(name: string): string {
 export function validateUsername(name: string): string | null {
   if (name.length < USERNAME_MIN) return `Use at least ${USERNAME_MIN} characters.`;
   if (name.length > USERNAME_MAX) return `Use at most ${USERNAME_MAX} characters.`;
+  if (!ALLOWED.test(name)) return "Use only letters, numbers and underscores.";
   const key = usernameKey(name);
-  if (!ALLOWED.test(key)) return "Use only letters, numbers and underscores.";
   if (RESERVED.has(key)) return "That username is reserved.";
   return null;
 }

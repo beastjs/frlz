@@ -22,7 +22,7 @@ section(
   ~ )
   div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
     Icon(name='circle-alert' size={22})
-  p(className='mt-4 text-sm font-medium') We couldn't load your account
+  h1(tabIndex={-1} className='mt-4 text-sm font-medium outline-none') We couldn't load your account
   p(className='mt-1 max-w-xs text-sm text-muted-foreground') Check your connection and try again. If it keeps happening, sign out and back in.
   div(className='mt-6 flex gap-2')
     Button(size='sm' onClick={retrySession} disabled={signingOut}) Try again

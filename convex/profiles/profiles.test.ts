@@ -1,20 +1,7 @@
-import { ConvexError } from "convex/values";
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
-import type { ErrorData } from "../lib/errors";
-import { setup, signUp } from "../test/helpers.testing";
+import { errorCode, setup, signUp } from "../test/helpers.testing";
 import { RESERVED_USERNAMES, validateUsername } from "./username";
-
-/** The `code` of the ConvexError a promise rejects with. */
-async function errorCode(promise: Promise<unknown>): Promise<string> {
-  try {
-    await promise;
-  } catch (err) {
-    expect(err).toBeInstanceOf(ConvexError);
-    return (err as ConvexError<ErrorData>).data.code;
-  }
-  throw new Error("expected the promise to reject");
-}
 
 describe("validateUsername", () => {
   test("accepts letters, digits and underscores, any case, 3 to 30 chars", () => {
@@ -28,6 +15,12 @@ describe("validateUsername", () => {
     expect(validateUsername("a".repeat(31))).toEqual(expect.any(String));
     expect(validateUsername("ana.b")).toEqual(expect.any(String));
     expect(validateUsername("Admin")).toEqual(expect.any(String));
+  });
+
+  test("checks the typed characters, not just their lowercase", () => {
+    // U+212A KELVIN SIGN lowercases to "k"; the dotted capital I lowercases to "i" + a combining dot.
+    expect(validateUsername("\u212Aate")).toEqual(expect.any(String));
+    expect(validateUsername("\u0130van")).toEqual(expect.any(String));
   });
 
   test("reserves every route word", () => {
@@ -132,6 +125,15 @@ describe("profiles", () => {
     }
   });
 
+  test("rejects names that only become valid once lowercased", async () => {
+    const t = setup();
+    const { as } = await signUp(t, "ana", { claim: false });
+    expect(await errorCode(as.mutation(api.profiles.claimUsername, { username: "\u212Aate", displayName: "Kate" }))).toBe(
+      "VALIDATION",
+    );
+    expect(await as.query(api.profiles.isUsernameAvailable, { username: "\u212Aate" })).toBe(false);
+  });
+
   test("rejects 2-char and 31-char names", async () => {
     const t = setup();
     const { as } = await signUp(t, "ana", { claim: false });
@@ -183,6 +185,14 @@ describe("profiles", () => {
     await as.mutation(api.users.updateMe, { website: "https://ana.example/work" });
   });
 
+  test("website may not carry a username or password", async () => {
+    const t = setup();
+    const { as } = await signUp(t, "ana");
+    for (const website of ["https://google.com@evil.example", "https://ana:secret@ana.example", "https://:pw@ana.example"]) {
+      expect(await errorCode(as.mutation(api.users.updateMe, { website }))).toBe("VALIDATION");
+    }
+  });
+
   test("updateMe needs a signed-in caller with a profile", async () => {
     const t = setup();
     expect(await errorCode(t.mutation(api.users.updateMe, { bio: "hi" }))).toBe("UNAUTHENTICATED");
@@ -190,11 +200,21 @@ describe("profiles", () => {
     expect(await errorCode(as.mutation(api.users.updateMe, { bio: "hi" }))).toBe("VALIDATION");
   });
 
-  test("suspended accounts cannot claim or edit", async () => {
+  test("suspended account cannot edit its profile", async () => {
     const t = setup();
     const { as, userId } = await signUp(t, "ana");
     await t.run((ctx) => ctx.db.patch("users", userId, { status: "suspended" }));
     expect(await errorCode(as.mutation(api.users.updateMe, { bio: "hi" }))).toBe("ACCOUNT_SUSPENDED");
+  });
+
+  test("suspended account cannot claim a username", async () => {
+    const t = setup();
+    const { as, userId } = await signUp(t, "ana", { claim: false });
+    await t.run((ctx) => ctx.db.patch("users", userId, { status: "suspended" }));
+    expect(await errorCode(as.mutation(api.profiles.claimUsername, { username: "ana", displayName: "Ana" }))).toBe(
+      "ACCOUNT_SUSPENDED",
+    );
+    expect(await t.run((ctx) => ctx.db.query("profiles").collect())).toEqual([]);
   });
 
   test("searchText follows the username and display name", async () => {

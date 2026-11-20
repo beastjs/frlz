@@ -25,10 +25,40 @@ export function profileFormErrors(fields: ProfileFields): ProfileFieldErrors {
   return errors
 }
 
+const KEYS = ['displayName', 'bio', 'website'] as const
+
+/**
+ * The edit form against the live profile. `base` is the profile the form last agreed
+ * with; `fields` is what is typed. `stale` means the profile changed elsewhere while
+ * you had unsaved edits.
+ */
+export interface FormSync {
+  base: ProfileFields
+  fields: ProfileFields
+  stale: boolean
+}
+
+/**
+ * Brings the form up to date with `live` without losing your edits:
+ * - a field that now reads exactly what you typed (your own save landing) is settled;
+ * - with nothing left unsaved, the form takes the live values;
+ * - otherwise your edits stay, `base` stays, and the form is flagged stale.
+ * Pure and idempotent, so the page derives it on every render.
+ */
+export function reconcileForm(form: { base: ProfileFields; fields: ProfileFields }, live: ProfileFields): FormSync {
+  const base = { ...form.base }
+  for (const key of KEYS) {
+    if (live[key] !== base[key] && live[key] === form.fields[key].trim()) base[key] = live[key]
+  }
+  const dirty = Object.keys(profileChanges(base, form.fields)).length > 0
+  if (!dirty) return { base: live, fields: live, stale: false }
+  return { base, fields: form.fields, stale: KEYS.some((key) => live[key] !== base[key]) }
+}
+
 /** The trimmed fields that differ from `saved` (an empty string clears a field). */
 export function profileChanges(saved: ProfileFields, current: ProfileFields): Partial<ProfileFields> {
   const changes: Partial<ProfileFields> = {}
-  for (const key of ['displayName', 'bio', 'website'] as const) {
+  for (const key of KEYS) {
     const next = current[key].trim()
     if (next !== saved[key].trim()) changes[key] = next
   }

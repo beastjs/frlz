@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { availabilityArgs, usernameCheck } from './usernameCheck'
+import { availabilityArgs, onboardingProblemField, usernameCheck } from './usernameCheck'
 
 describe('usernameCheck', () => {
   test('says nothing for an empty field', () => {
@@ -23,6 +23,14 @@ describe('usernameCheck', () => {
     expect(usernameCheck('ana', 'ana', false)).toEqual({ kind: 'taken' })
   })
 
+  test("a failed check says so instead of guessing", () => {
+    expect(usernameCheck('ana', 'ana', 'error')).toEqual({ kind: 'unchecked' })
+  })
+
+  test('look-alike letters are refused as typed', () => {
+    expect(usernameCheck('\u212Aate', '\u212Aate', undefined)).toEqual({ kind: 'invalid', message: expect.any(String) })
+  })
+
   test('a name the server already refused stays taken', () => {
     expect(usernameCheck('ana', 'ana', true, 'ana')).toEqual({ kind: 'taken' })
     expect(usernameCheck('Ana', 'Ana', true, 'ana')).toEqual({ kind: 'taken' })
@@ -35,5 +43,18 @@ describe('availabilityArgs', () => {
     expect(availabilityArgs(' ana ')).toEqual({ username: 'ana' })
     expect(availabilityArgs('an')).toBe('skip')
     expect(availabilityArgs('admin')).toBe('skip')
+  })
+})
+
+describe('onboardingProblemField', () => {
+  test('points at the username first, then the display name', () => {
+    expect(onboardingProblemField({ kind: 'taken' }, 'Enter a display name.')).toBe('username')
+    expect(onboardingProblemField({ kind: 'checking' }, null)).toBe('username')
+    expect(onboardingProblemField({ kind: 'available' }, 'Enter a display name.')).toBe('displayName')
+    expect(onboardingProblemField({ kind: 'available' }, null)).toBeNull()
+  })
+
+  test("lets you continue when availability couldn't be checked (the server decides)", () => {
+    expect(onboardingProblemField({ kind: 'unchecked' }, null)).toBeNull()
   })
 })

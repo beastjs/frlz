@@ -222,6 +222,21 @@ describe('createSession', () => {
     expect(session.store.getState().status).toBe('ready')
   })
 
+  test('further users.me errors in the error state are only logged', async () => {
+    const fake = fakeDeps()
+    const session = createSession(fake.deps)
+    session.start()
+    fake.auth('uid-ana')
+    fake.ensure[0].resolve('user-1')
+    await flush()
+    fake.meWatches[0].onError(new Error('boom'))
+    fake.meWatches[0].onError(new Error('boom again'))
+    fake.meWatches[0].onError(new Error('and again'))
+    expect(session.store.getState().status).toBe('error')
+    expect(fake.deps.onError).not.toHaveBeenCalled()
+    expect(fake.deps.log).toHaveBeenCalledTimes(3)
+  })
+
   test('retry() after a users.me failure resubscribes from scratch', async () => {
     const fake = fakeDeps()
     const session = createSession(fake.deps)

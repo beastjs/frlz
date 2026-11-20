@@ -3,6 +3,11 @@ import type { RouteDef } from './router'
 
 const APP_NAME = 'freshpic'
 
+/** A profile's tab: `"<Display name> (@username) · freshpic"`. */
+export function profileTitle(displayName: string, username: string): string {
+  return `${displayName} (@${username}) · ${APP_NAME}`
+}
+
 /** `"<title> · freshpic"`; just `"freshpic"` on Home; the 404 page when `route` is null. */
 export function pageTitle(route: RouteDef | null): string {
   if (route === null) return `Page not found · ${APP_NAME}`

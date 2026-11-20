@@ -7,6 +7,7 @@ import NotFoundPage from './views/NotFoundPage.btsx'
 import { guardBlocksPage, guardRedirect } from './lib/auth/guard'
 import { navigate, useRoute } from './lib/router'
 import { createRouteFocus } from './lib/routeFocus'
+import { usePageTitleOverride } from './lib/pageTitle'
 import { pageTitle } from './lib/routeTitle'
 import { useSession } from './stores/session'
 
@@ -21,13 +22,18 @@ setup
   const Page = route?.page ?? NotFoundPage
   const blocked = guardBlocksPage(route, status)
   const [routeFocus] = useState(() => createRouteFocus(path))
+  const titleOverride = usePageTitleOverride()
 
-  // Every route names the browser tab. After an in-app navigation (not the first load,
-  // nor a guard redirect during it), focus moves to the new page's h1 (PageHeader,
-  // tabIndex -1) so screen readers announce it. preventScroll keeps the position
-  // navigate() or back/forward just set: no jump.
+  // Every route names the browser tab; a page may name it better (a profile names the
+  // person, see lib/pageTitle.ts).
   useEffect(() => {
-    document.title = pageTitle(route)
+    document.title = titleOverride ?? pageTitle(route)
+  }, [route, titleOverride])
+
+  // After an in-app navigation (not the first load, nor a guard redirect during it),
+  // focus moves to the new page's h1 (PageHeader, tabIndex -1) so screen readers
+  // announce it. preventScroll keeps the position navigate() or back/forward just set.
+  useEffect(() => {
     if (routeFocus.shown(path)) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
   }, [path, route])
 

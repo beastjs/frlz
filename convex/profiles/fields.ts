@@ -30,5 +30,9 @@ export function validateWebsite(website: string): string | null {
     return "That doesn't look like a web address.";
   }
   if (url.protocol !== "https:" || !url.hostname.includes(".")) return "That doesn't look like a web address.";
+  // "https://google.com@evil.example" goes to evil.example: refuse anything before an "@".
+  if (url.username !== "" || url.password !== "" || /^https:\/\/[^/?#]*@/i.test(website)) {
+    return "Remove the part before the @ from the address.";
+  }
   return null;
 }

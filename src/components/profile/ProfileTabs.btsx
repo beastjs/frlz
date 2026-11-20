@@ -1,12 +1,11 @@
 module
   import type { IconName } from '@/lib/icons/icons'
+  import type { ProfileTabValue as TabValue } from '@/lib/profile/tabs'
 
   export interface ProfileTabsProps {
     username: string
     isSelf: boolean
   }
-
-  type TabValue = 'posts' | 'live' | 'replays'
 
   const TABS = [
     { value: 'posts', label: 'Posts' },
@@ -24,14 +23,17 @@ module
 import { useState } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
 import Tabs from '@/components/ui/Tabs.btsx'
+import { profileTab } from '@/lib/profile/tabs'
 
 props { username, isSelf }: ProfileTabsProps
 
+// The chosen tab belongs to one profile: moving on to another starts at Posts.
 setup
-  const [tab, setTab] = useState<TabValue>('posts')
+  const [chosen, setChosen] = useState<{ username: string; tab: TabValue }>({ username, tab: 'posts' })
+  const tab = profileTab(chosen, username)
   const empty = EMPTY[tab]
 
-Tabs(items={TABS} value={tab} onValueChange={(next: string) => setTab(next as TabValue)} aria-label='Profile content')
+Tabs(items={TABS} value={tab} onValueChange={(next: string) => setChosen({ username, tab: next as TabValue })} aria-label='Profile content')
   div(className='flex flex-col items-center px-6 py-16 text-center')
     div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
       Icon(name={empty.icon} size={22})

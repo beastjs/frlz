@@ -35,6 +35,10 @@ div(id={id} aria-live='polite' className='h-5 text-[13px]')
       p(className={[LINE_CLASS, 'text-destructive']})
         Icon(name='close' size={14})
         | #{`@${username}`} is taken
+    case 'unchecked'
+      p(className={[LINE_CLASS, 'text-muted-foreground']})
+        Icon(name='circle-alert' size={14})
+        | Couldn't check right now. You can still continue.
     case 'invalid'
       p(className={[LINE_CLASS, 'text-destructive']}) #{check.message}
     default

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { RouteDef } from "./router";
-import { pageTitle } from "./routeTitle";
+import { pageTitle, profileTitle } from "./routeTitle";
 
 describe("pageTitle", () => {
   const page = () => {};
@@ -17,5 +17,11 @@ describe("pageTitle", () => {
 
   test("names the 404 page when no route matched", () => {
     expect(pageTitle(null)).toBe("Page not found · freshpic");
+  });
+});
+
+describe("profileTitle", () => {
+  test("names the person and their username", () => {
+    expect(profileTitle("Ana Lima", "ana")).toBe("Ana Lima (@ana) · freshpic");
   });
 });

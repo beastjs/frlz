@@ -1,0 +1,3 @@
+import PlaceholderPage from './PlaceholderPage.btsx'
+
+PlaceholderPage(title='Create account' icon='user' message='Sign up will show up here.')

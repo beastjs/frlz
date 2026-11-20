@@ -1,0 +1,3 @@
+import PlaceholderPage from './PlaceholderPage.btsx'
+
+PlaceholderPage(title='Settings' icon='settings' message='Account, privacy and notification settings will show up here.')

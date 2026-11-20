@@ -1,0 +1,35 @@
+// The Toaster: mount once (AppShell does). Raise toasts with `toast.*` from '@/lib/toast'.
+import { useEffect } from 'octane'
+import { Toast as BaseToast } from '@octanejs/base-ui/toast'
+import Icon from '@/lib/icons/Icon.btsx'
+import { onToastEvent } from '@/lib/toast'
+import './toast.css'
+
+module
+  const manager = BaseToast.createToastManager()
+
+component ToastList
+  setup const { toasts } = BaseToast.useToastManager()
+  each item in toasts key item.id
+    BaseToast.Root(toast={item} className='fp-toast')
+      BaseToast.Content(className='fp-toast-content')
+        span(className='fp-toast-dot' aria-hidden={true})
+        div(className='min-w-0 flex-1')
+          BaseToast.Title(className='text-sm font-medium leading-5 text-foreground')
+          BaseToast.Description(className='mt-0.5 text-[13px] leading-5 text-muted-foreground')
+        BaseToast.Close(
+          ~ className='-m-1 grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent'
+          ~ aria-label='Dismiss'
+          ~ )
+          Icon(name='close' size={14})
+
+setup
+  useEffect(() => onToastEvent((event) => {
+    if (event.action === 'add') manager.add(event.toast)
+    else manager.close(event.id)
+  }), [])
+
+BaseToast.Provider(toastManager={manager} timeout={5000} limit={3})
+  BaseToast.Portal
+    BaseToast.Viewport(className='fp-toast-viewport')
+      ToastList

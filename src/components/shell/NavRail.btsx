@@ -1,0 +1,42 @@
+module
+  export interface NavRailProps {
+    onCreate: () => void
+  }
+
+  // Icon-only from 768 px, labelled from 1280 px. Hover and active are colour-only
+  // (no motion): this is clicked tens of times a day.
+  const ITEM_CLASS = 'flex h-11 w-11 items-center justify-center gap-4 rounded-sm text-[15px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-foreground xl:w-full xl:justify-start xl:px-3'
+  const LABEL_CLASS = 'sr-only xl:not-sr-only'
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useRoute } from '@/lib/router'
+import { GO_LIVE, RAIL_ITEMS, isActive } from './nav'
+
+props { onCreate }: NavRailProps
+
+setup const { path } = useRoute()
+
+aside(className='sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col items-center px-3 py-4 md:flex xl:w-[248px] xl:items-stretch')
+  Link(href='/' className='mb-6 flex h-11 items-center gap-2.5 rounded-sm px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent xl:px-3' aria-label='freshpic home')
+    span(className='grid size-8 place-items-center rounded-sm bg-accent text-base font-bold text-accent-foreground' aria-hidden={true}) f
+    span(className='hidden text-lg font-semibold tracking-tight xl:inline' aria-hidden={true}) freshpic
+  nav(className='flex flex-col gap-1' aria-label='Primary')
+    each item in RAIL_ITEMS key item.path
+      Link(href={item.href} className={ITEM_CLASS} title={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
+        Icon(name={item.icon} size={22})
+        span(className={LABEL_CLASS}) #{item.label}
+  div(className='mt-6 flex w-full flex-col items-center gap-2 xl:items-stretch')
+    Button(onClick={onCreate} className='h-11 w-11 px-0 xl:w-full xl:px-4' title='Create')
+      Icon(name='plus-square' size={20})
+      span(className={LABEL_CLASS}) Create
+    Link(
+      ~ href={GO_LIVE.href}
+      ~ className={buttonClass('secondary', 'md', 'h-11 w-11 px-0 aria-[current=page]:border-accent xl:w-full xl:px-4')}
+      ~ title={GO_LIVE.label}
+      ~ aria-current={isActive(GO_LIVE, path) ? 'page' : undefined}
+      ~ )
+      Icon(name={GO_LIVE.icon} size={20})
+      span(className={LABEL_CLASS}) #{GO_LIVE.label}

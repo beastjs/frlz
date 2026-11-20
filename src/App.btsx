@@ -1,4 +1,11 @@
+import AppShell from './components/shell/AppShell.btsx'
+import NotFoundPage from './views/NotFoundPage.btsx'
+import { useRoute } from './lib/router'
 
+// The route outlet: whichever page matches the URL, or the 404 page.
+setup
+  const { route } = useRoute()
+  const Page = route?.page ?? NotFoundPage
 
-main(className='p-4')
-  img(src="/beast.svg" alt="Beast" width="28" height="28")
+AppShell
+  Page

@@ -1,0 +1,47 @@
+module
+  import type { OctaneNode } from 'octane'
+  import type { ButtonSize, ButtonVariant } from './variants'
+
+  export interface ButtonProps {
+    variant?: ButtonVariant
+    size?: ButtonSize
+    type?: 'button' | 'submit' | 'reset'
+    disabled?: boolean
+    /** Shows a spinner, blocks clicks, and sets aria-busy. */
+    pending?: boolean
+    className?: string
+    title?: string
+    form?: string
+    onClick?: (event: MouseEvent) => void
+    'aria-label'?: string
+    children?: OctaneNode
+  }
+
+import { Button as BaseButton } from '@octanejs/base-ui/button'
+import Spinner from './Spinner.btsx'
+import { buttonClass } from './variants'
+
+props { variant = 'primary', size = 'md', type = 'button', disabled = false, pending = false, className, title, form, onClick, 'aria-label': ariaLabel, children }: ButtonProps
+
+setup
+  const handleClick = (event: MouseEvent) => {
+    if (pending) {
+      event.preventDefault()
+      return
+    }
+    onClick?.(event)
+  }
+
+BaseButton(
+  ~ type={type}
+  ~ disabled={disabled}
+  ~ className={buttonClass(variant, size, className)}
+  ~ title={title}
+  ~ form={form}
+  ~ onClick={handleClick}
+  ~ aria-label={ariaLabel}
+  ~ aria-busy={pending || undefined}
+  ~ )
+  if pending
+    Spinner(size={14})
+  | #{children}

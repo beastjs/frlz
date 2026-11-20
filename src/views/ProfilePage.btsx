@@ -1,0 +1,6 @@
+import { useRoute } from '@/lib/router'
+import PlaceholderPage from './PlaceholderPage.btsx'
+
+setup const { params } = useRoute()
+
+PlaceholderPage(title={`@${params.username}`} icon='user' message='Profile, posts and replays will show up here.')

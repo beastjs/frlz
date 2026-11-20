@@ -1,0 +1,50 @@
+module
+  import type { OctaneNode } from 'octane'
+
+  export interface AppShellProps {
+    children?: OctaneNode
+  }
+
+  const ICON_LINK_CLASS = 'grid size-10 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:text-foreground'
+
+import { useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Toaster from '@/components/ui/Toast.btsx'
+import { useRoute } from '@/lib/router'
+import BottomNav from './BottomNav.btsx'
+import DiscoveryRail from './DiscoveryRail.btsx'
+import NavRail from './NavRail.btsx'
+import { TOP_BAR_ITEMS, isActive } from './nav'
+
+// Three columns from 1024 px (nav | main | discovery), two from 768 px (no discovery),
+// one below 768 px with an app bar on top and the bottom nav.
+props { children }: AppShellProps
+
+setup
+  const [composerOpen, setComposerOpen] = useState(false)
+  const { path } = useRoute()
+  const openComposer = () => setComposerOpen(true)
+
+div(className='min-h-dvh bg-background text-foreground')
+  header(className='flex h-14 items-center justify-between border-b border-border px-4 md:hidden')
+    Link(href='/' className='flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label='freshpic home')
+      span(className='grid size-7 place-items-center rounded-sm bg-accent text-sm font-bold text-accent-foreground' aria-hidden={true}) f
+      span(className='text-lg font-semibold tracking-tight' aria-hidden={true}) freshpic
+    nav(className='flex items-center gap-1' aria-label='Shortcuts')
+      each item in TOP_BAR_ITEMS key item.path
+        Link(href={item.href} className={ICON_LINK_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
+          Icon(name={item.icon} size={22})
+  div(className='flex w-full justify-center')
+    NavRail(onCreate={openComposer})
+    main(className='min-w-0 flex-1 pb-(--bottom-nav-height) md:max-w-[600px] md:border-x md:border-border')
+      | #{children}
+    DiscoveryRail
+  BottomNav(onCreate={openComposer})
+  // Placeholder until the composer lands (Task 9).
+  Dialog(open={composerOpen} onOpenChange={setComposerOpen} title='Create a post' description='The composer is on its way. Soon you can share photos, videos and text from here.')
+    div(className='flex justify-end')
+      Button(variant='secondary' size='sm' onClick={() => setComposerOpen(false)}) Close
+  Toaster

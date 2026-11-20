@@ -1,0 +1,13 @@
+module
+  import type { ClassValue, OctaneNode } from 'octane'
+
+  export interface CardProps {
+    className?: ClassValue
+    children?: OctaneNode
+  }
+
+// A raised surface: one step above the page, hairline border, 12 px radius.
+props { className, children }: CardProps
+
+div(className={['rounded-md border border-border bg-surface', className]})
+  | #{children}

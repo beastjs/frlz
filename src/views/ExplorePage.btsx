@@ -1,0 +1,3 @@
+import PlaceholderPage from './PlaceholderPage.btsx'
+
+PlaceholderPage(title='Explore' icon='compass' message='Trending posts, tags and creators will show up here.')

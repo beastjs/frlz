@@ -1,0 +1,40 @@
+module
+  export interface TextareaProps {
+    value?: string
+    defaultValue?: string
+    onValueChange?: (value: string) => void
+    name?: string
+    id?: string
+    placeholder?: string
+    rows?: number
+    maxLength?: number
+    required?: boolean
+    disabled?: boolean
+    invalid?: boolean
+    className?: string
+    'aria-label'?: string
+    'aria-describedby'?: string
+  }
+
+import { cn } from '@/lib/utils'
+import { FIELD_CLASS } from './variants'
+
+// Base UI has no textarea primitive; this is a native one styled like Input.
+props { value, defaultValue, onValueChange, name, id, placeholder, rows = 3, maxLength, required, disabled, invalid = false, className, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy }: TextareaProps
+
+textarea(
+  ~ value={value}
+  ~ defaultValue={defaultValue}
+  ~ onInput={(event: InputEvent) => onValueChange?.((event.currentTarget as HTMLTextAreaElement).value)}
+  ~ name={name}
+  ~ id={id}
+  ~ placeholder={placeholder}
+  ~ rows={rows}
+  ~ maxLength={maxLength}
+  ~ required={required}
+  ~ disabled={disabled}
+  ~ aria-invalid={invalid || undefined}
+  ~ aria-label={ariaLabel}
+  ~ aria-describedby={ariaDescribedBy}
+  ~ className={cn(FIELD_CLASS, 'min-h-20 resize-y py-2 leading-5', className)}
+  ~ )

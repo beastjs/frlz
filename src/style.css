@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: 'OKX', Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --topbar-height: 64px;
   --text-2xs: 10px;
@@ -12,6 +12,8 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-live: var(--live);
   --color-soft: var(--soft);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
@@ -41,7 +43,6 @@
   --color-input: var(--input);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--mac-blue);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
@@ -63,13 +64,17 @@
   --color-web3-background: var(--web3-green);
   --color-web3-foreground: var(--web3-dark);
   --color-web3-accent: var(--web3-orange);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* Spec: 8–12 px. Controls use sm (8 px), cards and dialogs md (12 px). */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
+  --radius-2xl: calc(var(--radius) + 12px);
+  --radius-3xl: calc(var(--radius) + 16px);
+  --radius-4xl: calc(var(--radius) + 20px);
+  /* Strong curves (also what Tailwind's ease-out / ease-in-out utilities use). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --color-invert-foreground: var(--invert-foreground);
   --color-invert: var(--invert);
   --color-warning-foreground: var(--warning-foreground);
@@ -84,6 +89,7 @@
 :root {
   color-scheme: light;
   --surface: oklch(0.971 0.004 286.33);
+  --surface-2: oklch(0.94 0.004 286.33);
   --sunken: oklch(0.97 0.001 286.38);
   --soft: oklch(0.2046 0 0 / 50%);
   --muted: oklch(0.9401 0 0);
@@ -101,7 +107,7 @@
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.95 0 0);
   --secondary-foreground: oklch(0.205 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --input: oklch(0.72 0 0);
   --chart-1: oklch(0.87 0 0);
@@ -110,7 +116,7 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --mac-blue: oklch(0.603 0.218 257.42);
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --sidebar: oklch(0.9581 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -121,6 +127,8 @@
   --sidebar-ring: oklch(0.708 0 0);
   --line: oklch(0.88 0 0);
   --accent: oklch(0.6161 0.2094 256.24);
+  /* The one accent: live states and primary actions share it. */
+  --live: var(--accent);
   --focus: oklch(0.839 0.12 73.67);
   --destructive-foreground: var(--color-red-800);
   --success: var(--color-emerald-500);
@@ -136,7 +144,8 @@
 .dark {
   color-scheme: dark;
   --soft: oklch(0.9461 0 0 / 50%);
-  --surface: oklch(0.12 0 0);
+  --surface: oklch(0.205 0 0);
+  --surface-2: oklch(0.245 0 0);
   --sunken: oklch(0.281 0 89.88);
   --background: oklch(0.1638 0 0);
   --foreground: oklch(0.9547 0.02 222.79);
@@ -150,10 +159,9 @@
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.2393 0 0);
   --muted-foreground: oklch(0.7824 0.016 240.53);
-  --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 20%);
+  --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
   --chart-1: oklch(0.87 0 0);
@@ -182,7 +190,6 @@
   --warning-foreground: var(--color-yellow-600);
   --invert: var(--color-zinc-700);
   --invert-foreground: var(--color-zinc-50);
-  --surface: oklch(0.269 0 0);
   --positive: oklch(0.72 0.17 155.61);
 }
 
@@ -208,4 +215,15 @@ a {
 
 .topbar {
   height: var(--topbar-height);
+}
+
+/* Phone bottom nav height; the main column and toasts leave room for it. */
+:root {
+  --bottom-nav-height: 0px;
+}
+
+@media (max-width: 767.98px) {
+  :root {
+    --bottom-nav-height: calc(3.5rem + env(safe-area-inset-bottom));
+  }
 }

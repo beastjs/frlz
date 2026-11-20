@@ -249,17 +249,25 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** a new user picks a username and gets a public profile page.
 
 **Backend**
-- `convex/profiles/schema.ts`: `profiles` — `userId`, `username`, `usernameLower`, `displayName`, `bio?`, `website?`, `avatarUrl?`, `coverUrl?`, `isPrivate: boolean`, `searchText`; indexes `by_user`, `by_username_lower`; search index `search_text` on `searchText`.
-- `convex/profiles/username.ts`: `validateUsername(name: string): string | null` (error message or null): 3–30 chars, `^[a-z0-9_]+$` after lowercasing, not in `["admin","api","app","creator","live","explore","settings","login","register","search","asgard"]`.
-- `profiles.claimUsername({ username, displayName })`, `users.getByUsername({ username })` → `ProfileView | null`, `users.updateMe({ displayName?, bio?, website?, avatarUrl?, coverUrl? })`. Bio ≤ 160 chars; website must be `https://`.
-- `users.me` now returns the profile; session status `needsUsername` when it is null.
+- `convex/profiles/schema.ts`: `profiles` — `userId`, `username`, `usernameLower`, `displayName`, `bio?`, `website?`, `avatarAssetId?: Id<"media_assets">`, `coverAssetId?: Id<"media_assets">` (declared as optional strings until Task 5 creates `media_assets`, then tightened), `isPrivate: boolean` (the single source of truth for account privacy — Task 6 must not duplicate it), `searchText`; indexes `by_user`, `by_username_lower`; search index `search_text` on `searchText`.
+- `convex/profiles/username.ts`: `validateUsername(name: string): string | null` (error message or null): 3–30 chars, `^[a-z0-9_]+$` after lowercasing, not in `["admin","api","app","creator","live","explore","settings","login","register","search","asgard","me","u","p","c","tag","notifications","bookmarks","onboarding","requests"]`.
+- `profiles.claimUsername({ username, displayName })`, `users.getByUsername({ username })` → `ProfileView | null`, `users.updateMe({ displayName?, bio?, website? })` (image fields arrive in Task 5 as asset IDs, never client URLs). Bio ≤ 160 chars; website must be `https://`; display name 1–50 chars, trimmed.
+- `ProfileView` (exported type in `convex/profiles/types.ts`): `{ userId, username, displayName, bio?, website?, avatarUrl: string | null, coverUrl: string | null, isPrivate, verified, isSelf: boolean }` — URLs resolved server-side at read time (null until Task 5).
+- `users.me` widens to `{ user: Doc<"users">; profile: ProfileView | null } | null`; session status `needsUsername` when profile is null. `signUp(t, username, opts?)` in the test helper now also claims the username.
+- The Profile nav item links to `/u/<your username>` (replacing the `/u/me` placeholder) and to `/onboarding` when you have none.
+- Hardening carried from Task 3 review (do these here, since this task adds the first real query consumers):
+  - An error boundary around the route outlet in `App.btsx` so a failing query shows an inline error with Retry instead of blanking the app; it must not reset paginated stores that are still mounted elsewhere.
+  - A failing `users.me` subscription must not leave the session stuck in `loading`: surface an error state with Retry and Sign out.
+  - Only an `UNAUTHENTICATED` rejection from `ensureCurrent` signs the user out of Firebase; transient errors show a toast and retry.
+  - Catch rejections from the generated `consumeRedirectResult()` and show them (e.g. `account-exists-with-different-credential`) instead of dropping them.
 
 **Frontend**
 - `/onboarding` (username with live availability check via a `profiles.isUsernameAvailable` query, display name), auto-redirect there while `needsUsername`.
 - `/u/:username` profile page: cover, avatar, name, bio, website, counts placeholders, tabs (Posts / Live / Replays — empty states for now).
 - `/settings/profile` edit form.
 
-**Tests** (`convex/profiles/profiles.test.ts`)
+**Tests** (`convex/profiles/profiles.test.ts`, plus `.vitest.ts` tests for any new pure session/boundary logic)
+- `me returns ProfileView after claimUsername`; `claimUsername twice is rejected` → `VALIDATION`; `getByUsername returns null for unknown name`
 - `username is case-insensitive unique` → `Ana` then `ana` → `USERNAME_TAKEN`
 - `rejects reserved names` / `rejects bad characters` / `rejects 2-char and 31-char names`
 - `bio over 160 chars rejected` → `VALIDATION`; `website must be https`
@@ -276,7 +284,8 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Backend**
 - Register `@convex-dev/r2` in `convex/convex.config.ts`.
 - `convex/media/schema.ts`: `media_assets` — `ownerId`, `kind: "image" | "video"`, `status: "pending" | "ready" | "failed"`, `r2Key?`, `muxUploadId?`, `muxAssetId?`, `muxPlaybackId?`, `width?`, `height?`, `contentType`, `size`, `createdAt`; indexes `by_owner`, `by_mux_upload`, `by_mux_asset`.
-- `media.createImageUploadUrl({ contentType, size })` → `{ assetId, uploadUrl }`; `media.confirmImageUpload({ assetId })` → `{ url }`. Allowed `image/jpeg`, `image/png`, `image/webp`, `image/gif`; max 10 MB.
+- `media.createImageUploadUrl({ contentType, size })` → `{ assetId, uploadUrl }`; `media.confirmImageUpload({ assetId })` → `{ assetId }` (marks it `ready`). Signed R2 URLs expire, so never store URLs: profiles store `avatarAssetId`/`coverAssetId` and `ProfileView` resolves URLs at read time.
+- `users.updateMe` gains `avatarAssetId?` / `coverAssetId?`: the server checks the asset is owned by the caller, is an image and is `ready`. Tighten the profile fields to `v.id("media_assets")`. Allowed `image/jpeg`, `image/png`, `image/webp`, `image/gif`; max 10 MB.
 
 **Frontend**
 - `src/components/media/ImageUpload.btsx`: pick/drag file, client-side type/size check, progress, preview, calls the two functions.

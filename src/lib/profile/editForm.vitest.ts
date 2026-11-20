@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { fieldsFrom, profileChanges, profileFormErrors, reconcileForm } from './editForm'
+import { afterSave, fieldsFrom, profileChanges, profileFormErrors, reconcileForm } from './editForm'
 
 const saved = { displayName: 'Ana', bio: 'Painter.', website: 'https://ana.example' }
 
@@ -33,10 +33,28 @@ describe('reconcileForm', () => {
     expect(reconcileForm({ base: saved, fields: saved }, live)).toEqual({ base: live, fields: live, stale: false })
   })
 
-  test('your own save landing is not a conflict', () => {
+  test('your own save landing is not a conflict, and what you typed stays as typed', () => {
     const fields = { ...saved, bio: ' Sculptor. ' }
-    const afterSave = { ...saved, bio: 'Sculptor.' }
-    expect(reconcileForm({ base: saved, fields }, afterSave)).toEqual({ base: afterSave, fields: afterSave, stale: false })
+    const landed = { ...saved, bio: 'Sculptor.' }
+    expect(reconcileForm({ base: saved, fields }, landed)).toEqual({ base: landed, fields, stale: false })
+  })
+
+  test('a trailing or leading space on a clean form is kept while you type', () => {
+    for (const displayName of ['Ana ', ' Ana']) {
+      const fields = { ...saved, displayName }
+      expect(reconcileForm({ base: saved, fields }, saved)).toEqual({ base: saved, fields, stale: false })
+    }
+    const bio = { ...saved, bio: 'Painter.\n' }
+    expect(reconcileForm({ base: saved, fields: bio }, saved).fields).toEqual(bio)
+  })
+
+  test('a live change still refreshes a field you did not touch', () => {
+    const fields = { ...saved, displayName: 'Ana ' }
+    expect(reconcileForm({ base: saved, fields }, live)).toEqual({
+      base: live,
+      fields: { ...live, displayName: 'Ana Lima' },
+      stale: false,
+    })
   })
 
   test('a change made elsewhere while you edit keeps your edits and flags the form stale', () => {
@@ -62,5 +80,23 @@ describe('profileChanges', () => {
     expect(profileChanges(saved, { ...saved, displayName: ' Ana ' })).toEqual({})
     expect(profileChanges(saved, { ...saved, bio: ' New bio ' })).toEqual({ bio: 'New bio' })
     expect(profileChanges(saved, { ...saved, website: '' })).toEqual({ website: '' })
+  })
+})
+
+describe('afterSave', () => {
+  test('settles the saved changes and keeps what you typed while the save was in flight', () => {
+    const changes = { bio: 'Sculptor.' }
+    const typing = { base: saved, fields: { ...saved, bio: 'Sculptor. And potter' } }
+    const landed = { ...saved, bio: 'Sculptor.' }
+    const next = afterSave(typing, landed, changes)
+    expect(next).toEqual({ base: landed, fields: typing.fields })
+    expect(reconcileForm(next, landed)).toEqual({ base: landed, fields: typing.fields, stale: false })
+  })
+
+  test('works whether or not the live profile has caught up yet', () => {
+    const changes = { bio: 'Sculptor.' }
+    const form = { base: saved, fields: { ...saved, bio: 'Sculptor. ' } }
+    const next = afterSave(form, saved, changes)
+    expect(next).toEqual({ base: { ...saved, bio: 'Sculptor.' }, fields: form.fields })
   })
 })

@@ -41,7 +41,8 @@ export interface FormSync {
 /**
  * Brings the form up to date with `live` without losing your edits:
  * - a field that now reads exactly what you typed (your own save landing) is settled;
- * - with nothing left unsaved, the form takes the live values;
+ * - with nothing left unsaved, the form follows `live`, replacing only fields whose
+ *   live value changed (what you are typing, spaces included, is never rewritten);
  * - otherwise your edits stay, `base` stays, and the form is flagged stale.
  * Pure and idempotent, so the page derives it on every render.
  */
@@ -51,8 +52,27 @@ export function reconcileForm(form: { base: ProfileFields; fields: ProfileFields
     if (live[key] !== base[key] && live[key] === form.fields[key].trim()) base[key] = live[key]
   }
   const dirty = Object.keys(profileChanges(base, form.fields)).length > 0
-  if (!dirty) return { base: live, fields: live, stale: false }
+  if (!dirty) {
+    const fields = { ...form.fields }
+    for (const key of KEYS) {
+      if (live[key] !== base[key]) fields[key] = live[key]
+    }
+    return { base: live, fields, stale: false }
+  }
   return { base, fields: form.fields, stale: KEYS.some((key) => live[key] !== base[key]) }
+}
+
+/**
+ * The form once `changes` (what Save sent) are stored: they become the base. What is
+ * in the fields now, including anything typed while the save was in flight, stays.
+ */
+export function afterSave(
+  form: { base: ProfileFields; fields: ProfileFields },
+  live: ProfileFields,
+  changes: Partial<ProfileFields>,
+): { base: ProfileFields; fields: ProfileFields } {
+  const next = reconcileForm(form, live)
+  return { base: { ...next.base, ...changes }, fields: next.fields }
 }
 
 /** The trimmed fields that differ from `saved` (an empty string clears a field). */

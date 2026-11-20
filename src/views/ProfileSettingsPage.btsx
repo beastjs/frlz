@@ -16,7 +16,7 @@ import Textarea from '@/components/ui/Textarea.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { useMutation } from '@/lib/convex/hooks'
 import { errorCodeOf } from '@/lib/errors'
-import { fieldsFrom, profileChanges, profileFormErrors, reconcileForm, type ProfileFields } from '@/lib/profile/editForm'
+import { afterSave, fieldsFrom, profileChanges, profileFormErrors, reconcileForm, type ProfileFields } from '@/lib/profile/editForm'
 import { initials } from '@/lib/profile/display'
 import { profilePath } from '@/lib/profile/paths'
 import { toast } from '@/lib/toast'
@@ -86,11 +86,7 @@ setup
     setPending(true)
     try {
       await updateMe(changes)
-      setForm((current) => {
-        const next = reconcileForm(current, live)
-        const trimmed = { displayName: next.fields.displayName.trim(), bio: next.fields.bio.trim(), website: next.fields.website.trim() }
-        return { base: { ...next.base, ...changes }, fields: trimmed }
-      })
+      setForm((current) => afterSave(current, live, changes))
       setAttempted(false)
       toast.success('Profile saved')
     } catch (err) {
@@ -169,7 +165,7 @@ if profile
           ~ )
         if errors.website
           p(id={`${ids.website}-error`} className={ERROR_CLASS}) #{errors.website}
-      if sync.stale
+      if sync.stale && !pending
         div(className='flex items-start justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2.5 text-sm transition-opacity duration-200 ease-out starting:opacity-0')
           p(role='status' className='text-muted-foreground') Your profile was changed somewhere else. Saving updates only the fields you edited; Load latest discards your edits.
           Button(variant='ghost' size='sm' onClick={loadLatest}) Load latest

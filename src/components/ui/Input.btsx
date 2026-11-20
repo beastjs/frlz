@@ -8,6 +8,9 @@ module
     id?: string
     placeholder?: string
     autoComplete?: string
+    autoCapitalize?: 'off' | 'none' | 'sentences' | 'words' | 'characters'
+    spellCheck?: boolean
+    inputMode?: 'text' | 'url' | 'email' | 'search'
     maxLength?: number
     required?: boolean
     disabled?: boolean
@@ -21,7 +24,7 @@ import { Input as BaseInput } from '@octanejs/base-ui/input'
 import { cn } from '@/lib/utils'
 import { FIELD_CLASS } from './variants'
 
-props { value, defaultValue, onValueChange, type = 'text', name, id, placeholder, autoComplete, maxLength, required, disabled, invalid = false, className, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy }: InputProps
+props { value, defaultValue, onValueChange, type = 'text', name, id, placeholder, autoComplete, autoCapitalize, spellCheck, inputMode, maxLength, required, disabled, invalid = false, className, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy }: InputProps
 
 BaseInput(
   ~ value={value}
@@ -32,6 +35,9 @@ BaseInput(
   ~ id={id}
   ~ placeholder={placeholder}
   ~ autoComplete={autoComplete}
+  ~ autoCapitalize={autoCapitalize}
+  ~ spellCheck={spellCheck}
+  ~ inputMode={inputMode}
   ~ maxLength={maxLength}
   ~ required={required}
   ~ disabled={disabled}

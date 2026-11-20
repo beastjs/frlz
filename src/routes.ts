@@ -9,7 +9,9 @@ import HomePage from '@/views/HomePage.btsx'
 import LivePage from '@/views/LivePage.btsx'
 import LoginPage from '@/views/LoginPage.btsx'
 import NotificationsPage from '@/views/NotificationsPage.btsx'
+import OnboardingPage from '@/views/OnboardingPage.btsx'
 import ProfilePage from '@/views/ProfilePage.btsx'
+import ProfileSettingsPage from '@/views/ProfileSettingsPage.btsx'
 import RegisterPage from '@/views/RegisterPage.btsx'
 import SettingsPage from '@/views/SettingsPage.btsx'
 
@@ -22,6 +24,8 @@ export const routes: readonly RouteDef[] = [
   { path: '/u/:username', page: ProfilePage, title: 'Profile', auth: 'optional', nav: { label: 'Profile', icon: 'user' } },
   { path: '/creator/go-live', page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
+  { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },
+  { path: '/onboarding', page: OnboardingPage, title: 'Choose a username', auth: 'required' },
   { path: '/login', page: LoginPage, title: 'Sign in', auth: 'optional' },
   { path: '/register', page: RegisterPage, title: 'Create account', auth: 'optional' },
 ]

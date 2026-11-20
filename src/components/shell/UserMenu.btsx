@@ -38,7 +38,8 @@ import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { accountName } from '@/lib/auth/account'
 import { signInPath } from '@/lib/auth/guard'
-import { useRoute } from '@/lib/router'
+import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profile/paths'
+import { navigate, useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
 import { signOut, useSession } from '@/stores/session'
 
@@ -50,7 +51,8 @@ props { placement = 'rail' }: UserMenuProps
 setup
   const { status, me } = useSession()
   const { path } = useRoute()
-  const name = me ? accountName(me.user) : ''
+  const name = me ? accountName(me) : ''
+  const username = me?.profile?.username ?? null
   const handleSignOut = () => {
     signOut().catch((error: unknown) => toast.error(error))
   }
@@ -58,7 +60,7 @@ setup
 if me
   Menu.Root
     Menu.Trigger(className={TRIGGER_CLASS[placement]} aria-label={`Account menu: ${name}`})
-      Avatar(name={name} size='sm' decorative={true})
+      Avatar(src={me.profile?.avatarUrl} name={name} size='sm' decorative={true})
       if placement === 'rail'
         span(className='hidden min-w-0 flex-1 truncate text-left text-[15px] font-medium xl:block' aria-hidden={true}) #{name}
     Menu.Portal
@@ -66,8 +68,17 @@ if me
         Menu.Popup(className={POPUP_CLASS})
           div(className='px-3 py-2')
             p(className='truncate text-sm font-medium') #{name}
-            if me.user.email
+            if username
+              p(className='truncate text-[13px] text-muted-foreground') #{`@${username}`}
+            elseif me.user.email
               p(className='truncate text-[13px] text-muted-foreground') #{me.user.email}
+          Menu.Separator(className='mx-1 my-1 h-px bg-border')
+          if username
+            fragment
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Your profile
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(PROFILE_SETTINGS_PATH)}) Edit profile
+          else
+            Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username
           Menu.Separator(className='mx-1 my-1 h-px bg-border')
           Menu.Item(className={ITEM_CLASS} onClick={handleSignOut}) Sign out
 elseif status === 'signedOut'

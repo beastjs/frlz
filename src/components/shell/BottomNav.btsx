@@ -9,13 +9,15 @@ module
 import Icon from '@/lib/icons/Icon.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { useRoute } from '@/lib/router'
-import { BOTTOM_LEFT, BOTTOM_RIGHT, isActive } from './nav'
+import { BOTTOM_LEFT, BOTTOM_RIGHT, isActive, useNavItems } from './nav'
 
 // Phones only (below 768 px). Its height is --bottom-nav-height, which the main column
 // and the toast viewport leave room for.
 props { onCreate }: BottomNavProps
 
-setup const { path } = useRoute()
+setup
+  const { path } = useRoute()
+  const rightItems = useNavItems(BOTTOM_RIGHT)
 
 nav(aria-label='Primary' className='fixed inset-x-0 bottom-0 z-40 flex h-(--bottom-nav-height) items-start border-t border-border bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden')
   each item in BOTTOM_LEFT key item.path
@@ -30,6 +32,6 @@ nav(aria-label='Primary' className='fixed inset-x-0 bottom-0 z-40 flex h-(--bott
       ~ className='relative grid h-9 w-12 place-items-center rounded-sm bg-accent text-accent-foreground outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.97] motion-reduce:active:scale-100 after:absolute after:-inset-y-1 after:inset-x-0'
       ~ )
       Icon(name='plus-square' size={20})
-  each item in BOTTOM_RIGHT key item.path
+  each item in rightItems key item.path
     Link(href={item.href} className={ITEM_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
       Icon(name={item.icon} size={24})

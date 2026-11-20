@@ -1,0 +1,39 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+
+  export interface ProfileTabsProps {
+    username: string
+    isSelf: boolean
+  }
+
+  type TabValue = 'posts' | 'live' | 'replays'
+
+  const TABS = [
+    { value: 'posts', label: 'Posts' },
+    { value: 'live', label: 'Live' },
+    { value: 'replays', label: 'Replays' },
+  ] as const satisfies readonly { value: TabValue; label: string }[]
+
+  // Empty states until posts (Task 9), live (Task 15) and replays (Task 16) arrive.
+  const EMPTY: Record<TabValue, { icon: IconName; self: string; other: (username: string) => string; title: string }> = {
+    posts: { icon: 'image', title: 'No posts yet', self: 'Photos, videos and text you share show up here.', other: (u) => `When @${u} shares something, it shows up here.` },
+    live: { icon: 'broadcast', title: 'Not live right now', self: 'When you go live, viewers find your stream here.', other: (u) => `When @${u} goes live, you can watch here.` },
+    replays: { icon: 'video', title: 'No replays yet', self: 'Your past streams are saved here.', other: (u) => `@${u}'s past streams show up here.` },
+  }
+
+import { useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import Tabs from '@/components/ui/Tabs.btsx'
+
+props { username, isSelf }: ProfileTabsProps
+
+setup
+  const [tab, setTab] = useState<TabValue>('posts')
+  const empty = EMPTY[tab]
+
+Tabs(items={TABS} value={tab} onValueChange={(next: string) => setTab(next as TabValue)} aria-label='Profile content')
+  div(className='flex flex-col items-center px-6 py-16 text-center')
+    div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+      Icon(name={empty.icon} size={22})
+    p(className='mt-4 text-sm font-medium') #{empty.title}
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{isSelf ? empty.self : empty.other(username)}

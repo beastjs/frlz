@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'octane'
+import RouteError from './components/app/RouteError.btsx'
+import SessionError from './components/app/SessionError.btsx'
 import AppShell from './components/shell/AppShell.btsx'
 import Spinner from './components/ui/Spinner.btsx'
 import NotFoundPage from './views/NotFoundPage.btsx'
@@ -9,10 +11,13 @@ import { pageTitle } from './lib/routeTitle'
 import { useSession } from './stores/session'
 
 // The route outlet: whichever page matches the URL, or the 404 page, behind the sign-in
-// guard (each route's `auth` flag in src/routes.ts).
+// guard (each route's `auth` flag in src/routes.ts). A page that throws while rendering
+// (a failed query) is replaced by an inline error with Retry; the boundary wraps the page
+// only, so the shell and anything it mounts keep their state.
 setup
   const { path, route } = useRoute()
-  const { status } = useSession()
+  const { status, me } = useSession()
+  const username = me?.profile?.username ?? null
   const Page = route?.page ?? NotFoundPage
   const blocked = guardBlocksPage(route, status)
   const [routeFocus] = useState(() => createRouteFocus(path))
@@ -27,19 +32,25 @@ setup
   }, [path, route])
 
   // Signed out on a `required` route → /login?next=…; signed in on /login or /register →
-  // `next`. Replace, so Back does not bounce through the guard.
+  // `next`; no username yet → /onboarding; username claimed while on /onboarding → your
+  // profile. Replace, so Back does not bounce through the guard.
   useEffect(() => {
     if (status === 'loading') return
-    const target = guardRedirect(route, status, window.location)
+    const target = guardRedirect(route, status, window.location, username)
     if (target !== null) routeFocus.redirecting(target)
     routeFocus.settle()
     if (target !== null) navigate(target, { replace: true })
-  }, [path, route, status])
+  }, [path, route, status, username])
 
 AppShell
-  if blocked
+  if status === 'error'
+    SessionError
+  elseif blocked
     // Fades in only after 300 ms, so a quick session check shows nothing at all.
     div(className='grid min-h-[50dvh] place-items-center text-muted-foreground opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
       Spinner(size={20} label='Loading')
   else
-    Page
+    try
+      Page
+    catch error, reset
+      RouteError(error={error} reset={reset})

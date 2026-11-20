@@ -1,0 +1,44 @@
+module
+  export interface RouteErrorProps {
+    error: unknown
+    /** The boundary's reset: renders the page again from scratch. */
+    reset: () => void
+  }
+
+import { useEffect, useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import { routeErrorMessage } from '@/lib/routeError'
+import { useRoute } from '@/lib/router'
+
+// What the route outlet shows when its page throws while rendering (usually a failed
+// query). Only the page is replaced: the shell and anything mounted outside the outlet
+// keep their state. Leaving for another path clears the error, so that page renders
+// normally. Fades in (200 ms, ease-out); it is rare, and a hard cut reads as a crash.
+props { error, reset }: RouteErrorProps
+
+setup
+  const { path, route } = useRoute()
+  const [failedPath] = useState(path)
+
+  useEffect(() => {
+    console.error('Page error', error)
+  }, [error])
+
+  useEffect(() => {
+    if (path !== failedPath) reset()
+  }, [path, failedPath])
+
+// Keeps the page's title bar, so the heading App.btsx focuses after navigation exists.
+fragment
+  PageHeader(title={route?.title ?? 'Error'})
+  section(
+    ~ role='alert'
+    ~ className='flex flex-col items-center px-6 py-20 text-center opacity-100 transition-opacity duration-200 ease-out starting:opacity-0'
+    ~ )
+    div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+      Icon(name='circle-alert' size={22})
+    p(className='mt-4 text-sm font-medium') This page didn't load
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{routeErrorMessage(error)}
+    Button(variant='secondary' size='sm' className='mt-6' onClick={reset}) Try again

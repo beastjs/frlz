@@ -1,0 +1,60 @@
+module
+  import type { ProfileView } from '../../../convex/profiles/types'
+
+  export interface ProfileHeaderProps {
+    profile: ProfileView
+  }
+
+  // Follow counts arrive with follows (Task 7) and post counts with posts (Task 9).
+  const COUNTS = [
+    { label: 'Posts', value: 0 },
+    { label: 'Followers', value: 0 },
+    { label: 'Following', value: 0 },
+  ] as const
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { displayUrl } from '@/lib/profile/display'
+import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
+
+// Cover, avatar overlapping it, names, bio, website and counts. Your own profile gets
+// an Edit profile button where others will later see Follow.
+props { profile }: ProfileHeaderProps
+
+section(aria-label='Profile')
+  div(className='relative h-32 overflow-hidden bg-gradient-to-br from-surface-2 via-surface to-background sm:h-44')
+    if profile.coverUrl
+      img(src={profile.coverUrl} alt='' className='size-full object-cover')
+  div(className='px-4')
+    div(className='-mt-10 flex items-end justify-between gap-3 sm:-mt-12')
+      Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
+      if profile.isSelf
+        Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
+    div(className='mt-3 min-w-0')
+      div(className='flex items-center gap-1.5')
+        h2(className='truncate text-xl font-semibold tracking-tight') #{profile.displayName}
+        if profile.verified
+          span(className='text-accent')
+            Icon(name='badge-check' size={18} label='Verified')
+        if profile.isPrivate
+          span(className='text-muted-foreground')
+            Icon(name='lock' size={16} label='Private account')
+      p(className='truncate text-sm text-muted-foreground') #{`@${profile.username}`}
+    if profile.bio
+      p(className='mt-3 whitespace-pre-line break-words text-[15px] leading-6') #{profile.bio}
+    if profile.website
+      a(
+        ~ href={profile.website}
+        ~ target='_blank'
+        ~ rel='noopener noreferrer nofollow ugc'
+        ~ className='mt-2 inline-flex max-w-full items-center gap-1.5 rounded-sm text-sm text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
+        ~ )
+        Icon(name='link' size={14})
+        span(className='truncate') #{displayUrl(profile.website)}
+    dl(className='mt-4 flex gap-5 pb-4 text-sm')
+      each count in COUNTS key count.label
+        div(className='flex gap-1')
+          dt(className='order-2 text-muted-foreground') #{count.label}
+          dd(className='order-1 font-semibold tabular-nums') #{count.value}

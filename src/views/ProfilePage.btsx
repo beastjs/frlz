@@ -1,6 +1,35 @@
+import { api } from '../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import ProfileHeader from '@/components/profile/ProfileHeader.btsx'
+import ProfileSkeleton from '@/components/profile/ProfileSkeleton.btsx'
+import ProfileTabs from '@/components/profile/ProfileTabs.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useQuery } from '@/lib/convex/hooks'
 import { useRoute } from '@/lib/router'
-import PlaceholderPage from './PlaceholderPage.btsx'
 
-setup const { params } = useRoute()
+// /u/:username — anyone's profile, live: edits show here without a reload.
+setup
+  const { params } = useRoute()
+  const username = params.username ?? ''
+  const profile = useQuery(api.users.getByUsername, { username })
 
-PlaceholderPage(title={`@${params.username}`} icon='user' message='Profile, posts and replays will show up here.')
+if profile === undefined
+  fragment
+    PageHeader(title={`@${username}`})
+    ProfileSkeleton
+elseif profile === null
+  fragment
+    PageHeader(title='Profile')
+    section(className='flex flex-col items-center px-6 py-20 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='user' size={22})
+      p(className='mt-4 text-sm font-medium') This account doesn't exist
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Nobody has the username #{`@${username}`}. Check the spelling and try again.
+      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+else
+  fragment
+    PageHeader(title={profile.displayName})
+    ProfileHeader(profile={profile})
+    ProfileTabs(username={profile.username} isSelf={profile.isSelf})

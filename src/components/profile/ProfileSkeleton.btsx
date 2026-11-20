@@ -1,0 +1,16 @@
+// The profile's shape while it loads. Invisible for the first 300 ms (most loads finish
+// first, and a flash of grey is worse than nothing), then fades in. The pulse is the
+// skeleton's state indication; reduced motion keeps it still.
+section(
+  ~ aria-busy={true}
+  ~ aria-label='Loading profile'
+  ~ className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0'
+  ~ )
+  div(className='motion-safe:animate-pulse')
+    div(className='h-32 bg-surface-2 sm:h-44')
+    div(className='px-4')
+      div(className='-mt-10 size-20 rounded-full bg-surface-2 ring-4 ring-background sm:-mt-12 sm:size-24')
+      div(className='mt-4 h-5 w-40 rounded-sm bg-surface-2')
+      div(className='mt-2 h-4 w-24 rounded-sm bg-surface-2')
+      div(className='mt-5 h-4 w-full max-w-sm rounded-sm bg-surface-2')
+      div(className='mt-2 h-4 w-2/3 max-w-xs rounded-sm bg-surface-2')

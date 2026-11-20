@@ -1,0 +1,126 @@
+module
+  const LABEL_CLASS = 'text-sm font-medium'
+
+import { useId, useRef, useState } from 'octane'
+import { api } from '../../convex/_generated/api'
+import { DISPLAY_NAME_MAX, validateDisplayName } from '../../convex/profiles/fields'
+import { USERNAME_MAX } from '../../convex/profiles/username'
+import UsernameStatus from '@/components/profile/UsernameStatus.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Input from '@/components/ui/Input.btsx'
+import { accountName } from '@/lib/auth/account'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { errorCodeOf } from '@/lib/errors'
+import { shake } from '@/lib/motion'
+import { availabilityArgs, usernameCheck } from '@/lib/profile/usernameCheck'
+import { toast } from '@/lib/toast'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { signOut, useSession } from '@/stores/session'
+
+// /onboarding: pick a username (checked live as you type) and a display name. The guard
+// keeps you here until you have one; once claimUsername succeeds, users.me updates and
+// the guard takes you to your new profile, so the button stays pending until then.
+setup
+  const { me } = useSession()
+  const id = useId()
+  const usernameId = `${id}-username`
+  const statusId = `${id}-status`
+  const displayNameId = `${id}-display-name`
+  const errorId = `${id}-error`
+  const [username, setUsername] = useState('')
+  const [displayName, setDisplayName] = useState(() => (me ? accountName(me) : ''))
+  const [refused, setRefused] = useState<string | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const statusRef = useRef<HTMLDivElement | null>(null)
+
+  const settled = useDebouncedValue(username, 250)
+  const available = useQuery(api.profiles.isUsernameAvailable, availabilityArgs(settled))
+  const check = usernameCheck(username, settled, available, refused)
+  const displayNameProblem = validateDisplayName(displayName.trim())
+  const canSubmit = check.kind === 'available' && displayNameProblem === null
+  const claim = useMutation(api.profiles.claimUsername)
+
+  const handleUsername = (next: string) => {
+    // Spaces never belong in a username; dropping them as you type beats an error.
+    setUsername(next.replace(/\s/g, ''))
+    setError(null)
+  }
+
+  const handleSubmit = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (pending) return
+    if (!canSubmit) {
+      shake(statusRef.current)
+      document.getElementById(check.kind === 'available' ? displayNameId : usernameId)?.focus()
+      return
+    }
+    setError(null)
+    setPending(true)
+    try {
+      await claim({ username: username.trim(), displayName: displayName.trim() })
+    } catch (err) {
+      setPending(false)
+      const code = errorCodeOf(err)
+      if (code === 'USERNAME_TAKEN') {
+        setRefused(username.trim())
+        document.getElementById(usernameId)?.focus()
+      } else if (code === 'VALIDATION') {
+        const data = (err as { data?: { message?: string } }).data
+        setError(data?.message ?? 'Check your username and display name.')
+      } else {
+        toast.error(err)
+      }
+    }
+  }
+
+  const handleSignOut = () => {
+    signOut().catch((err: unknown) => toast.error(err))
+  }
+
+PageHeader(title='Choose a username')
+div(className='mx-auto w-full max-w-sm px-4 pb-16 pt-8')
+  p(className='text-sm text-muted-foreground') This is how people find and mention you. Your display name can change any time.
+  form(noValidate={true} onSubmit={handleSubmit} className='mt-6 flex flex-col gap-5')
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={usernameId} className={LABEL_CLASS}) Username
+      div(className='relative')
+        span(className='pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground' aria-hidden={true}) @
+        Input(
+          ~ id={usernameId}
+          ~ name='username'
+          ~ value={username}
+          ~ onValueChange={handleUsername}
+          ~ autoComplete='username'
+          ~ autoCapitalize='none'
+          ~ spellCheck={false}
+          ~ maxLength={USERNAME_MAX}
+          ~ invalid={check.kind === 'invalid' || check.kind === 'taken'}
+          ~ aria-describedby={statusId}
+          ~ className='pl-7'
+          ~ )
+      div(ref={statusRef})
+        UsernameStatus(id={statusId} check={check} username={username.trim()})
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={displayNameId} className={LABEL_CLASS}) Display name
+      Input(
+        ~ id={displayNameId}
+        ~ name='displayName'
+        ~ value={displayName}
+        ~ onValueChange={setDisplayName}
+        ~ autoComplete='name'
+        ~ maxLength={DISPLAY_NAME_MAX}
+        ~ invalid={displayName !== '' && displayNameProblem !== null}
+        ~ )
+    if error
+      p(id={errorId} role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{error}
+    Button(type='submit' className='w-full' pending={pending}) Continue
+  if me
+    p(className='mt-8 text-center text-[13px] text-muted-foreground')
+      span(className='mr-1') Signed in as #{me.user.email ?? 'your account'}.
+      button(
+        ~ type='button'
+        ~ onClick={handleSignOut}
+        ~ className='relative rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-x-1 after:-inset-y-3'
+        ~ ) Sign out

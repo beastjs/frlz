@@ -1,8 +1,11 @@
 // Navigation items, derived from the route table, and where each surface shows them.
 // "Create" is not a route: it opens the composer dialog, so surfaces render it themselves.
+import { useMemo } from 'octane'
 import type { IconName } from '@/lib/icons/icons'
-import { buildPath, matchRoute } from '@/lib/router'
+import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
+import { matchRoute } from '@/lib/router'
 import { routes } from '@/routes'
+import { useSession } from '@/stores/session'
 
 export interface NavItem {
   /** The route pattern this item belongs to. */
@@ -12,14 +15,10 @@ export interface NavItem {
   icon: IconName
 }
 
-// Profile needs a username. Until sign-in and usernames land (Tasks 3–4), it links to
-// this placeholder; Task 4 swaps in the signed-in user's username.
-const PROFILE_PLACEHOLDER_USERNAME = 'me'
-
+// Every item links to its route's path, except Profile, whose link depends on who is
+// signed in: surfaces pass their items through `useNavItems`.
 const NAV_ITEMS: readonly NavItem[] = routes.flatMap((route) =>
-  route.nav
-    ? [{ path: route.path, href: buildPath(route.path, { username: PROFILE_PLACEHOLDER_USERNAME }), ...route.nav }]
-    : [],
+  route.nav ? [{ path: route.path, href: route.path, ...route.nav }] : [],
 )
 
 function item(path: string): NavItem {
@@ -28,9 +27,22 @@ function item(path: string): NavItem {
   return found
 }
 
-/** True when `path` is the page this item links to. */
+/**
+ * `items` with Profile pointing at your profile (`/u/<username>`), at onboarding while
+ * you have no username, or at sign in when signed out.
+ */
+export function useNavItems(items: readonly NavItem[]): readonly NavItem[] {
+  const { status, me } = useSession()
+  const profileHref = profileNavHref(status, me?.profile?.username ?? null)
+  return useMemo(
+    () => items.map((navItem) => (navItem.path === PROFILE_ROUTE ? { ...navItem, href: profileHref } : navItem)),
+    [items, profileHref],
+  )
+}
+
+/** True when `path` is the page this item links to (Profile's sign-in fallback never is). */
 export function isActive(navItem: NavItem, path: string): boolean {
-  return matchRoute(navItem.href, path) !== null
+  return matchRoute(navItem.path, path) !== null && matchRoute(navItem.href, path) !== null
 }
 
 export const GO_LIVE = item('/creator/go-live')

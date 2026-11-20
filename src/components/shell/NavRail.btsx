@@ -13,19 +13,21 @@ import Button from '@/components/ui/Button.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { useRoute } from '@/lib/router'
-import { GO_LIVE, RAIL_ITEMS, isActive } from './nav'
+import { GO_LIVE, RAIL_ITEMS, isActive, useNavItems } from './nav'
 import UserMenu from './UserMenu.btsx'
 
 props { onCreate }: NavRailProps
 
-setup const { path } = useRoute()
+setup
+  const { path } = useRoute()
+  const railItems = useNavItems(RAIL_ITEMS)
 
 aside(className='sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col items-center px-3 py-4 md:flex xl:w-[248px] xl:items-stretch')
   Link(href='/' className='mb-6 flex h-11 items-center gap-2.5 rounded-sm px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent xl:px-3' aria-label='freshpic home')
     span(className='grid size-8 place-items-center rounded-sm bg-accent text-base font-bold text-accent-foreground' aria-hidden={true}) f
     span(className='hidden text-lg font-semibold tracking-tight xl:inline' aria-hidden={true}) freshpic
   nav(className='flex flex-col gap-1' aria-label='Primary')
-    each item in RAIL_ITEMS key item.path
+    each item in railItems key item.path
       Link(href={item.href} className={ITEM_CLASS} title={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
         Icon(name={item.icon} size={22})
         span(className={LABEL_CLASS}) #{item.label}

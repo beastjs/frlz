@@ -1,8 +1,8 @@
 // Using media_assets from other domains: profiles (avatar, cover) now, posts later.
-import type { Doc, Id } from "../_generated/dataModel";
-import { env, type QueryCtx } from "../_generated/server";
-import { fail } from "../lib/errors";
-import { r2Configured } from "./r2";
+import type { Doc, Id } from '../_generated/dataModel'
+import { env, type QueryCtx } from '../_generated/server'
+import { fail } from '../lib/errors'
+import { r2Configured } from './r2'
 
 /**
  * The caller's own uploaded, confirmed image, for attaching to something they own.
@@ -11,21 +11,22 @@ import { r2Configured } from "./r2";
  */
 export async function requireOwnReadyImage(
   ctx: QueryCtx,
-  ownerId: Id<"users">,
-  assetId: Id<"media_assets">,
-): Promise<Doc<"media_assets">> {
-  const asset = await ctx.db.get("media_assets", assetId);
-  if (asset === null) return fail("NOT_FOUND");
-  if (asset.ownerId !== ownerId) return fail("FORBIDDEN");
-  if (asset.kind !== "image") return fail("VALIDATION", "Choose an image.");
-  if (asset.status !== "ready" || asset.r2Key === undefined) return fail("VALIDATION", "That upload didn't finish. Try again.");
-  return asset;
+  ownerId: Id<'users'>,
+  assetId: Id<'media_assets'>
+): Promise<Doc<'media_assets'>> {
+  const asset = await ctx.db.get('media_assets', assetId)
+  if (asset === null) return fail('NOT_FOUND')
+  if (asset.ownerId !== ownerId) return fail('FORBIDDEN')
+  if (asset.kind !== 'image') return fail('VALIDATION', 'Choose an image.')
+  if (asset.status !== 'ready' || asset.r2Key === undefined)
+    return fail('VALIDATION', "That upload didn't finish. Try again.")
+  return asset
 }
 
 /** The R2 key of a ready image, or null: what /img/<assetId> may serve. */
-export function servableImageKey(asset: Doc<"media_assets"> | null): string | null {
-  if (asset === null || asset.kind !== "image" || asset.status !== "ready" || asset.r2Key === undefined) return null;
-  return asset.r2Key;
+export function servableImageKey(asset: Doc<'media_assets'> | null): string | null {
+  if (asset === null || asset.kind !== 'image' || asset.status !== 'ready' || asset.r2Key === undefined) return null
+  return asset.r2Key
 }
 
 /**
@@ -34,8 +35,8 @@ export function servableImageKey(asset: Doc<"media_assets"> | null): string | nu
  * request). Null when there is no such image, or R2 is not configured on this
  * deployment (the UI then shows its fallback instead of a broken image).
  */
-export async function imageUrl(ctx: QueryCtx, assetId: Id<"media_assets"> | undefined): Promise<string | null> {
-  if (assetId === undefined || !r2Configured()) return null;
-  if (servableImageKey(await ctx.db.get("media_assets", assetId)) === null) return null;
-  return `${env.CONVEX_SITE_URL}/img/${assetId}`;
+export async function imageUrl(ctx: QueryCtx, assetId: Id<'media_assets'> | undefined): Promise<string | null> {
+  if (assetId === undefined || !r2Configured()) return null
+  if (servableImageKey(await ctx.db.get('media_assets', assetId)) === null) return null
+  return `${env.CONVEX_SITE_URL}/img/${assetId}`
 }

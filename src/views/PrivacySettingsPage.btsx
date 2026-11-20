@@ -1,0 +1,55 @@
+import { useId, useState } from 'octane'
+import { api } from '../../convex/_generated/api'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Switch from '@/components/ui/Switch.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useMutation } from '@/lib/convex/hooks'
+import { privacyToast } from '@/lib/graph/privacy'
+import { SETTINGS_PATH } from '@/lib/settings/paths'
+import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
+
+// /settings/privacy: the private-account switch. It flips at once and saves in the
+// background; a failure flips it back with an error toast. The saved value arrives
+// through your live profile (session `me`).
+setup
+  const { me } = useSession()
+  const profile = me?.profile ?? null
+  const id = useId()
+  const ids = { label: `${id}-label`, hint: `${id}-hint` }
+  const [optimistic, setOptimistic] = useState<boolean | null>(null)
+  const update = useMutation(api.settings.update)
+  const isPrivate = optimistic ?? profile?.isPrivate ?? false
+
+  const handleChange = async (next: boolean) => {
+    if (optimistic !== null) return
+    setOptimistic(next)
+    try {
+      await update({ isPrivate: next })
+      const copy = privacyToast(next)
+      toast.success(copy.title, copy.description)
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setOptimistic(null)
+    }
+  }
+
+PageHeader(title='Privacy')
+  Link(href={SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Settings
+if profile
+  div(className='mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-16 pt-6')
+    div(className='flex items-start justify-between gap-4 rounded-md border border-border bg-surface p-4')
+      div(className='min-w-0')
+        p(id={ids.label} className='text-sm font-medium') Private account
+        p(id={ids.hint} className='mt-1 text-[13px] leading-5 text-muted-foreground') Only people you approve can see your posts, lives, replays and who you follow.
+      Switch(
+        ~ checked={isPrivate}
+        ~ onCheckedChange={handleChange}
+        ~ aria-labelledby={ids.label}
+        ~ aria-describedby={ids.hint}
+        ~ )
+    div(className='px-1 text-[13px] leading-5 text-muted-foreground')
+      p Anyone can still find you and see your name, photo, bio and website.
+      p(className='mt-2') When you're private, people ask to follow you and you choose who to accept. People who already follow you keep seeing your posts.

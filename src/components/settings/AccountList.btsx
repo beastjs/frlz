@@ -1,0 +1,82 @@
+module
+  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { PaginatedStatus } from '@/lib/convex/paginated'
+
+  export interface AccountListProps {
+    title: string
+    description: string
+    emptyText: string
+    items: ProfileView[]
+    status: PaginatedStatus
+    onLoadMore: () => void
+    /** The row's button, e.g. "Unblock". */
+    actionLabel: string
+    /** Runs the row's action. Rejects to keep the row; resolving lets the live list drop it. */
+    onAction: (profile: ProfileView) => Promise<void>
+  }
+
+  // A row leaves by folding its height to zero while it fades (200 ms, strong ease-out),
+  // so the rows below slide up instead of jumping. Reduced motion keeps the fade only.
+  // New rows fade in.
+  const ROW_CLASS = 'grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:opacity-0 data-[leaving]:grid-rows-[0fr] data-[leaving]:opacity-0 motion-reduce:transition-opacity'
+
+import { useState } from 'octane'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import { toast } from '@/lib/toast'
+
+// One section of /settings/blocked: a heading, what it means, and the accounts with one
+// action each. The list is live; a row starts leaving as soon as you press its button
+// and comes back if the action fails.
+props { title, description, emptyText, items, status, onLoadMore, actionLabel, onAction }: AccountListProps
+
+setup
+  const [leaving, setLeaving] = useState<readonly string[]>([])
+
+  const run = (profile: ProfileView) => async () => {
+    if (leaving.includes(profile.userId)) return
+    setLeaving((current) => [...current, profile.userId])
+    try {
+      await onAction(profile)
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setLeaving((current) => current.filter((id) => id !== profile.userId))
+    }
+  }
+
+section(aria-label={title} className='border-b border-border pb-2 pt-5')
+  div(className='px-4')
+    h2(className='text-sm font-semibold') #{title}
+    p(className='mt-1 text-[13px] leading-5 text-muted-foreground') #{description}
+  if status === 'loading'
+    div(aria-busy={true} aria-label={`Loading ${title.toLowerCase()}`} className='mt-2 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+      div(className='flex items-center gap-3 px-4 py-3 motion-safe:animate-pulse')
+        div(className='size-10 rounded-full bg-surface-2')
+        div(className='flex-1')
+          div(className='h-4 w-32 rounded-sm bg-surface-2')
+          div(className='mt-1.5 h-3 w-20 rounded-sm bg-surface-2')
+  elseif items.length === 0
+    p(className='px-4 py-6 text-sm text-muted-foreground') #{emptyText}
+  else
+    fragment
+      ul(className='mt-2')
+        each profile in items key profile.userId
+          li(className={ROW_CLASS} data-leaving={leaving.includes(profile.userId) || undefined})
+            div(className='min-h-0 overflow-hidden')
+              div(className='flex items-center gap-3 px-4 py-3')
+                Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})
+                div(className='min-w-0 flex-1')
+                  p(className='truncate text-sm font-medium') #{profile.displayName}
+                  p(className='truncate text-[13px] text-muted-foreground') #{`@${profile.username}`}
+                Button(
+                  ~ variant='secondary'
+                  ~ size='sm'
+                  ~ disabled={leaving.includes(profile.userId)}
+                  ~ aria-label={`${actionLabel} @${profile.username}`}
+                  ~ onClick={run(profile)}
+                  ~ )
+                  | #{actionLabel}
+      if status === 'canLoadMore' || status === 'loadingMore'
+        div(className='px-4 py-2')
+          Button(variant='ghost' size='sm' pending={status === 'loadingMore'} onClick={onLoadMore}) Show more

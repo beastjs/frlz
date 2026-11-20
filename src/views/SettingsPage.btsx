@@ -1,19 +1,29 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+  import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
+  import { BLOCKED_SETTINGS_PATH, PRIVACY_SETTINGS_PATH } from '@/lib/settings/paths'
+
+  const SECTIONS = [
+    { href: PROFILE_SETTINGS_PATH, icon: 'user', title: 'Profile', hint: 'Display name, photos, bio and website' },
+    { href: PRIVACY_SETTINGS_PATH, icon: 'lock', title: 'Privacy', hint: 'Private account' },
+    { href: BLOCKED_SETTINGS_PATH, icon: 'ban', title: 'Blocked and muted', hint: 'People you blocked or muted' },
+  ] as const satisfies readonly { href: string; icon: IconName; title: string; hint: string }[]
+
 import Icon from '@/lib/icons/Icon.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
-import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
 
-// Settings sections. Privacy and notifications join Profile in later tasks.
+// Settings sections. Notifications join them in a later task.
 PageHeader(title='Settings')
 nav(aria-label='Settings' className='flex flex-col py-2')
-  Link(
-    ~ href={PROFILE_SETTINGS_PATH}
-    ~ className='flex min-h-14 items-center gap-3 px-4 py-3 outline-none transition-colors duration-150 hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
-    ~ )
-    span(className='grid size-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
-      Icon(name='user' size={18})
-    span(className='flex min-w-0 flex-1 flex-col')
-      span(className='text-sm font-medium') Profile
-      span(className='truncate text-[13px] text-muted-foreground') Display name, bio and website
-    Icon(name='arrow-right' size={18} className='text-muted-foreground')
-p(className='px-4 pt-4 text-[13px] text-muted-foreground') Privacy and notification settings are on their way.
+  each section in SECTIONS key section.href
+    Link(
+      ~ href={section.href}
+      ~ className='flex min-h-14 items-center gap-3 px-4 py-3 outline-none transition-colors duration-150 hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
+      ~ )
+      span(className='grid size-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
+        Icon(name={section.icon} size={18})
+      span(className='flex min-w-0 flex-1 flex-col')
+        span(className='text-sm font-medium') #{section.title}
+        span(className='truncate text-[13px] text-muted-foreground') #{section.hint}
+      Icon(name='arrow-right' size={18} className='text-muted-foreground')

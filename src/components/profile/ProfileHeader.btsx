@@ -3,6 +3,9 @@ module
 
   export interface ProfileHeaderProps {
     profile: ProfileView
+    /** Signed-in viewers get the ⋯ menu (Mute, Block) on other people's profiles. */
+    signedIn: boolean
+    onBlockChange: (blocked: boolean) => void
   }
 
   // Follow counts arrive with follows (Task 7) and post counts with posts (Task 9).
@@ -13,6 +16,7 @@ module
   ] as const
 
 import Icon from '@/lib/icons/Icon.btsx'
+import ProfileActions from '@/components/profile/ProfileActions.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
@@ -20,9 +24,10 @@ import { displayUrl } from '@/lib/profile/display'
 import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
 
 // Cover, avatar overlapping it, names, bio, website and counts. Your own profile gets
-// an Edit profile button where others will later see Follow. The page's h1 (PageHeader)
-// already carries the display name, so the name here is not another heading.
-props { profile }: ProfileHeaderProps
+// an Edit profile button; signed-in visitors get the ⋯ menu (Follow joins it later).
+// The page's h1 (PageHeader) already carries the display name, so the name here is not
+// another heading.
+props { profile, signedIn, onBlockChange }: ProfileHeaderProps
 
 section(aria-label='Profile')
   div(className='relative h-32 overflow-hidden bg-gradient-to-br from-surface-2 via-surface to-background sm:h-44')
@@ -33,6 +38,8 @@ section(aria-label='Profile')
       Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
       if profile.isSelf
         Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
+      elseif signedIn
+        ProfileActions(profile={profile} onBlockChange={onBlockChange})
     div(className='mt-3 min-w-0')
       div(className='flex items-center gap-1.5')
         p(className='truncate text-xl font-semibold tracking-tight') #{profile.displayName}

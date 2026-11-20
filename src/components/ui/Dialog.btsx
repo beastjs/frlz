@@ -13,20 +13,16 @@ module
 import { Dialog as BaseDialog } from '@octanejs/base-ui/dialog'
 import Icon from '@/lib/icons/Icon.btsx'
 import { cn } from '@/lib/utils'
+import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from './variants'
 
 // Controlled modal. Base UI owns focus trapping, Escape, outside-click and scroll lock.
-// Motion: the popup scales from 0.96 and fades (200 ms in, 150 ms out, strong ease-out),
-// centred because a modal is not anchored to its trigger. Reduced motion keeps the fade only.
+// Motion: DIALOG_POPUP_CLASS (variants.ts).
 props { open, onOpenChange, title, description, className, children }: DialogProps
 
 BaseDialog.Root(open={open} onOpenChange={(next: boolean) => onOpenChange(next)})
   BaseDialog.Portal
-    BaseDialog.Backdrop(
-      ~ className='fixed inset-0 z-50 bg-black/60 transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[ending-style]:duration-150'
-      ~ )
-    BaseDialog.Popup(
-      ~ className={cn('fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-md border border-border bg-surface p-5 text-foreground shadow-2xl outline-none', 'transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-150 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100', className)}
-      ~ )
+    BaseDialog.Backdrop(className={DIALOG_BACKDROP_CLASS})
+    BaseDialog.Popup(className={cn(DIALOG_POPUP_CLASS, className)})
       div(className='flex items-start justify-between gap-4')
         div(className='min-w-0')
           BaseDialog.Title(className='text-base font-semibold leading-6') #{title}

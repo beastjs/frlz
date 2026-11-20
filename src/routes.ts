@@ -2,6 +2,7 @@
 // `auth` is read by the sign-in guard (Task 3). `nav` gives a route a navigation item;
 // the shell decides where each item appears (src/components/shell/nav.ts).
 import type { RouteDef } from '@/lib/router'
+import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
 import BookmarksPage from '@/views/BookmarksPage.btsx'
 import ExplorePage from '@/views/ExplorePage.btsx'
 import GoLivePage from '@/views/GoLivePage.btsx'
@@ -10,6 +11,7 @@ import LivePage from '@/views/LivePage.btsx'
 import LoginPage from '@/views/LoginPage.btsx'
 import NotificationsPage from '@/views/NotificationsPage.btsx'
 import OnboardingPage from '@/views/OnboardingPage.btsx'
+import PrivacySettingsPage from '@/views/PrivacySettingsPage.btsx'
 import ProfilePage from '@/views/ProfilePage.btsx'
 import ProfileSettingsPage from '@/views/ProfileSettingsPage.btsx'
 import RegisterPage from '@/views/RegisterPage.btsx'
@@ -25,6 +27,8 @@ export const routes: readonly RouteDef[] = [
   { path: '/creator/go-live', page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
   { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },
+  { path: '/settings/privacy', page: PrivacySettingsPage, title: 'Privacy', auth: 'required' },
+  { path: '/settings/blocked', page: BlockedSettingsPage, title: 'Blocked and muted', auth: 'required' },
   { path: '/onboarding', page: OnboardingPage, title: 'Choose a username', auth: 'required' },
   { path: '/login', page: LoginPage, title: 'Sign in', auth: 'optional' },
   { path: '/register', page: RegisterPage, title: 'Create account', auth: 'optional' },

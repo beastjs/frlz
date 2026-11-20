@@ -1,0 +1,38 @@
+module
+  export interface ConfirmDialogProps {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    title: string
+    description: string
+    confirmLabel: string
+    /** `danger` for actions that end something (block); `primary` otherwise. */
+    tone?: 'danger' | 'primary'
+    /** The confirmed action is running: the confirm button spins and the dialog stays open. */
+    pending?: boolean
+    onConfirm: () => void
+  }
+
+import { AlertDialog } from '@octanejs/base-ui/alert-dialog'
+import Button from './Button.btsx'
+import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS, buttonClass } from './variants'
+import { cn } from '@/lib/utils'
+
+// "Are you sure?" before an action that is hard to take back. An alert dialog: focus
+// starts on Cancel, and clicking outside does not dismiss it. Same motion as Dialog.
+props { open, onOpenChange, title, description, confirmLabel, tone = 'primary', pending = false, onConfirm }: ConfirmDialogProps
+
+setup
+  const handleOpenChange = (next: boolean) => {
+    if (pending && !next) return
+    onOpenChange(next)
+  }
+
+AlertDialog.Root(open={open} onOpenChange={handleOpenChange})
+  AlertDialog.Portal
+    AlertDialog.Backdrop(className={DIALOG_BACKDROP_CLASS})
+    AlertDialog.Popup(className={cn(DIALOG_POPUP_CLASS, 'max-w-sm')})
+      AlertDialog.Title(className='text-base font-semibold leading-6') #{title}
+      AlertDialog.Description(className='mt-2 text-sm leading-5 text-muted-foreground') #{description}
+      div(className='mt-5 flex justify-end gap-2')
+        AlertDialog.Close(className={buttonClass('secondary', 'md')} disabled={pending}) Cancel
+        Button(variant={tone} pending={pending} onClick={onConfirm}) #{confirmLabel}

@@ -1,45 +1,106 @@
-import { useEffect } from 'octane'
+module
+  import type { Id } from '../../convex/_generated/dataModel'
+
+  /** The account you just blocked from this page, so the page can say why it is gone. */
+  type BlockedHere = { route: string; userId: Id<'users'>; username: string }
+
+  const STATE_CLASS = 'flex flex-col items-center px-6 py-20 text-center'
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+
+import { useEffect, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import ProfileHeader from '@/components/profile/ProfileHeader.btsx'
 import ProfileSkeleton from '@/components/profile/ProfileSkeleton.btsx'
 import ProfileTabs from '@/components/profile/ProfileTabs.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
-import { useQuery } from '@/lib/convex/hooks'
+import { signInPath } from '@/lib/auth/guard'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { profileContentHidden } from '@/lib/graph/privacy'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useRoute } from '@/lib/router'
 import { profileTitle } from '@/lib/routeTitle'
+import { BLOCKED_SETTINGS_PATH } from '@/lib/settings/paths'
+import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
 
 // /u/:username — anyone's profile, live: edits show here without a reload. The tab
 // reads "<Display name> (@username) · freshpic" once the profile has loaded.
+// The server returns null for a missing or deleted account and across a block, so the
+// null state stays neutral; only right after you block someone here does it say so.
+// A private account shows its header to everyone and its content to followers only.
 setup
-  const { params } = useRoute()
+  const { path, params } = useRoute()
   const username = params.username ?? ''
+  const { me } = useSession()
   const profile = useQuery(api.users.getByUsername, { username })
   const title = profile ? profileTitle(profile.displayName, profile.username) : null
+  const [blockedHere, setBlockedHere] = useState<BlockedHere | null>(null)
+  const [unblocking, setUnblocking] = useState(false)
+  const unblock = useMutation(api.blocks.unblock)
+  const youBlocked = profile === null && blockedHere !== null && blockedHere.route === username ? blockedHere : null
 
   useEffect(() => {
     setPageTitle(title)
     return () => setPageTitle(null)
   }, [title])
 
+  const handleBlockChange = (blocked: boolean) => {
+    setBlockedHere(blocked && profile ? { route: username, userId: profile.userId, username: profile.username } : null)
+  }
+
+  const handleUnblock = async () => {
+    if (youBlocked === null || unblocking) return
+    setUnblocking(true)
+    try {
+      await unblock({ userId: youBlocked.userId })
+      setBlockedHere(null)
+      toast.success(`Unblocked @${youBlocked.username}`)
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setUnblocking(false)
+    }
+  }
+
 if profile === undefined
   fragment
     PageHeader(title={`@${username}`})
     ProfileSkeleton
+elseif youBlocked
+  fragment
+    PageHeader(title={`@${youBlocked.username}`})
+    section(className={STATE_CLASS})
+      div(className={STATE_ICON_CLASS})
+        Icon(name='ban' size={22})
+      p(className='mt-4 text-sm font-medium') #{`You blocked @${youBlocked.username}`}
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') You won't see each other's profiles, posts or lives until you unblock them.
+      div(className='mt-6 flex gap-2')
+        Button(variant='secondary' size='sm' pending={unblocking} onClick={handleUnblock}) Unblock
+        Link(href={BLOCKED_SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Blocked accounts
 elseif profile === null
   fragment
     PageHeader(title='Profile')
-    section(className='flex flex-col items-center px-6 py-20 text-center')
-      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+    section(className={STATE_CLASS})
+      div(className={STATE_ICON_CLASS})
         Icon(name='user' size={22})
-      p(className='mt-4 text-sm font-medium') This account doesn't exist
-      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Nobody has the username #{`@${username}`}. Check the spelling and try again.
+      p(className='mt-4 text-sm font-medium') This account isn't available
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') There's no #{`@${username}`} you can view. Check the spelling and try again.
       Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
 else
   fragment
     PageHeader(title={profile.displayName})
-    ProfileHeader(profile={profile})
-    ProfileTabs(username={profile.username} isSelf={profile.isSelf})
+    ProfileHeader(profile={profile} signedIn={me !== null} onBlockChange={handleBlockChange})
+    if profileContentHidden(profile)
+      section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
+        div(className={STATE_ICON_CLASS})
+          Icon(name='lock' size={22})
+        p(className='mt-4 text-sm font-medium') This account is private
+        p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see their posts, lives and replays.`}
+        if me === null
+          Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', 'mt-6')}) Sign in
+    else
+      ProfileTabs(username={profile.username} isSelf={profile.isSelf})

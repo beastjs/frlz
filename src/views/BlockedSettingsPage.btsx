@@ -1,0 +1,56 @@
+module
+  import type { ProfileView } from '../../convex/profiles/types'
+
+  const PAGE_SIZE = 20
+
+import { api } from '../../convex/_generated/api'
+import AccountList from '@/components/settings/AccountList.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useMutation, usePaginatedQuery } from '@/lib/convex/hooks'
+import { SETTINGS_PATH } from '@/lib/settings/paths'
+import { toast } from '@/lib/toast'
+
+// /settings/blocked: the accounts you blocked and the ones you muted, newest first,
+// each with a one-press Unblock / Unmute. You block and mute from a profile's ⋯ menu.
+setup
+  const blocked = usePaginatedQuery(api.blocks.list, {}, { initialNumItems: PAGE_SIZE })
+  const muted = usePaginatedQuery(api.mutes.list, {}, { initialNumItems: PAGE_SIZE })
+  const unblock = useMutation(api.blocks.unblock)
+  const unmute = useMutation(api.mutes.unmute)
+
+  const handleUnblock = async (profile: ProfileView) => {
+    await unblock({ userId: profile.userId })
+    toast.success(`Unblocked @${profile.username}`)
+  }
+
+  const handleUnmute = async (profile: ProfileView) => {
+    await unmute({ userId: profile.userId })
+    toast.success(`Unmuted @${profile.username}`)
+  }
+
+PageHeader(title='Blocked and muted')
+  Link(href={SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Settings
+div(className='pb-16')
+  AccountList(
+    ~ title='Blocked accounts'
+    ~ description="You and these accounts can't see each other's profiles, posts or lives. Unblocking doesn't restore follows."
+    ~ emptyText="You haven't blocked anyone."
+    ~ items={blocked.results}
+    ~ status={blocked.status}
+    ~ onLoadMore={() => blocked.loadMore(PAGE_SIZE)}
+    ~ actionLabel='Unblock'
+    ~ onAction={handleUnblock}
+    ~ )
+  AccountList(
+    ~ title='Muted accounts'
+    ~ description="Their posts and activity stay out of your feeds and notifications. They aren't told."
+    ~ emptyText="You haven't muted anyone."
+    ~ items={muted.results}
+    ~ status={muted.status}
+    ~ onLoadMore={() => muted.loadMore(PAGE_SIZE)}
+    ~ actionLabel='Unmute'
+    ~ onAction={handleUnmute}
+    ~ )
+  p(className='px-4 pt-4 text-[13px] text-muted-foreground') To block or mute someone, open their profile and use the ⋯ menu.

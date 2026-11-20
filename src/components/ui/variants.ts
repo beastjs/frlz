@@ -39,3 +39,16 @@ export const FIELD_CLASS =
   'focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 ' +
   'aria-invalid:border-destructive aria-invalid:ring-destructive/30 data-[invalid]:border-destructive'
+
+// Modal motion, shared by Dialog and ConfirmDialog: the popup scales from 0.96 and fades
+// (200 ms in, 150 ms out, strong ease-out), centred because a modal is not anchored to a
+// trigger. Reduced motion keeps the fade only.
+export const DIALOG_BACKDROP_CLASS =
+  'fixed inset-0 z-50 bg-black/60 transition-opacity duration-200 ease-out ' +
+  'data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[ending-style]:duration-150'
+
+export const DIALOG_POPUP_CLASS =
+  'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-md border border-border bg-surface p-5 text-foreground shadow-2xl outline-none ' +
+  'transition-[opacity,scale] duration-200 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 ' +
+  'data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-150 ' +
+  'motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'

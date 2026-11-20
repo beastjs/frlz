@@ -1,8 +1,9 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation } from "./_generated/server";
+import { internalQuery, mutation } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
 import { isImageContentType, validateImageFile } from "./media/rules";
 
@@ -50,5 +51,18 @@ export const confirmImageUpload = mutation({
     if (asset.kind !== "image" || asset.status === "failed") return fail("VALIDATION");
     if (asset.status === "pending") await ctx.db.patch("media_assets", asset._id, { status: "ready" });
     return { assetId: asset._id };
+  },
+});
+
+/**
+ * For the /img/<assetId> route: the R2 key of a ready image, or null. Takes any string
+ * because it comes from a URL path.
+ */
+export const servableImage = internalQuery({
+  args: { assetId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const assetId = ctx.db.normalizeId("media_assets", args.assetId);
+    if (assetId === null) return null;
+    return servableImageKey(await ctx.db.get("media_assets", assetId));
   },
 });

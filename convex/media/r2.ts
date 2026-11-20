@@ -1,7 +1,8 @@
 // Cloudflare R2 through the @convex-dev/r2 component. Credentials come from the
 // deployment's R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.
-// Every URL here is signed locally (no request to R2), so queries and mutations can
-// call these.
+// URLs are signed locally (no request to R2). Signed URLs expire, so queries never
+// return one: they return the stable /img/<assetId> route (media/serve.ts), which signs
+// a fresh read URL on every request.
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { R2 } from "@convex-dev/r2";
@@ -12,9 +13,8 @@ const ENV_NAMES = ["R2_BUCKET", "R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_AC
 
 /** How long the browser has to start its PUT. */
 const UPLOAD_URL_TTL_S = 10 * 60;
-/** R2's longest signed-URL lifetime (7 days). */
-const READ_URL_TTL_S = 7 * 24 * 60 * 60;
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long the URL /img/<assetId> redirects to stays valid. */
+const READ_URL_TTL_S = 60 * 60;
 
 let cached: { config: string; r2: R2 } | null = null;
 
@@ -42,17 +42,10 @@ export async function signImageUpload(key: string, contentType: ImageContentType
   );
 }
 
-/**
- * A GET URL for `key`, or null when R2 is not configured. Signed as of the start of the
- * current UTC day, so it stays the same all day (browsers cache the image and a profile
- * update does not reload it) and is valid for at least six more days.
- */
-export async function signedImageUrl(key: string): Promise<string | null> {
-  if (!r2Configured()) return null;
+/** A short-lived GET URL for `key`. Only the /img/ route calls this, per request. */
+export async function signImageRead(key: string): Promise<string> {
   const { client, config } = r2();
-  const signingDate = new Date(Math.floor(Date.now() / DAY_MS) * DAY_MS);
   return await getSignedUrl(client, new GetObjectCommand({ Bucket: config.bucket, Key: key }), {
     expiresIn: READ_URL_TTL_S,
-    signingDate,
   });
 }

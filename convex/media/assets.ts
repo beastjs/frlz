@@ -1,8 +1,8 @@
 // Using media_assets from other domains: profiles (avatar, cover) now, posts later.
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import { env, type QueryCtx } from "../_generated/server";
 import { fail } from "../lib/errors";
-import { signedImageUrl } from "./r2";
+import { r2Configured } from "./r2";
 
 /**
  * The caller's own uploaded, confirmed image, for attaching to something they own.
@@ -22,10 +22,20 @@ export async function requireOwnReadyImage(
   return asset;
 }
 
-/** A URL for a ready image, resolved now (signed URLs expire, so they are never stored). Null otherwise. */
-export async function imageUrl(ctx: QueryCtx, assetId: Id<"media_assets"> | undefined): Promise<string | null> {
-  if (assetId === undefined) return null;
-  const asset = await ctx.db.get("media_assets", assetId);
+/** The R2 key of a ready image, or null: what /img/<assetId> may serve. */
+export function servableImageKey(asset: Doc<"media_assets"> | null): string | null {
   if (asset === null || asset.kind !== "image" || asset.status !== "ready" || asset.r2Key === undefined) return null;
-  return await signedImageUrl(asset.r2Key);
+  return asset.r2Key;
+}
+
+/**
+ * The URL clients use for a ready image: `<site>/img/<assetId>`, which never changes, so
+ * cached query results never hold an expired link (the route signs a fresh R2 URL per
+ * request). Null when there is no such image, or R2 is not configured on this
+ * deployment (the UI then shows its fallback instead of a broken image).
+ */
+export async function imageUrl(ctx: QueryCtx, assetId: Id<"media_assets"> | undefined): Promise<string | null> {
+  if (assetId === undefined || !r2Configured()) return null;
+  if (servableImageKey(await ctx.db.get("media_assets", assetId)) === null) return null;
+  return `${env.CONVEX_SITE_URL}/img/${assetId}`;
 }

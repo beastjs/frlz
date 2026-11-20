@@ -10,6 +10,7 @@ beforeEach(() => {
   vi.stubEnv("R2_ENDPOINT", "https://test-account.r2.cloudflarestorage.com");
   vi.stubEnv("R2_ACCESS_KEY_ID", "test-access-key");
   vi.stubEnv("R2_SECRET_ACCESS_KEY", "test-secret-key");
+  vi.stubEnv("CONVEX_SITE_URL", "https://test-deployment.convex.site");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -141,7 +142,7 @@ describe("confirmImageUpload", () => {
 });
 
 describe("avatars and covers", () => {
-  test("updateMe sets avatar and cover; profiles resolve them to URLs at read time", async () => {
+  test("updateMe sets avatar and cover; profiles return their stable /img/ URLs", async () => {
     const t = setup();
     const { as } = await signUp(t, "ana");
     const avatarAssetId = await uploadImage(as);
@@ -152,15 +153,13 @@ describe("avatars and covers", () => {
     expect(profile).toMatchObject({ avatarAssetId, coverAssetId });
 
     const me = (await as.query(api.users.me, {}))?.profile;
-    const avatar = await assetOf(t, avatarAssetId);
-    const bucket = "https://test-bucket.test-account.r2.cloudflarestorage.com";
-    expect(me?.avatarUrl).toEqual(expect.stringContaining(`${bucket}/${avatar?.r2Key}?`));
-    expect(me?.coverUrl).toEqual(expect.stringContaining(`${bucket}/images/`));
+    expect(me?.avatarUrl).toBe(`https://test-deployment.convex.site/img/${avatarAssetId}`);
+    expect(me?.coverUrl).toBe(`https://test-deployment.convex.site/img/${coverAssetId}`);
     const visitor = await t.query(api.users.getByUsername, { username: "ana" });
-    expect(visitor?.avatarUrl).toEqual(expect.stringContaining(`${bucket}/${avatar?.r2Key}?`));
+    expect(visitor?.avatarUrl).toBe(`https://test-deployment.convex.site/img/${avatarAssetId}`);
   });
 
-  test("the image URL is stable within a day, so browsers cache it", async () => {
+  test("the image URL never changes, so cached query results never go stale", async () => {
     const t = setup();
     const { as } = await signUp(t, "ana");
     await as.mutation(api.users.updateMe, { avatarAssetId: await uploadImage(as) });
@@ -216,5 +215,45 @@ describe("avatars and covers", () => {
     vi.unstubAllEnvs();
     vi.stubEnv("R2_BUCKET", "");
     expect((await as.query(api.users.me, {}))?.profile?.avatarUrl).toBeNull();
+  });
+});
+
+describe("GET /img/<assetId>", () => {
+  test("redirects a ready image to a fresh, short-lived R2 URL", async () => {
+    const t = setup();
+    const { as } = await signUp(t, "ana");
+    const assetId = await uploadImage(as);
+    const asset = await assetOf(t, assetId);
+
+    const response = await t.fetch(`/img/${assetId}`, { method: "GET" });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const location = new URL(response.headers.get("Location") ?? "");
+    expect(location.origin).toBe("https://test-bucket.test-account.r2.cloudflarestorage.com");
+    expect(location.pathname).toBe(`/${asset?.r2Key}`);
+    expect(location.searchParams.get("X-Amz-Expires")).toBe("3600");
+  });
+
+  test("is 404 for a missing, pending or video asset, or a bad id", async () => {
+    const t = setup();
+    const { as, userId } = await signUp(t, "ana");
+    const { assetId: pending } = await as.mutation(api.media.createImageUploadUrl, JPEG);
+    const deleted = await uploadImage(as);
+    await t.run((ctx) => ctx.db.delete("media_assets", deleted));
+    const video = await t.run((ctx) =>
+      ctx.db.insert("media_assets", {
+        ownerId: userId,
+        kind: "video",
+        status: "ready",
+        contentType: "video/mp4",
+        size: 1000,
+        createdAt: Date.now(),
+      }),
+    );
+    for (const path of [`/img/${pending}`, `/img/${deleted}`, `/img/${video}`, "/img/not-an-id", "/img/"]) {
+      const response = await t.fetch(path, { method: "GET" });
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get("Location"), path).toBeNull();
+    }
   });
 });

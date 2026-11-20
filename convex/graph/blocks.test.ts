@@ -122,14 +122,39 @@ describe("blocks", () => {
     const cy = await signUp(t, "cyd");
     await ana.as.mutation(api.blocks.block, { userId: ben.userId });
 
-    // Both sides of the block lose the other's profile; everyone else still sees it.
+    // Only the blocked side loses the profile. The blocker still sees ben's profile
+    // (to show "You blocked @ben" and Unblock); everyone else still sees ana's.
     expect(await ben.as.query(api.users.getByUsername, { username: "ana" })).toBeNull();
-    expect(await ana.as.query(api.users.getByUsername, { username: "ben" })).toBeNull();
+    expect(await ana.as.query(api.users.getByUsername, { username: "ben" })).toMatchObject({ username: "ben" });
     expect(await cy.as.query(api.users.getByUsername, { username: "ana" })).toMatchObject({ username: "ana" });
     expect(await t.query(api.users.getByUsername, { username: "ana" })).toMatchObject({ username: "ana" });
 
     await ana.as.mutation(api.blocks.unblock, { userId: ben.userId });
     expect(await ben.as.query(api.users.getByUsername, { username: "ana" })).toMatchObject({ username: "ana" });
+  });
+
+  test("blocked viewer gets null profile when both block each other", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    await ben.as.mutation(api.blocks.block, { userId: ana.userId });
+    expect(await ben.as.query(api.users.getByUsername, { username: "ana" })).toBeNull();
+    expect(await ana.as.query(api.users.getByUsername, { username: "ben" })).toBeNull();
+  });
+
+  test("isBlocked says whether you blocked someone", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    expect(await ana.as.query(api.blocks.isBlocked, { userId: ben.userId })).toBe(false);
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    expect(await ana.as.query(api.blocks.isBlocked, { userId: ben.userId })).toBe(true);
+    // Only your own blocks: ben is not told, and signed-out callers get false.
+    expect(await ben.as.query(api.blocks.isBlocked, { userId: ana.userId })).toBe(false);
+    expect(await t.query(api.blocks.isBlocked, { userId: ben.userId })).toBe(false);
+    await ana.as.mutation(api.blocks.unblock, { userId: ben.userId });
+    expect(await ana.as.query(api.blocks.isBlocked, { userId: ben.userId })).toBe(false);
   });
 
   test("list shows your blocked accounts as profile cards, newest first", async () => {

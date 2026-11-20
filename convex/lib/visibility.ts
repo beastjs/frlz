@@ -2,7 +2,8 @@
 // feeds, search, hashtags, reposts, notifications, live) asks these helpers and never
 // re-derives the rules. Pinned by visibility.test.ts (Review Focus 2).
 //
-// - A block, in either direction, hides everything both ways.
+// - A block, in either direction, hides content both ways. Only the profile header
+//   stays visible to the blocker (users.getByUsername), so they can unblock.
 // - A private account (`profiles.isPrivate`) shows its content to followers and the
 //   owner only.
 // - Muting never hides content; it only filters the muter's feeds and notifications.
@@ -27,7 +28,8 @@ export async function isFollowing(ctx: QueryCtx, follower: Id<"users">, followin
   return row !== null;
 }
 
-async function hasBlocked(ctx: QueryCtx, blocker: Id<"users">, blocked: Id<"users">): Promise<boolean> {
+/** True when `blocker` has blocked `blocked` (one direction only). */
+export async function hasBlocked(ctx: QueryCtx, blocker: Id<"users">, blocked: Id<"users">): Promise<boolean> {
   const row = await ctx.db
     .query("blocks")
     .withIndex("by_pair", (q) => q.eq("blockerId", blocker).eq("blockedId", blocked))

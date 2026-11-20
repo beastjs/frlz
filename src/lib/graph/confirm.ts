@@ -18,7 +18,7 @@ export function confirmCopy(action: GraphAction, username: string): ConfirmCopy 
     return {
       title: `Block ${handle}?`,
       description:
-        "You won't see each other's profiles, posts or lives, and you'll unfollow each other. They won't be told. You can unblock them in Settings.",
+        "They won't be able to see your profile or posts or interact with you, and you won't see their posts. Follows between you are removed. They won't be told.",
       confirmLabel: 'Block',
       tone: 'danger',
       done: `Blocked ${handle}`,

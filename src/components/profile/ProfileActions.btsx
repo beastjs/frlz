@@ -3,11 +3,8 @@ module
 
   export interface ProfileActionsProps {
     profile: ProfileView
-    /**
-     * Told `true` just before a block is sent (the profile then disappears for you, so
-     * the page can say why) and `false` if it fails.
-     */
-    onBlockChange: (blocked: boolean) => void
+    /** You have blocked this account (`blocks.isBlocked`): the menu offers only Unblock. */
+    blocked: boolean
   }
 
   // 32 px to the eye beside Edit profile / Follow; the ::after hit area makes it 44 px.
@@ -27,15 +24,17 @@ import { useMutation, useQuery } from '@/lib/convex/hooks'
 import { confirmCopy, type GraphAction } from '@/lib/graph/confirm'
 import { toast } from '@/lib/toast'
 
-// The ⋯ menu on someone else's profile: Mute / Unmute and Block. Mute and Block ask
-// first; Unmute does not (nothing is lost by it).
-props { profile, onBlockChange }: ProfileActionsProps
+// The ⋯ menu on someone else's profile: Mute / Unmute and Block, or only Unblock once
+// you have blocked them. Mute and Block ask first; Unmute and Unblock do not (nothing
+// is lost by them).
+props { profile, blocked }: ProfileActionsProps
 
 setup
   const muted = useQuery(api.mutes.isMuted, { userId: profile.userId }) ?? false
   const block = useMutation(api.blocks.block)
   const mute = useMutation(api.mutes.mute)
   const unmute = useMutation(api.mutes.unmute)
+  const unblock = useMutation(api.blocks.unblock)
   const [confirming, setConfirming] = useState<GraphAction | null>(null)
   // The dialog keeps its copy while it animates out.
   const [shown, setShown] = useState<GraphAction>('mute')
@@ -56,19 +55,23 @@ setup
     if (action === null || pending) return
     setPending(true)
     try {
-      if (action === 'block') {
-        onBlockChange(true)
-        await block({ userId: profile.userId })
-      } else {
-        await mute({ userId: profile.userId })
-      }
+      if (action === 'block') await block({ userId: profile.userId })
+      else await mute({ userId: profile.userId })
       setConfirming(null)
       toast.success(copy.done)
     } catch (error) {
-      if (action === 'block') onBlockChange(false)
       toast.error(error)
     } finally {
       setPending(false)
+    }
+  }
+
+  const handleUnblock = async () => {
+    try {
+      await unblock({ userId: profile.userId })
+      toast.success(`Unblocked @${profile.username}`)
+    } catch (error) {
+      toast.error(error)
     }
   }
 
@@ -88,11 +91,15 @@ fragment
     Menu.Portal
       Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
         Menu.Popup(className={POPUP_CLASS})
-          if muted
-            Menu.Item(className={ITEM_CLASS} onClick={handleUnmute}) #{`Unmute @${profile.username}`}
+          if blocked
+            Menu.Item(className={ITEM_CLASS} onClick={handleUnblock}) #{`Unblock @${profile.username}`}
           else
-            Menu.Item(className={ITEM_CLASS} onClick={ask('mute')}) #{`Mute @${profile.username}`}
-          Menu.Item(className={`${ITEM_CLASS} text-destructive`} onClick={ask('block')}) #{`Block @${profile.username}`}
+            fragment
+              if muted
+                Menu.Item(className={ITEM_CLASS} onClick={handleUnmute}) #{`Unmute @${profile.username}`}
+              else
+                Menu.Item(className={ITEM_CLASS} onClick={ask('mute')}) #{`Mute @${profile.username}`}
+              Menu.Item(className={`${ITEM_CLASS} text-destructive`} onClick={ask('block')}) #{`Block @${profile.username}`}
   ConfirmDialog(
     ~ open={confirming !== null}
     ~ onOpenChange={handleOpenChange}

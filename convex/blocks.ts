@@ -4,7 +4,8 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { removeFollow, removeFollowRequest } from "./graph/follows";
 import { profileCard, requireOtherUser } from "./graph/people";
-import { requireUser } from "./lib/auth";
+import { getCurrentUser, requireUser } from "./lib/auth";
+import { hasBlocked } from "./lib/visibility";
 import type { ProfileView } from "./profiles/types";
 
 async function blockRow(ctx: QueryCtx, blockerId: Id<"users">, blockedId: Id<"users">) {
@@ -15,7 +16,8 @@ async function blockRow(ctx: QueryCtx, blockerId: Id<"users">, blockedId: Id<"us
 }
 
 /**
- * Blocks `userId`: from now on neither of you sees the other (`lib/visibility`). Also
+ * Blocks `userId`: they can no longer see your profile or content, and you no longer
+ * see their content (`lib/visibility`); you still see their profile header. Also
  * ends any follow and pending follow request between you, both ways; unblocking does
  * not bring them back. Blocking yourself is `VALIDATION`; blocking twice is harmless.
  */
@@ -43,6 +45,16 @@ export const unblock = mutation({
     const row = await blockRow(ctx, user._id, args.userId);
     if (row !== null) await ctx.db.delete("blocks", row._id);
     return null;
+  },
+});
+
+/** Whether you have blocked `userId` (false when signed out), for the profile page. */
+export const isBlocked = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<boolean> => {
+    const user = await getCurrentUser(ctx);
+    if (user === null) return false;
+    return await hasBlocked(ctx, user._id, args.userId);
   },
 });
 

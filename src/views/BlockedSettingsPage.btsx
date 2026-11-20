@@ -35,7 +35,7 @@ PageHeader(title='Blocked and muted')
 div(className='pb-16')
   AccountList(
     ~ title='Blocked accounts'
-    ~ description="You and these accounts can't see each other's profiles, posts or lives. Unblocking doesn't restore follows."
+    ~ description="These accounts can't see your profile or posts or interact with you, and you don't see their posts. Unblocking doesn't restore follows."
     ~ emptyText="You haven't blocked anyone."
     ~ items={blocked.results}
     ~ status={blocked.status}

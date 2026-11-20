@@ -1,9 +1,4 @@
 module
-  import type { Id } from '../../convex/_generated/dataModel'
-
-  /** The account you just blocked from this page, so the page can say why it is gone. */
-  type BlockedHere = { route: string; userId: Id<'users'>; username: string }
-
   const STATE_CLASS = 'flex flex-col items-center px-6 py-20 text-center'
   const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
 
@@ -29,36 +24,35 @@ import { useSession } from '@/stores/session'
 
 // /u/:username — anyone's profile, live: edits show here without a reload. The tab
 // reads "<Display name> (@username) · freshpic" once the profile has loaded.
-// The server returns null for a missing or deleted account and across a block, so the
-// null state stays neutral; only right after you block someone here does it say so.
+// The server returns null for a missing or deleted account and to someone the owner
+// blocked, so the null state stays neutral. Someone you blocked keeps their header and
+// shows "You blocked" with Unblock (`blocks.isBlocked`) in place of their content.
 // A private account shows its header to everyone and its content to followers only.
 setup
   const { path, params } = useRoute()
   const username = params.username ?? ''
-  const { me } = useSession()
+  const { status, me } = useSession()
   const profile = useQuery(api.users.getByUsername, { username })
   const title = profile ? profileTitle(profile.displayName, profile.username) : null
-  const [blockedHere, setBlockedHere] = useState<BlockedHere | null>(null)
+  const blockedArgs = me !== null && profile && !profile.isSelf ? { userId: profile.userId } : 'skip'
+  const blockedQuery = useQuery(api.blocks.isBlocked, blockedArgs)
+  // undefined while it can't be told yet (session loading, or the check in flight): the
+  // content area then waits rather than flashing posts before "You blocked".
+  const blocked = blockedArgs !== 'skip' ? blockedQuery : status === 'loading' ? undefined : false
   const [unblocking, setUnblocking] = useState(false)
   const unblock = useMutation(api.blocks.unblock)
-  const youBlocked = profile === null && blockedHere !== null && blockedHere.route === username ? blockedHere : null
 
   useEffect(() => {
     setPageTitle(title)
     return () => setPageTitle(null)
   }, [title])
 
-  const handleBlockChange = (blocked: boolean) => {
-    setBlockedHere(blocked && profile ? { route: username, userId: profile.userId, username: profile.username } : null)
-  }
-
   const handleUnblock = async () => {
-    if (youBlocked === null || unblocking) return
+    if (!profile || unblocking) return
     setUnblocking(true)
     try {
-      await unblock({ userId: youBlocked.userId })
-      setBlockedHere(null)
-      toast.success(`Unblocked @${youBlocked.username}`)
+      await unblock({ userId: profile.userId })
+      toast.success(`Unblocked @${profile.username}`)
     } catch (error) {
       toast.error(error)
     } finally {
@@ -70,17 +64,6 @@ if profile === undefined
   fragment
     PageHeader(title={`@${username}`})
     ProfileSkeleton
-elseif youBlocked
-  fragment
-    PageHeader(title={`@${youBlocked.username}`})
-    section(className={STATE_CLASS})
-      div(className={STATE_ICON_CLASS})
-        Icon(name='ban' size={22})
-      p(className='mt-4 text-sm font-medium') #{`You blocked @${youBlocked.username}`}
-      p(className='mt-1 max-w-xs text-sm text-muted-foreground') You won't see each other's profiles, posts or lives until you unblock them.
-      div(className='mt-6 flex gap-2')
-        Button(variant='secondary' size='sm' pending={unblocking} onClick={handleUnblock}) Unblock
-        Link(href={BLOCKED_SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Blocked accounts
 elseif profile === null
   fragment
     PageHeader(title='Profile')
@@ -93,8 +76,19 @@ elseif profile === null
 else
   fragment
     PageHeader(title={profile.displayName})
-    ProfileHeader(profile={profile} signedIn={me !== null} onBlockChange={handleBlockChange})
-    if profileContentHidden(profile)
+    ProfileHeader(profile={profile} signedIn={me !== null} blocked={blocked === true})
+    if blocked === true
+      section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
+        div(className={STATE_ICON_CLASS})
+          Icon(name='ban' size={22})
+        p(className='mt-4 text-sm font-medium') #{`You blocked @${profile.username}`}
+        p(className='mt-1 max-w-xs text-sm text-muted-foreground') They can't see your profile or posts or interact with you, and you won't see their posts.
+        div(className='mt-6 flex gap-2')
+          Button(variant='secondary' size='sm' pending={unblocking} onClick={handleUnblock}) Unblock
+          Link(href={BLOCKED_SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Blocked accounts
+    elseif blocked === undefined
+      div(aria-hidden={true} className='min-h-40')
+    elseif profileContentHidden(profile)
       section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
         div(className={STATE_ICON_CLASS})
           Icon(name='lock' size={22})

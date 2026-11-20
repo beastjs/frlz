@@ -11,9 +11,9 @@ export const profilesTables = {
     displayName: v.string(),
     bio: v.optional(v.string()),
     website: v.optional(v.string()),
-    // `media_assets` ids once Task 5 creates that table (then tightened to v.id).
-    avatarAssetId: v.optional(v.string()),
-    coverAssetId: v.optional(v.string()),
+    // Ready images the owner uploaded; URLs are resolved at read time (ProfileView).
+    avatarAssetId: v.optional(v.id("media_assets")),
+    coverAssetId: v.optional(v.id("media_assets")),
     /** The single source of truth for account privacy (Task 6 reads it). */
     isPrivate: v.boolean(),
     /** Lowercased "username displayName", for people search (Task 8). */

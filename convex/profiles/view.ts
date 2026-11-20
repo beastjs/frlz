@@ -1,6 +1,7 @@
 // Reading profiles: lookups by index and the ProfileView every query returns.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { imageUrl } from "../media/assets";
 import type { ProfileView } from "./types";
 import { usernameKey } from "./username";
 
@@ -23,16 +24,22 @@ export function searchTextFor(username: string, displayName: string): string {
   return `${username} ${displayName}`.toLowerCase();
 }
 
-/** `profile` as `viewerId` sees it. Image URLs stay null until Task 5 resolves asset ids. */
-export function toProfileView(profile: Doc<"profiles">, owner: Doc<"users">, viewerId: Id<"users"> | null): ProfileView {
+/** `profile` as `viewerId` sees it, with its avatar and cover resolved to URLs now. */
+export async function toProfileView(
+  ctx: QueryCtx,
+  profile: Doc<"profiles">,
+  owner: Doc<"users">,
+  viewerId: Id<"users"> | null,
+): Promise<ProfileView> {
+  const [avatarUrl, coverUrl] = await Promise.all([imageUrl(ctx, profile.avatarAssetId), imageUrl(ctx, profile.coverAssetId)]);
   return {
     userId: profile.userId,
     username: profile.username,
     displayName: profile.displayName,
     ...(profile.bio === undefined ? {} : { bio: profile.bio }),
     ...(profile.website === undefined ? {} : { website: profile.website }),
-    avatarUrl: null,
-    coverUrl: null,
+    avatarUrl,
+    coverUrl,
     isPrivate: profile.isPrivate,
     verified: owner.verified,
     isSelf: viewerId === profile.userId,

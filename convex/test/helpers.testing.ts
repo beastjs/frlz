@@ -1,8 +1,12 @@
 // Shared convex-test harness. The `.testing.ts` name (two dots) keeps this file
 // out of `convex dev`/`convex deploy` pushes, like `*.test.ts`.
+import r2Test from "@convex-dev/r2/test";
 import { convexTest, type TestConvex } from "convex-test";
+import { ConvexError } from "convex/values";
+import { expect } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import type { ErrorData } from "../lib/errors";
 import schema from "../schema";
 
 export type Test = TestConvex<typeof schema>;
@@ -10,11 +14,12 @@ export type Test = TestConvex<typeof schema>;
 export type TestAs = ReturnType<Test["withIdentity"]>;
 
 /**
- * The single place Convex components are registered for tests, e.g.
- *   import { register as registerR2 } from "@convex-dev/r2/test";
- *   registerR2(t);
+ * The single place Convex components are registered for tests: every component
+ * `convex/convex.config.ts` uses, through its `/test` helper.
  */
-function registerComponents(_t: Test): void {}
+function registerComponents(t: Test): void {
+  r2Test.register(t);
+}
 
 /** A fresh in-memory backend per test. convex-test finds `convex/` itself. */
 export function setup(): Test {
@@ -55,4 +60,15 @@ export async function signUp(
     await as.mutation(api.profiles.claimUsername, { username, displayName: username });
   }
   return { as, userId };
+}
+
+/** The `code` of the ConvexError a promise rejects with. */
+export async function errorCode(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (err) {
+    expect(err).toBeInstanceOf(ConvexError);
+    return (err as ConvexError<ErrorData>).data.code;
+  }
+  throw new Error("expected the promise to reject");
 }

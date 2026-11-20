@@ -2,7 +2,7 @@ import type { Id } from "../_generated/dataModel";
 
 /**
  * A profile as every client sees it. Image URLs are resolved on the server at read
- * time (null until Task 5 adds uploads); clients never send or store URLs.
+ * time (null when none is set); clients never send or store URLs.
  */
 export type ProfileView = {
   userId: Id<"users">;

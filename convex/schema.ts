@@ -1,4 +1,5 @@
 import { defineSchema } from "convex/server";
+import { mediaTables } from "./media/schema";
 import { profilesTables } from "./profiles/schema";
 import { usersTables } from "./users/schema";
 
@@ -6,4 +7,5 @@ import { usersTables } from "./users/schema";
 export default defineSchema({
   ...usersTables,
   ...profilesTables,
+  ...mediaTables,
 });

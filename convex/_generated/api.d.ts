@@ -11,6 +11,10 @@
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as media from "../media.js";
+import type * as media_assets from "../media/assets.js";
+import type * as media_r2 from "../media/r2.js";
+import type * as media_rules from "../media/rules.js";
 import type * as profiles from "../profiles.js";
 import type * as profiles_fields from "../profiles/fields.js";
 import type * as profiles_types from "../profiles/types.js";
@@ -28,6 +32,10 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/errors": typeof lib_errors;
   "lib/validators": typeof lib_validators;
+  media: typeof media;
+  "media/assets": typeof media_assets;
+  "media/r2": typeof media_r2;
+  "media/rules": typeof media_rules;
   profiles: typeof profiles;
   "profiles/fields": typeof profiles_fields;
   "profiles/types": typeof profiles_types;
@@ -62,4 +70,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  r2: import("@convex-dev/r2/_generated/component.js").ComponentApi<"r2">;
+};

@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { requireOwnReadyImage } from "./media/assets";
 import { validateBio, validateDisplayName, validateWebsite } from "./profiles/fields";
 import type { ProfileView } from "./profiles/types";
 import { profileForUser, profileForUsername, searchTextFor, toProfileView } from "./profiles/view";
@@ -17,7 +18,7 @@ export const me = query({
     const user = await getCurrentUser(ctx);
     if (user === null) return null;
     const profile = await profileForUser(ctx, user._id);
-    return { user, profile: profile === null ? null : toProfileView(profile, user, user._id) };
+    return { user, profile: profile === null ? null : await toProfileView(ctx, profile, user, user._id) };
   },
 });
 
@@ -33,19 +34,22 @@ export const getByUsername = query({
     const owner = await ctx.db.get("users", profile.userId);
     if (owner === null || owner.status === "deleted") return null;
     const viewer = await getCurrentUser(ctx);
-    return toProfileView(profile, owner, viewer?._id ?? null);
+    return await toProfileView(ctx, profile, owner, viewer?._id ?? null);
   },
 });
 
 /**
- * Edits the caller's profile. Each field is trimmed; an empty bio or website clears it.
- * Images arrive in Task 5 as asset ids, never as client URLs.
+ * Edits the caller's profile. Each text field is trimmed; an empty bio or website clears
+ * it. Images arrive as `media_assets` ids (never URLs): the caller's own, confirmed
+ * uploads (`media.createImageUploadUrl` → PUT → `media.confirmImageUpload`).
  */
 export const updateMe = mutation({
   args: {
     displayName: v.optional(v.string()),
     bio: v.optional(v.string()),
     website: v.optional(v.string()),
+    avatarAssetId: v.optional(v.id("media_assets")),
+    coverAssetId: v.optional(v.id("media_assets")),
   },
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
@@ -71,6 +75,12 @@ export const updateMe = mutation({
       const problem = validateWebsite(website);
       if (problem !== null) return fail("VALIDATION", problem);
       patch.website = website === "" ? undefined : website;
+    }
+    if (args.avatarAssetId !== undefined) {
+      patch.avatarAssetId = (await requireOwnReadyImage(ctx, user._id, args.avatarAssetId))._id;
+    }
+    if (args.coverAssetId !== undefined) {
+      patch.coverAssetId = (await requireOwnReadyImage(ctx, user._id, args.coverAssetId))._id;
     }
     await ctx.db.patch("profiles", profile._id, patch);
     return null;

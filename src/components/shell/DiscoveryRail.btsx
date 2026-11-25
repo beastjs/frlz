@@ -1,13 +1,27 @@
-import Icon from '@/lib/icons/Icon.btsx'
+import { useState } from 'octane'
 import Card from '@/components/ui/Card.btsx'
-import Input from '@/components/ui/Input.btsx'
+import SearchBox from '@/components/search/SearchBox.btsx'
+import { navigate, useRoute } from '@/lib/router'
+import { SEARCH_PATH, searchPath } from '@/lib/search/search'
 
 // Right-hand column, 1024 px and up. Each card is an empty state until its task fills it:
-// search (Task 8), live now (Task 15), trending (Task 22), suggestions (Task 7).
+// live now (Task 15), trending (Task 22), suggestions (Task 7). The search box opens
+// /search with what you typed (Enter); on /search the page's own box takes over.
+setup
+  const { path } = useRoute()
+  const [draft, setDraft] = useState('')
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault()
+    if (draft.trim() === '') return
+    navigate(searchPath(draft))
+    setDraft('')
+  }
+
 aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 overflow-y-auto py-3 pl-6 pr-2 lg:flex' aria-label='Discover')
-  div(className='relative')
-    Icon(name='search' size={16} className='pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground')
-    Input(type='search' placeholder='Search freshpic' aria-label='Search' className='pl-9')
+  if path !== SEARCH_PATH
+    form(role='search' onSubmit={submit})
+      SearchBox(value={draft} onValueChange={setDraft})
   Card
     h2(className='px-4 pt-3 text-[15px] font-semibold') Live now
     p(className='px-4 pb-4 pt-1 text-sm text-muted-foreground') Nobody you follow is live right now.

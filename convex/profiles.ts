@@ -35,6 +35,7 @@ export const claimUsername = mutation({
       displayName,
       isPrivate: false,
       searchText: searchTextFor(username, displayName),
+      active: user.status === "active",
     });
   },
 });

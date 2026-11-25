@@ -53,4 +53,4 @@ export const BOTTOM_LEFT = [item('/'), item('/explore')]
 export const BOTTOM_RIGHT = [item('/live'), item('/u/:username')]
 
 /** Phone top bar icons: what the bottom bar has no room for. */
-export const TOP_BAR_ITEMS = [GO_LIVE, item('/bookmarks'), item('/notifications')]
+export const TOP_BAR_ITEMS = [item('/search'), GO_LIVE, item('/bookmarks'), item('/notifications')]

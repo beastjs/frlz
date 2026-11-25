@@ -3,6 +3,7 @@
 // the shell decides where each item appears (src/components/shell/nav.ts).
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
 import type { RouteDef } from '@/lib/router'
+import { SEARCH_PATH } from '@/lib/search/search'
 import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
 import BookmarksPage from '@/views/BookmarksPage.btsx'
 import ExplorePage from '@/views/ExplorePage.btsx'
@@ -18,11 +19,13 @@ import PrivacySettingsPage from '@/views/PrivacySettingsPage.btsx'
 import ProfilePage from '@/views/ProfilePage.btsx'
 import ProfileSettingsPage from '@/views/ProfileSettingsPage.btsx'
 import RegisterPage from '@/views/RegisterPage.btsx'
+import SearchPage from '@/views/SearchPage.btsx'
 import SettingsPage from '@/views/SettingsPage.btsx'
 
 export const routes: readonly RouteDef[] = [
   { path: '/', page: HomePage, title: 'Home', auth: 'required', nav: { label: 'Home', icon: 'home' } },
   { path: '/explore', page: ExplorePage, title: 'Explore', auth: 'optional', nav: { label: 'Explore', icon: 'compass' } },
+  { path: SEARCH_PATH, page: SearchPage, title: 'Search', auth: 'optional', nav: { label: 'Search', icon: 'search' } },
   { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
   { path: '/notifications', page: NotificationsPage, title: 'Notifications', auth: 'required', nav: { label: 'Notifications', icon: 'bell' } },
   { path: '/bookmarks', page: BookmarksPage, title: 'Bookmarks', auth: 'required', nav: { label: 'Bookmarks', icon: 'bookmark' } },

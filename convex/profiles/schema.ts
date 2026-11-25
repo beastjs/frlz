@@ -18,8 +18,16 @@ export const profilesTables = {
     isPrivate: v.boolean(),
     /** Lowercased "username displayName", for people search (Task 8). */
     searchText: v.string(),
+    /**
+     * `users.status === "active"`, copied here so people search can leave suspended and
+     * deleted accounts out inside the search index. Written only through
+     * `users/status.ts#setUserStatus` (and `claimUsername`). Optional only so the schema
+     * deploys onto rows written before Task 8; `profiles/migrations.ts#backfillActive`
+     * fills those in, and a row without it never shows in search.
+     */
+    active: v.optional(v.boolean()),
   })
     .index("by_user", ["userId"])
     .index("by_username_lower", ["usernameLower"])
-    .searchIndex("search_text", { searchField: "searchText" }),
+    .searchIndex("search_text", { searchField: "searchText", filterFields: ["active"] }),
 };

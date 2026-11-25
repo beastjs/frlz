@@ -28,11 +28,16 @@ import type * as media_serve from "../media/serve.js";
 import type * as mutes from "../mutes.js";
 import type * as profiles from "../profiles.js";
 import type * as profiles_fields from "../profiles/fields.js";
+import type * as profiles_migrations from "../profiles/migrations.js";
 import type * as profiles_types from "../profiles/types.js";
 import type * as profiles_username from "../profiles/username.js";
 import type * as profiles_view from "../profiles/view.js";
+import type * as search from "../search.js";
+import type * as search_people from "../search/people.js";
+import type * as search_query from "../search/query.js";
 import type * as settings from "../settings.js";
 import type * as users from "../users.js";
+import type * as users_status from "../users/status.js";
 
 import type {
   ApiFromModules,
@@ -61,11 +66,16 @@ declare const fullApi: ApiFromModules<{
   mutes: typeof mutes;
   profiles: typeof profiles;
   "profiles/fields": typeof profiles_fields;
+  "profiles/migrations": typeof profiles_migrations;
   "profiles/types": typeof profiles_types;
   "profiles/username": typeof profiles_username;
   "profiles/view": typeof profiles_view;
+  search: typeof search;
+  "search/people": typeof search_people;
+  "search/query": typeof search_query;
   settings: typeof settings;
   users: typeof users;
+  "users/status": typeof users_status;
 }>;
 
 /**

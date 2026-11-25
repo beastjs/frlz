@@ -8,7 +8,7 @@ import { createFollow, followRequestRow, removeFollow, removeFollowRequest } fro
 import { profileCard, requireOtherUser } from "./graph/people";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
-import { canViewProfileContent, isBlockedEither, isFollowing } from "./lib/visibility";
+import { canViewProfileContent, hasBlocked, isBlockedEither, isFollowing } from "./lib/visibility";
 import type { ProfileView } from "./profiles/types";
 import { profileForUser } from "./profiles/view";
 
@@ -104,7 +104,10 @@ export const relationship = query({
     const viewer = await getCurrentUser(ctx);
     if (viewer === null) return { state: "none", canViewContent: await canViewProfileContent(ctx, null, args.userId) };
     if (viewer._id === args.userId) return { state: "self", canViewContent: true };
-    if (await isBlockedEither(ctx, viewer._id, args.userId)) return { state: "blocked", canViewContent: false };
+    // Only the blocker learns about a block: to the blocked side the account reads as
+    // unavailable, as `users.getByUsername`'s null does.
+    if (await hasBlocked(ctx, viewer._id, args.userId)) return { state: "blocked", canViewContent: false };
+    if (await hasBlocked(ctx, args.userId, viewer._id)) return { state: "none", canViewContent: false };
     const [following, followedBy, request, canViewContent] = await Promise.all([
       isFollowing(ctx, viewer._id, args.userId),
       isFollowing(ctx, args.userId, viewer._id),
@@ -126,13 +129,22 @@ export const relationship = query({
 
 /**
  * The viewer (null when signed out) for a list of `userId`'s follows. `NOT_FOUND` when
- * the account is deleted or has no username; `FORBIDDEN` when its content is hidden
- * from the viewer (a private account you don't follow, or a block either way).
+ * the account is deleted or has no username, and when it has blocked the viewer (who
+ * mustn't learn of the block); `FORBIDDEN` when its content is otherwise hidden from the
+ * viewer (a private account you don't follow, or one you blocked).
  */
 async function requireListAccess(ctx: QueryCtx, userId: Id<"users">): Promise<Doc<"users"> | null> {
   const [owner, profile] = await Promise.all([ctx.db.get("users", userId), profileForUser(ctx, userId)]);
   if (owner === null || owner.status === "deleted" || profile === null) return fail("NOT_FOUND");
   const viewer = await getCurrentUser(ctx);
+  if (viewer !== null && viewer._id !== userId) {
+    const [viewerBlocked, ownerBlocked] = await Promise.all([
+      hasBlocked(ctx, viewer._id, userId),
+      hasBlocked(ctx, userId, viewer._id),
+    ]);
+    if (viewerBlocked) return fail("FORBIDDEN");
+    if (ownerBlocked) return fail("NOT_FOUND");
+  }
   if (!(await canViewProfileContent(ctx, viewer?._id ?? null, userId))) return fail("FORBIDDEN");
   return viewer;
 }

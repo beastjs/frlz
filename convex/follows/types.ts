@@ -7,7 +7,8 @@ import type { ProfileView } from "../profiles/types";
  * - `following` / `requested`: the viewer follows it, or has asked to.
  * - `follows_you`: it follows the viewer, not the other way round.
  * - `mutual`: both follow each other.
- * - `blocked`: one of them has blocked the other.
+ * - `blocked`: the viewer has blocked the account. Someone the account blocked gets
+ *   `none` with no content instead, so they can't tell they were blocked.
  */
 export type RelationshipState = "self" | "none" | "following" | "requested" | "follows_you" | "mutual" | "blocked";
 

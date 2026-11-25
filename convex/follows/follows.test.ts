@@ -252,7 +252,23 @@ describe("relationship", () => {
 
     await ana.as.mutation(api.blocks.block, { userId: ben.userId });
     expect(await stateOf(ana.as, ben.userId)).toEqual({ state: "blocked", canViewContent: false });
+  });
+
+  test("a block shows only to the blocker; the blocked side sees an unavailable account", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    await ben.as.mutation(api.follows.follow, { userId: ana.userId });
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+
+    expect(await stateOf(ana.as, ben.userId)).toEqual({ state: "blocked", canViewContent: false });
+    // ben can't tell ana blocked him: it reads like a missing account.
+    expect(await stateOf(ben.as, ana.userId)).toEqual({ state: "none", canViewContent: false });
+
+    // Once ben blocks ana too, he is a blocker and sees his own block.
+    await ben.as.mutation(api.blocks.block, { userId: ana.userId });
     expect(await stateOf(ben.as, ana.userId)).toEqual({ state: "blocked", canViewContent: false });
+    expect(await stateOf(ana.as, ben.userId)).toEqual({ state: "blocked", canViewContent: false });
   });
 
   test("relationship.canViewContent is true for a follower of a private account", async () => {
@@ -329,10 +345,31 @@ describe("follow lists", () => {
     expect(names((await ana.as.query(api.follows.listFollowing, args)).page)).toEqual(["cyd"]);
     // Other viewers still see everyone.
     expect(names((await cyd.as.query(api.follows.listFollowers, args)).page)).toEqual(["dee", "cyd", "ben"]);
-    // And the lists of someone you're in a block with are FORBIDDEN.
-    expect(await errorCode(ana.as.query(api.follows.listFollowers, { userId: ben.userId, paginationOpts: PAGE }))).toBe(
-      "FORBIDDEN",
-    );
+  });
+
+  test("lists don't reveal a block to the blocked side", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cyd = await signUp(t, "cyd");
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    const lists = [api.follows.listFollowers, api.follows.listFollowing];
+
+    for (const list of lists) {
+      // The blocker already knows: FORBIDDEN.
+      expect(await errorCode(ana.as.query(list, { userId: ben.userId, paginationOpts: PAGE }))).toBe("FORBIDDEN");
+      // The blocked side gets NOT_FOUND, as for a missing account.
+      expect(await errorCode(ben.as.query(list, { userId: ana.userId, paginationOpts: PAGE }))).toBe("NOT_FOUND");
+      // Anyone else still sees the lists.
+      expect((await cyd.as.query(list, { userId: ana.userId, paginationOpts: PAGE })).page).toEqual([]);
+    }
+
+    // In a mutual block both are blockers: FORBIDDEN both ways.
+    await ben.as.mutation(api.blocks.block, { userId: ana.userId });
+    for (const list of lists) {
+      expect(await errorCode(ben.as.query(list, { userId: ana.userId, paginationOpts: PAGE }))).toBe("FORBIDDEN");
+      expect(await errorCode(ana.as.query(list, { userId: ben.userId, paginationOpts: PAGE }))).toBe("FORBIDDEN");
+    }
   });
 
   test("lists of a deleted account are NOT_FOUND", async () => {

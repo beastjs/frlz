@@ -1,4 +1,5 @@
 import { defineSchema } from "convex/server";
+import { feedTables } from "./feed/schema";
 import { graphTables } from "./graph/schema";
 import { mediaTables } from "./media/schema";
 import { postsTables } from "./posts/schema";
@@ -12,4 +13,5 @@ export default defineSchema({
   ...mediaTables,
   ...graphTables,
   ...postsTables,
+  ...feedTables,
 });

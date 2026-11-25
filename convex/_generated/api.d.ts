@@ -9,6 +9,10 @@
  */
 
 import type * as blocks from "../blocks.js";
+import type * as feed from "../feed.js";
+import type * as feed_fanout from "../feed/fanout.js";
+import type * as feed_migrations from "../feed/migrations.js";
+import type * as feed_pool from "../feed/pool.js";
 import type * as follows from "../follows.js";
 import type * as follows_hooks from "../follows/hooks.js";
 import type * as follows_types from "../follows/types.js";
@@ -55,6 +59,10 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   blocks: typeof blocks;
+  feed: typeof feed;
+  "feed/fanout": typeof feed_fanout;
+  "feed/migrations": typeof feed_migrations;
+  "feed/pool": typeof feed_pool;
   follows: typeof follows;
   "follows/hooks": typeof follows_hooks;
   "follows/types": typeof follows_types;
@@ -123,4 +131,5 @@ export declare const internal: FilterApi<
 export declare const components: {
   r2: import("@convex-dev/r2/_generated/component.js").ComponentApi<"r2">;
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
+  feedPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"feedPool">;
 };

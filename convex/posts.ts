@@ -5,6 +5,7 @@ import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
+import { enqueueFanOut, enqueuePostCleanup, widensFeedAudience } from "./feed/pool";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vPostType, vVisibility } from "./lib/validators";
@@ -47,7 +48,8 @@ async function requirePostImages(
  * caption otherwise, at most 2,000 characters. `mediaIds` are the caller's confirmed
  * uploads in display order: none for `text`, exactly one for `image`, 2 to 10 for
  * `carousel`. Video, live announcements and replays have their own flows (`VALIDATION`
- * here). Hashtags and the mentioned accounts are recorded with it.
+ * here). Hashtags and the mentioned accounts are recorded with it, and it is fanned out
+ * to the author's and their followers' Following feeds.
  */
 export const create = mutation({
   args: {
@@ -79,6 +81,7 @@ export const create = mutation({
     await syncHashtags(ctx, post, text);
     await syncMentions(ctx, post, text);
     await postCounter.inc(ctx, postsKey(user._id, args.visibility));
+    await enqueueFanOut(ctx, postId);
     return postId;
   },
 });
@@ -119,7 +122,8 @@ async function requireOwnLivePost(ctx: MutationCtx, user: Doc<"users">, postId: 
 /**
  * Edits your post's text and/or visibility. Text follows the same rules as `create`
  * (trimmed; a text post can't lose its text; an empty caption clears it) and marks the
- * post edited; its hashtags and mentions follow the new text.
+ * post edited; its hashtags and mentions follow the new text. A post leaving `private`
+ * is fanned out to followers' feeds; a narrower audience is enforced when feeds are read.
  */
 export const update = mutation({
   args: { postId: v.id("posts"), text: v.optional(v.string()), visibility: v.optional(vVisibility) },
@@ -140,6 +144,7 @@ export const update = mutation({
     if (patch.visibility !== undefined) {
       await postCounter.dec(ctx, postsKey(user._id, post.visibility));
       await postCounter.inc(ctx, postsKey(user._id, patch.visibility));
+      if (widensFeedAudience(post.visibility, patch.visibility)) await enqueueFanOut(ctx, post._id);
     }
     if (patch.editedAt !== undefined) {
       await syncHashtags(ctx, post, text ?? "");
@@ -151,8 +156,8 @@ export const update = mutation({
 
 /**
  * Deletes your post: it disappears for everyone, you included, and so do its hashtags
- * and mentions. The row stays (`deletedAt`) for moderation and account purge. Deleting
- * again changes nothing.
+ * and mentions, and it leaves every feed. The row stays (`deletedAt`) for moderation and
+ * account purge. Deleting again changes nothing.
  */
 export const remove = mutation({
   args: { postId: v.id("posts") },
@@ -167,6 +172,7 @@ export const remove = mutation({
     await syncMentions(ctx, post, "");
     // A post a moderator removed was already taken off the count (Task 25).
     if (post.status !== "removed") await postCounter.dec(ctx, postsKey(user._id, post.visibility));
+    await enqueuePostCleanup(ctx, post._id);
     return null;
   },
 });

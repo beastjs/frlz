@@ -438,7 +438,7 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `/` (signed in) → Following feed with `usePaginatedQuery`, 20 per page, load more on scroll; "new posts" pill when items arrive above; empty state suggesting people to follow.
 
 **Tests** (`convex/feed/feed.test.ts`)
-- `follower sees new post`; `stranger does not`; `private post reaches only author`; `fan-out handles 1,200 followers across batches`; `backfill on follow adds 20 newest`; `blocked author's posts disappear` (Review Focus 2); `deleted post disappears`; `muted author hidden`.
+- `follower sees new post`; `stranger does not`; `private post reaches only author`; `fan-out handles 1,200 followers across batches`; `backfill on follow adds 20 newest`; `blocked author's posts disappear` (Review Focus 2); `deleted post disappears`; `muted author hidden`; `unfollow removes the author's items`; `block removes items both ways`; `widening visibility fans out`; `followers-only post hidden after the viewer unfollows` (read-time check).
 
 **You can test**
 - Account B follows A; A posts; the post appears at the top of B's Home within a second, with a "new posts" pill if B has scrolled.

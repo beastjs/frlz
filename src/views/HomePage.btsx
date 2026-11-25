@@ -1,3 +1,7 @@
-import PlaceholderPage from './PlaceholderPage.btsx'
+import FollowingFeed from '@/components/feed/FollowingFeed.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
 
-PlaceholderPage(title='Home' icon='home' message='Posts and streams from people you follow will show up here.')
+// / — Home, signed in: the Following feed.
+fragment
+  PageHeader(title='Home')
+  FollowingFeed

@@ -1,0 +1,54 @@
+module
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+  // A row added after the first render (a new post at the top, the next page) fades in;
+  // keyed rows already on screen never replay it. Reduced motion keeps only the fade.
+  const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
+
+import { api } from '../../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import PostCard from '@/components/posts/PostCard.btsx'
+import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { FEED_PAGE_SIZE } from '@/lib/feed/feed'
+import { useNewPostsPill, useScrollAnchor } from '@/lib/feed/useFeedScroll'
+import { listView } from '@/lib/listView'
+import { SEARCH_PATH } from '@/lib/search/search'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import NewPostsPill from './NewPostsPill.btsx'
+
+// Home's Following feed: your posts and those of people you follow, newest first
+// (`feed.following`), loading more as you scroll. New posts appear live; while you are
+// scrolled down they arrive above without moving what you are reading, and the pill
+// says so. A page can come back short or empty while more follow (posts you may no
+// longer see), so the empty state waits for the last page.
+setup
+  const posts = usePaginatedQuery(api.feed.following, {}, { initialNumItems: FEED_PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(posts.status, posts.loadMore, FEED_PAGE_SIZE)
+  const view = listView(posts.status, posts.results.length)
+  const listRef = useScrollAnchor(posts.results)
+  const pill = useNewPostsPill(posts.results)
+
+fragment
+  NewPostsPill(count={pill.unseen} onClick={pill.jumpToTop})
+  if view === 'loading'
+    PostSkeleton(count={3})
+  elseif view === 'empty'
+    section(className='flex flex-col items-center px-6 py-20 text-center')
+      div(className={STATE_ICON_CLASS})
+        Icon(name='users' size={22})
+      h2(className='mt-4 text-sm font-medium') Your feed is waiting
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Follow people to see their posts here, newest first. Your own posts show up here too.
+      div(className='mt-6 flex flex-wrap justify-center gap-2')
+        Link(href={SEARCH_PATH} className={buttonClass('primary', 'sm')}) Find people to follow
+        Link(href='/explore' className={buttonClass('secondary', 'sm')}) Explore
+  else
+    ul(ref={listRef} aria-label='Following')
+      each post in posts.results key post.postId
+        li(data-feed-row={post.postId} className={ROW_CLASS})
+          PostCard(post={post})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if posts.status === 'loadingMore' && posts.results.length > 0
+      Spinner(size={16})

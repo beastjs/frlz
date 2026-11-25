@@ -36,3 +36,12 @@ export function rollCount(element: Element | null, direction: 1 | -1): void {
   const to = prefersReducedMotion() ? { opacity: 1 } : { opacity: 1, transform: 'translateY(0)' }
   element.animate([from, to], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
 }
+
+/**
+ * Back to the top of the page: a smooth scroll, so you see where you went (the "new
+ * posts" pill, tapping Home while on Home). Reduced motion jumps there instead.
+ */
+export function scrollToTop(): void {
+  if (typeof window === 'undefined') return
+  window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+}

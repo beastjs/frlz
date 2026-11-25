@@ -101,6 +101,25 @@ describe('PaginatedQueryStore', () => {
     expect(store.getSnapshot()).toMatchObject({ results: [0, 1, 2, 3, 4, 5, 6], status: 'canLoadMore' })
   })
 
+  test('a new row at the top of the only loaded page pushes its last row to the next page, not out of the list', () => {
+    // The Home feed's first page is unpinned until a second page loads: a new post
+    // arriving there keeps the page at its size and moves its end cursor.
+    const fake = fakePages()
+    const store = new PaginatedQueryStore(fake.watchPage, 2)
+    store.subscribe(() => {})
+    fake.at(null).onResult(page([1, 2], 'c1'))
+    fake.at(null).onResult(page([0, 1], 'c0'))
+    expect(store.getSnapshot()).toMatchObject({ results: [0, 1], status: 'canLoadMore' })
+    store.loadMore(2)
+    // The next page starts where the page ends now, so row 2 comes back there.
+    expect(fake.live().map((s) => [s.cursor, s.endCursor])).toEqual([
+      [null, 'c0'],
+      ['c0', null],
+    ])
+    fake.at('c0').onResult(page([2, 3], 'c2'))
+    expect(store.getSnapshot().results).toEqual([0, 1, 2, 3])
+  })
+
   test('a delete from a middle page keeps every page, in order', () => {
     const { fake, store } = threePages()
     fake.at('c1').onResult(page([3, 5], 'c2'))

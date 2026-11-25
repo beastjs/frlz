@@ -400,11 +400,13 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** write text and image posts and see them on a post page and your profile.
 
 **Backend**
-- `convex/posts/schema.ts`: `posts` (`authorId`, `type`, `text?`, `visibility`, `status: "published" | "processing" | "removed" | "failed"`, `repostOfId?`, `liveSessionId?`, `location?`, `editedAt?`, `deletedAt?`, `createdAt`; indexes `by_author_and_created`, `by_live_session`; search index `search_text` on `text` with filter field `visibility`), `post_media` (`postId`, `assetId`, `order`; index `by_post`), `hashtags` (`tag`, `postCount`; index `by_tag`), `post_hashtags` (`postId`, `tag`, `createdAt`; indexes `by_tag_and_created`, `by_post`), `mentions`.
+- `convex/posts/schema.ts`: `posts` (`authorId`, `type`, `text?`, `visibility`, `status: "published" | "processing" | "removed" | "failed"`, `repostOfId?`, `liveSessionId?`, `location?`, `editedAt?`, `deletedAt?`, `createdAt`; indexes `by_author_and_created`, `by_live_session`; search index `search_text` on `text` with filter fields `visibility` and `status`), `post_media` (`postId`, `assetId`, `order`; index `by_post`), `hashtags` (`tag`, `postCount`; index `by_tag`), `post_hashtags` (`postId`, `tag`, `createdAt`; indexes `by_tag_and_created`, `by_post`, `by_created`), `mentions` (`userId` (mentioned), `postId?`, `commentId?`, `authorId`, `createdAt`; indexes `by_user`, `by_post`). Mentions resolve usernames to users at write time; unknown usernames are ignored.
 - `convex/posts/parse.ts`: `extractHashtags(text): string[]` (lowercased, unique, `#[\p{L}\p{N}_]{1,50}`), `extractMentions(text): string[]` (`@[a-z0-9_]{3,30}`, lowercased, unique).
 - `posts.create({ type, text?, mediaIds?, visibility })` → `Id<"posts">`; `posts.get({ postId })` → `PostView | null` (via `canViewPost`); `posts.update({ postId, text?, visibility? })`; `posts.remove({ postId })` (soft delete); `posts.listByAuthor({ userId, paginationOpts })`.
 - Limits: text ≤ 2,000 chars; ≤ 10 media; `image` needs exactly 1 image, `carousel` 2–10; `text` needs non-empty text.
 - `PostView` = post + author card + media URLs + counts (zeros until Task 11) + `viewerReaction?` + `bookmarked`.
+- **Author-scoped access** (carried from the Task 6 review, needed before feeds call the rulebook per post): add `authorAccess(ctx, viewer, authorId): Promise<{ canViewContent: boolean; follows: boolean; blocked: boolean }>` to `convex/lib/visibility.ts` and a `canViewPostWith(access, viewer, post)` that decides from it without more reads; `canViewPost` keeps its signature and uses them. List queries memoise `authorAccess` per author per call. Tests: results match `canViewPost` for the whole existing matrix.
+- **Post images must respect post visibility** (carried from Task 5): avatars/covers stay on the public `/img/<assetId>` route. Post media use `/img/<assetId>?t=<token>` where `token = HMAC-SHA256(IMAGE_URL_SECRET, assetId)` (new Convex env var `IMAGE_URL_SECRET`; add it to `.env.example`'s Convex list). The route serves assets attached to a post only with a valid token (constant-time compare), and queries hand out the tokened URL only to viewers `canViewPost` allows. Tests: post image without token → 404; with token → 302; a stranger's `posts.get` for a followers-only post returns null (so never sees a URL). Note in code: tokens don't expire, so a URL copied before a post went private keeps working — acceptable for the MVP.
 
 **Frontend**
 - `Composer` (dialog from the Create button): text with live character count, up to 10 images via ImageUpload, visibility picker, post button.
@@ -413,6 +415,7 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 
 **Tests** (`convex/posts/parse.test.ts`, `convex/posts/posts.test.ts`)
 - Parse: hashtags and mentions incl. unicode, duplicates, punctuation.
+- Router (carried from Task 8): `parseQuery` must use own-property checks so keys like `toString`, `constructor` and `__proto__` parse as ordinary keys (test each).
 - `followers post hidden from stranger`; `only author can edit`; `removed post returns null`; `media must belong to author` → `FORBIDDEN`; `2,001-char text rejected`.
 
 **You can test**

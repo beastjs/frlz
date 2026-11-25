@@ -1,0 +1,194 @@
+// Posts: write text and image posts, read them one at a time or by author. Who may see
+// a post is decided by lib/visibility.ts alone; every read goes through it before a
+// PostView (and with it, the post's image URLs) is built.
+import { paginationOptsValidator, type PaginationResult } from "convex/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import { getCurrentUser, requireUser } from "./lib/auth";
+import { fail } from "./lib/errors";
+import { vPostType, vVisibility } from "./lib/validators";
+import { authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
+import { requireOwnReadyImage } from "./media/assets";
+import { postContentProblem, postTextProblem } from "./posts/rules";
+import type { PostView } from "./posts/types";
+import { toPostView } from "./posts/view";
+import { syncHashtags, syncMentions } from "./posts/write";
+import { profileForUser } from "./profiles/view";
+
+/**
+ * The images for a new post, checked: each the caller's own confirmed upload
+ * (`FORBIDDEN` for someone else's), listed once, on no other post, and not the caller's
+ * avatar or cover (those are served publicly; a post's images need its token).
+ */
+async function requirePostImages(
+  ctx: MutationCtx,
+  user: Doc<"users">,
+  profile: Doc<"profiles">,
+  mediaIds: Id<"media_assets">[],
+): Promise<void> {
+  if (new Set(mediaIds).size !== mediaIds.length) return fail("VALIDATION", "Each image can be added once.");
+  for (const assetId of mediaIds) await requireOwnReadyImage(ctx, user._id, assetId);
+  for (const assetId of mediaIds) {
+    if (assetId === profile.avatarAssetId || assetId === profile.coverAssetId) {
+      return fail("VALIDATION", "Upload the image again to post it.");
+    }
+    const attached = await ctx.db
+      .query("post_media")
+      .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+      .first();
+    if (attached !== null) return fail("VALIDATION", "Upload the image again to post it.");
+  }
+}
+
+/**
+ * Publishes a post now. `text` is trimmed: required for a `text` post, an optional
+ * caption otherwise, at most 2,000 characters. `mediaIds` are the caller's confirmed
+ * uploads in display order: none for `text`, exactly one for `image`, 2 to 10 for
+ * `carousel`. Video, live announcements and replays have their own flows (`VALIDATION`
+ * here). Hashtags and the mentioned accounts are recorded with it.
+ */
+export const create = mutation({
+  args: {
+    type: vPostType,
+    text: v.optional(v.string()),
+    mediaIds: v.optional(v.array(v.id("media_assets"))),
+    visibility: vVisibility,
+  },
+  handler: async (ctx, args): Promise<Id<"posts">> => {
+    const user = await requireUser(ctx);
+    const profile = await profileForUser(ctx, user._id);
+    if (profile === null) return fail("VALIDATION", "Choose a username first.");
+    const text = (args.text ?? "").trim();
+    const mediaIds = args.mediaIds ?? [];
+    const problem = postContentProblem(args.type, text, mediaIds.length);
+    if (problem !== null) return fail("VALIDATION", problem);
+    await requirePostImages(ctx, user, profile, mediaIds);
+
+    const postId = await ctx.db.insert("posts", {
+      authorId: user._id,
+      type: args.type,
+      ...(text === "" ? {} : { text }),
+      visibility: args.visibility,
+      status: "published",
+      createdAt: Date.now(),
+    });
+    for (const [order, assetId] of mediaIds.entries()) await ctx.db.insert("post_media", { postId, assetId, order });
+    const post = (await ctx.db.get("posts", postId))!;
+    await syncHashtags(ctx, post, text);
+    await syncMentions(ctx, post, text);
+    return postId;
+  },
+});
+
+/**
+ * One post as the caller sees it, or null: when it doesn't exist, is deleted or
+ * removed, or the caller may not see it (followers-only, private, a private account,
+ * a block). All of these read the same, so nobody learns a post exists, or that they
+ * were blocked. Public: signed-out visitors may call it. Takes any string, since it
+ * comes from the /p/:postId URL.
+ */
+export const get = query({
+  args: { postId: v.string() },
+  handler: async (ctx, args): Promise<PostView | null> => {
+    const postId = ctx.db.normalizeId("posts", args.postId);
+    if (postId === null) return null;
+    const post = await ctx.db.get("posts", postId);
+    if (post === null) return null;
+    const viewer = await getCurrentUser(ctx);
+    const viewerId = viewer?._id ?? null;
+    if (!(await canViewPost(ctx, viewerId, post))) return null;
+    return await toPostView(ctx, post, viewerId);
+  },
+});
+
+/**
+ * The caller's own post, live (not deleted or removed), for changing it. Someone else's
+ * post is `FORBIDDEN` when the caller can see it, and `NOT_FOUND` when they can't (so
+ * a hidden post's existence doesn't leak).
+ */
+async function requireOwnLivePost(ctx: MutationCtx, user: Doc<"users">, postId: Id<"posts">): Promise<Doc<"posts">> {
+  const post = await ctx.db.get("posts", postId);
+  if (post === null || post.deletedAt !== undefined || post.status === "removed") return fail("NOT_FOUND");
+  if (post.authorId !== user._id) return fail((await canViewPost(ctx, user._id, post)) ? "FORBIDDEN" : "NOT_FOUND");
+  return post;
+}
+
+/**
+ * Edits your post's text and/or visibility. Text follows the same rules as `create`
+ * (trimmed; a text post can't lose its text; an empty caption clears it) and marks the
+ * post edited; its hashtags and mentions follow the new text.
+ */
+export const update = mutation({
+  args: { postId: v.id("posts"), text: v.optional(v.string()), visibility: v.optional(vVisibility) },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    const post = await requireOwnLivePost(ctx, user, args.postId);
+    const patch: Partial<Doc<"posts">> = {};
+    if (args.visibility !== undefined && args.visibility !== post.visibility) patch.visibility = args.visibility;
+    const text = args.text?.trim();
+    if (text !== undefined && text !== (post.text ?? "")) {
+      const problem = postTextProblem(post.type, text);
+      if (problem !== null) return fail("VALIDATION", problem);
+      patch.text = text === "" ? undefined : text;
+      patch.editedAt = Date.now();
+    }
+    if (Object.keys(patch).length === 0) return null;
+    await ctx.db.patch("posts", post._id, patch);
+    if (patch.editedAt !== undefined) {
+      await syncHashtags(ctx, post, text ?? "");
+      await syncMentions(ctx, post, text ?? "");
+    }
+    return null;
+  },
+});
+
+/**
+ * Deletes your post: it disappears for everyone, you included, and so do its hashtags
+ * and mentions. The row stays (`deletedAt`) for moderation and account purge. Deleting
+ * again changes nothing.
+ */
+export const remove = mutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    const post = await ctx.db.get("posts", args.postId);
+    if (post === null) return fail("NOT_FOUND");
+    if (post.authorId !== user._id) return fail((await canViewPost(ctx, user._id, post)) ? "FORBIDDEN" : "NOT_FOUND");
+    if (post.deletedAt !== undefined) return null;
+    await ctx.db.patch("posts", post._id, { deletedAt: Date.now() });
+    await syncHashtags(ctx, post, "");
+    await syncMentions(ctx, post, "");
+    return null;
+  },
+});
+
+/**
+ * `userId`'s posts the caller may see, newest first (the profile's Posts tab). A page
+ * can come back shorter than asked, even empty while more follow, when it holds posts
+ * the caller may not see; when the caller can see none of the author's content (a
+ * private account they don't follow, a block, a deleted account) it is empty and done.
+ * Public: signed-out visitors see public posts of public accounts.
+ */
+export const listByAuthor = query({
+  args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<PostView>> => {
+    const viewer = await getCurrentUser(ctx);
+    const viewerId = viewer?._id ?? null;
+    const access = authorAccessCache(ctx, viewerId);
+    if (!(await access(args.userId)).canViewContent) {
+      return { page: [], isDone: true, continueCursor: args.paginationOpts.cursor ?? "" };
+    }
+    const result = await ctx.db
+      .query("posts")
+      .withIndex("by_author_and_created", (q) => q.eq("authorId", args.userId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const views = await Promise.all(
+      result.page.map(async (post) =>
+        canViewPostWith(await access(post.authorId), viewerId, post) ? await toPostView(ctx, post, viewerId) : null,
+      ),
+    );
+    return { ...result, page: views.filter((view) => view !== null) };
+  },
+});

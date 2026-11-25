@@ -1,6 +1,7 @@
 import { defineSchema } from "convex/server";
 import { graphTables } from "./graph/schema";
 import { mediaTables } from "./media/schema";
+import { postsTables } from "./posts/schema";
 import { profilesTables } from "./profiles/schema";
 import { usersTables } from "./users/schema";
 
@@ -10,4 +11,5 @@ export default defineSchema({
   ...profilesTables,
   ...mediaTables,
   ...graphTables,
+  ...postsTables,
 });

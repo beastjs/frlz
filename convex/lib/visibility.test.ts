@@ -6,7 +6,17 @@ import { describe, expect, test } from "vitest";
 import type { Id } from "../_generated/dataModel";
 import { setup, signUp, type Test } from "../test/helpers.testing";
 import type { PostStatus, PostVisibility } from "./validators";
-import { canViewPost, canViewProfileContent, isBlockedEither, isFollowing, isMuted, type VisibilityPost } from "./visibility";
+import {
+  authorAccess,
+  authorAccessCache,
+  canViewPost,
+  canViewPostWith,
+  canViewProfileContent,
+  isBlockedEither,
+  isFollowing,
+  isMuted,
+  type VisibilityPost,
+} from "./visibility";
 
 type Users = Id<"users">;
 
@@ -132,6 +142,53 @@ describe("canViewPost", () => {
     const post = { authorId, visibility: "public", status: "published" } as const;
     expect(await t.run((ctx) => canViewPost(ctx, ids.stranger, post))).toBe(false);
     expect(await t.run((ctx) => canViewPost(ctx, null, post))).toBe(false);
+  });
+});
+
+describe("authorAccess and canViewPostWith", () => {
+  const STATUSES = ["published", "processing", "failed", "removed"] as const satisfies readonly PostStatus[];
+
+  test.each(["public", "private"] as const)("decide exactly as canViewPost (%s account)", async (account) => {
+    const { t, authorId, ids } = await cast(account);
+    let compared = 0;
+    for (const viewer of VIEWERS) {
+      const access = await t.run((ctx) => authorAccess(ctx, ids[viewer], authorId));
+      // canViewContent is canViewProfileContent, read once per author.
+      expect(access.canViewContent, viewer).toBe(await t.run((ctx) => canViewProfileContent(ctx, ids[viewer], authorId)));
+      for (const visibility of VISIBILITIES) {
+        for (const status of STATUSES) {
+          for (const deletedAt of [undefined, 1]) {
+            const post: VisibilityPost = deletedAt === undefined ? { authorId, visibility, status } : { authorId, visibility, status, deletedAt };
+            const expected = await t.run((ctx) => canViewPost(ctx, ids[viewer], post));
+            expect(canViewPostWith(access, ids[viewer], post), `${viewer} ${visibility} ${status} ${deletedAt}`).toBe(expected);
+            compared++;
+          }
+        }
+      }
+    }
+    expect(compared).toBe(VIEWERS.length * VISIBILITIES.length * STATUSES.length * 2);
+  });
+
+  test("reports follows and blocks for the viewer", async () => {
+    const { t, authorId, ids } = await cast("public");
+    const of = (viewer: Viewer) => t.run((ctx) => authorAccess(ctx, ids[viewer], authorId));
+    expect(await of("follower")).toEqual({ canViewContent: true, follows: true, blocked: false });
+    expect(await of("stranger")).toEqual({ canViewContent: true, follows: false, blocked: false });
+    expect(await of("anonymous")).toEqual({ canViewContent: true, follows: false, blocked: false });
+    expect(await of("blocked")).toEqual({ canViewContent: false, follows: true, blocked: true });
+    expect(await of("blocker")).toEqual({ canViewContent: false, follows: true, blocked: true });
+    expect(await of("author")).toEqual({ canViewContent: true, follows: false, blocked: false });
+  });
+
+  test("the per-call cache answers like authorAccess and reads each author once", async () => {
+    const { t, authorId, ids } = await cast("private");
+    await t.run(async (ctx) => {
+      const access = authorAccessCache(ctx, ids.follower);
+      const first = access(authorId);
+      expect(access(authorId)).toBe(first);
+      expect(await first).toEqual(await authorAccess(ctx, ids.follower, authorId));
+      expect(await access(ids.stranger!)).toEqual(await authorAccess(ctx, ids.follower, ids.stranger!));
+    });
   });
 });
 

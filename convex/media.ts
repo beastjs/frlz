@@ -5,6 +5,7 @@ import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
+import { isPostImageToken } from "./media/tokens";
 import { isImageContentType, validateImageFile } from "./media/rules";
 
 /**
@@ -54,15 +55,30 @@ export const confirmImageUpload = mutation({
   },
 });
 
+/** What /img/<assetId> may serve: the R2 key, and whether shared caches may keep the redirect. */
+export type ServableImage = { key: string; cache: "public" | "private" };
+
 /**
- * For the /img/<assetId> route: the R2 key of a ready image, or null. Takes any string
- * because it comes from a URL path.
+ * For the /img/<assetId> route: the image it may serve, or null (a 404). An avatar or
+ * cover (an image on no post) is public. An image attached to a post needs the post's
+ * token `t` (media/tokens.ts), and stops serving once the post is deleted or removed.
+ * Takes any strings because they come from the URL.
  */
 export const servableImage = internalQuery({
-  args: { assetId: v.string() },
-  handler: async (ctx, args): Promise<string | null> => {
+  args: { assetId: v.string(), token: v.union(v.string(), v.null()) },
+  handler: async (ctx, args): Promise<ServableImage | null> => {
     const assetId = ctx.db.normalizeId("media_assets", args.assetId);
     if (assetId === null) return null;
-    return servableImageKey(await ctx.db.get("media_assets", assetId));
+    const key = servableImageKey(await ctx.db.get("media_assets", assetId));
+    if (key === null) return null;
+    const attachment = await ctx.db
+      .query("post_media")
+      .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+      .first();
+    if (attachment === null) return { key, cache: "public" };
+    const post = await ctx.db.get("posts", attachment.postId);
+    if (post === null || post.deletedAt !== undefined || post.status === "removed") return null;
+    if (!(await isPostImageToken(assetId, args.token))) return null;
+    return { key, cache: "private" };
   },
 });

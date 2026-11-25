@@ -53,34 +53,76 @@ export async function isMuted(ctx: QueryCtx, muter: Id<"users">, muted: Id<"user
 }
 
 /**
- * Whether `viewer` (null when signed out) may see what `owner` shares: their posts,
- * lives, replays and follow lists. The owner always may. Nobody may when the owner is
- * deleted or has no username yet, or when the two are in a block. A private account's
- * content is for its followers.
+ * What the posts rules need to know about one author, for one viewer (null when signed
+ * out): read once, then `canViewPostWith` decides for each of that author's posts with no
+ * more reads. Lists and feeds memoise it per author with `authorAccessCache`.
+ * - `canViewContent`: `canViewProfileContent` (the owner always; nobody when the author
+ *   is deleted or has no username, or the two are in a block; a private account's
+ *   content is for its followers).
+ * - `follows`: the viewer follows the author.
+ * - `blocked`: either has blocked the other.
  */
-export async function canViewProfileContent(ctx: QueryCtx, viewer: Id<"users"> | null, owner: Id<"users">): Promise<boolean> {
-  if (viewer === owner) return true;
-  const [ownerRow, profile] = await Promise.all([ctx.db.get("users", owner), profileForUser(ctx, owner)]);
-  if (ownerRow === null || ownerRow.status === "deleted" || profile === null) return false;
-  if (viewer !== null && (await isBlockedEither(ctx, viewer, owner))) return false;
-  if (!profile.isPrivate) return true;
-  return viewer !== null && (await isFollowing(ctx, viewer, owner));
+export type AuthorAccess = { canViewContent: boolean; follows: boolean; blocked: boolean };
+
+export async function authorAccess(ctx: QueryCtx, viewer: Id<"users"> | null, authorId: Id<"users">): Promise<AuthorAccess> {
+  if (viewer === authorId) return { canViewContent: true, follows: false, blocked: false };
+  const [authorRow, profile, follows, blocked] = await Promise.all([
+    ctx.db.get("users", authorId),
+    profileForUser(ctx, authorId),
+    viewer === null ? false : isFollowing(ctx, viewer, authorId),
+    viewer === null ? false : isBlockedEither(ctx, viewer, authorId),
+  ]);
+  const exists = authorRow !== null && authorRow.status !== "deleted" && profile !== null;
+  const canViewContent = exists && !blocked && (!profile.isPrivate || follows);
+  return { canViewContent, follows, blocked };
 }
 
 /**
- * Whether `viewer` (null when signed out) may see `post`.
+ * `authorAccess` for one viewer, memoised per author for the life of one function call
+ * (a list, a feed page). Never keep it across calls: follows and blocks change.
+ */
+export function authorAccessCache(ctx: QueryCtx, viewer: Id<"users"> | null): (authorId: Id<"users">) => Promise<AuthorAccess> {
+  const cache = new Map<Id<"users">, Promise<AuthorAccess>>();
+  return (authorId) => {
+    let access = cache.get(authorId);
+    if (access === undefined) {
+      access = authorAccess(ctx, viewer, authorId);
+      cache.set(authorId, access);
+    }
+    return access;
+  };
+}
+
+/**
+ * Whether `viewer` (null when signed out) may see what `owner` shares: their posts,
+ * lives, replays and follow lists. See `AuthorAccess.canViewContent`.
+ */
+export async function canViewProfileContent(ctx: QueryCtx, viewer: Id<"users"> | null, owner: Id<"users">): Promise<boolean> {
+  return (await authorAccess(ctx, viewer, owner)).canViewContent;
+}
+
+/**
+ * Whether `viewer` (null when signed out) may see `post`, given `access` =
+ * `authorAccess(ctx, viewer, post.authorId)` (for that author: the caller's job).
  * - Deleted (`deletedAt`) or `removed`: nobody, not even the author.
  * - `processing` or `failed`: the author only.
- * - `published`: the author always; anyone else needs `canViewProfileContent`, and
- *   then `public` is open, `followers` needs a follow, `private` is the author's alone.
+ * - `published`: the author always; anyone else needs `canViewContent`, and then
+ *   `public` is open, `followers` needs a follow, `private` is the author's alone.
  */
-export async function canViewPost(ctx: QueryCtx, viewer: Id<"users"> | null, post: VisibilityPost): Promise<boolean> {
+export function canViewPostWith(access: AuthorAccess, viewer: Id<"users"> | null, post: VisibilityPost): boolean {
   if (post.deletedAt !== undefined || post.status === "removed") return false;
   const isAuthor = viewer === post.authorId;
   if (post.status !== "published") return isAuthor;
   if (isAuthor) return true;
-  if (post.visibility === "private") return false;
-  if (!(await canViewProfileContent(ctx, viewer, post.authorId))) return false;
+  if (post.visibility === "private" || !access.canViewContent) return false;
   if (post.visibility === "public") return true;
-  return viewer !== null && (await isFollowing(ctx, viewer, post.authorId));
+  return viewer !== null && access.follows;
+}
+
+/** Whether `viewer` (null when signed out) may see `post`: `canViewPostWith` for one post. */
+export async function canViewPost(ctx: QueryCtx, viewer: Id<"users"> | null, post: VisibilityPost): Promise<boolean> {
+  if (post.deletedAt !== undefined || post.status === "removed") return false;
+  if (viewer === post.authorId) return true;
+  if (post.status !== "published" || post.visibility === "private") return false;
+  return canViewPostWith(await authorAccess(ctx, viewer, post.authorId), viewer, post);
 }

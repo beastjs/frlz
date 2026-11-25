@@ -3,19 +3,22 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { profileForUsername } from "../profiles/view";
+import { hashtagCounter, hashtagKey } from "./counters";
 import { extractHashtags, extractMentions } from "./parse";
 import { POST_HASHTAGS_MAX, POST_MENTIONS_MAX } from "./rules";
 
+/** Adds or removes one post from `tag`'s count, creating the tag's row on first use. */
 async function bumpHashtag(ctx: MutationCtx, tag: string, by: 1 | -1): Promise<void> {
-  const row = await ctx.db
-    .query("hashtags")
-    .withIndex("by_tag", (q) => q.eq("tag", tag))
-    .unique();
-  if (row === null) {
-    if (by > 0) await ctx.db.insert("hashtags", { tag, postCount: 1 });
-    return;
+  if (by > 0) {
+    const row = await ctx.db
+      .query("hashtags")
+      .withIndex("by_tag", (q) => q.eq("tag", tag))
+      .unique();
+    if (row === null) await ctx.db.insert("hashtags", { tag });
+    await hashtagCounter.inc(ctx, hashtagKey(tag));
+  } else {
+    await hashtagCounter.dec(ctx, hashtagKey(tag));
   }
-  await ctx.db.patch("hashtags", row._id, { postCount: Math.max(0, row.postCount + by) });
 }
 
 /** Makes `post`'s tag rows match `text` (none when the post is deleted: pass ""). */

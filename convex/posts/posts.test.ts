@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
+import { hashtagCount } from "./counters";
 import type { PostView } from "./types";
 
 const SITE = "https://test-deployment.convex.site";
@@ -28,6 +29,18 @@ async function uploadImage(as: TestAs): Promise<Id<"media_assets">> {
 
 async function follow(t: Test, followerId: Id<"users">, followingId: Id<"users">): Promise<void> {
   await t.run((ctx) => ctx.db.insert("follows", { followerId, followingId, createdAt: Date.now() }));
+}
+
+/** How many live posts use `tag` (the sharded counter), and whether the tag has its row. */
+async function tag(t: Test, name: string): Promise<{ count: number; row: boolean }> {
+  return await t.run(async (ctx) => ({
+    count: await hashtagCount(ctx, name),
+    row:
+      (await ctx.db
+        .query("hashtags")
+        .withIndex("by_tag", (q) => q.eq("tag", name))
+        .unique()) !== null,
+  }));
 }
 
 async function textPost(as: TestAs, text: string, visibility: "public" | "followers" | "private" = "public") {
@@ -169,19 +182,16 @@ describe("posts.create", () => {
     const tags = await t.run((ctx) => ctx.db.query("post_hashtags").collect());
     expect(tags.map((row) => row.tag).sort()).toEqual(["coffee", "sunrise"]);
     expect(tags.every((row) => row.postId === postId)).toBe(true);
-    const counts = await t.run((ctx) => ctx.db.query("hashtags").collect());
-    expect(Object.fromEntries(counts.map((row) => [row.tag, row.postCount]))).toEqual({ coffee: 1, sunrise: 1 });
+    expect(await tag(t, "coffee")).toEqual({ count: 1, row: true });
+    expect(await tag(t, "sunrise")).toEqual({ count: 1, row: true });
+    expect(await tag(t, "never")).toEqual({ count: 0, row: false });
     const mentions = await t.run((ctx) => ctx.db.query("mentions").collect());
     expect(mentions).toEqual([expect.objectContaining({ userId: ben.userId, postId, authorId: ana.userId })]);
 
     await textPost(ben.as, "More #coffee");
-    const coffee = await t.run((ctx) =>
-      ctx.db
-        .query("hashtags")
-        .withIndex("by_tag", (q) => q.eq("tag", "coffee"))
-        .unique(),
-    );
-    expect(coffee?.postCount).toBe(2);
+    expect(await tag(t, "coffee")).toEqual({ count: 2, row: true });
+    // One row per tag, however many posts use it.
+    expect((await t.run((ctx) => ctx.db.query("hashtags").collect())).map((row) => row.tag).sort()).toEqual(["coffee", "sunrise"]);
   });
 });
 
@@ -344,8 +354,8 @@ describe("posts.update", () => {
     expect(view?.text).toBe("Second #new");
     expect(view?.editedAt).toEqual(expect.any(Number));
     expect((await t.run((ctx) => ctx.db.query("post_hashtags").collect())).map((row) => row.tag)).toEqual(["new"]);
-    const counts = await t.run((ctx) => ctx.db.query("hashtags").collect());
-    expect(Object.fromEntries(counts.map((row) => [row.tag, row.postCount]))).toEqual({ old: 0, new: 1 });
+    expect(await tag(t, "old")).toEqual({ count: 0, row: true });
+    expect(await tag(t, "new")).toEqual({ count: 1, row: true });
     expect(await t.run((ctx) => ctx.db.query("mentions").collect())).toEqual([]);
   });
 
@@ -385,8 +395,7 @@ describe("posts.remove", () => {
     expect(row?.deletedAt).toEqual(expect.any(Number));
     expect(await t.run((ctx) => ctx.db.query("post_hashtags").collect())).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("mentions").collect())).toEqual([]);
-    const [bye] = await t.run((ctx) => ctx.db.query("hashtags").collect());
-    expect(bye.postCount).toBe(0);
+    expect(await tag(t, "bye")).toEqual({ count: 0, row: true });
     expect(await listAll(ana.as, ana.userId)).toEqual([]);
   });
 
@@ -449,19 +458,63 @@ describe("posts.listByAuthor", () => {
 });
 
 describe("posts.count", () => {
-  test("counts the author's live posts: up on create, down once on delete", async () => {
+  test("each viewer counts only the posts they may see", async () => {
     const t = setup();
     const ana = await signUp(t, "ana");
+    const stranger = await signUp(t, "stranger");
+    const fan = await signUp(t, "fan");
+    const ben = await signUp(t, "ben");
+    await follow(t, fan.userId, ana.userId);
+    await follow(t, ben.userId, ana.userId);
+    for (const visibility of ["public", "public", "followers", "followers", "followers", "private"] as const) {
+      await textPost(ana.as, visibility, visibility);
+    }
+    const count = (as: TestAs | Test) => as.query(api.posts.count, { userId: ana.userId });
+    expect(await count(ana.as)).toBe(6);
+    expect(await count(fan.as)).toBe(5);
+    expect(await count(stranger.as)).toBe(2);
+    expect(await count(t)).toBe(2);
+    // Each count matches what the same viewer's list shows (the author also sees private).
+    expect(await count(fan.as)).toBe((await listAll(fan.as, ana.userId)).length);
+    expect(await count(stranger.as)).toBe((await listAll(stranger.as, ana.userId)).length);
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    expect(await count(ben.as)).toBe(0);
+  });
+
+  test("a private account shows strangers no count", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana", { isPrivate: true });
+    const stranger = await signUp(t, "stranger");
+    await textPost(ana.as, "public on a private account");
+    expect(await stranger.as.query(api.posts.count, { userId: ana.userId })).toBe(0);
     expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(0);
-    const first = await textPost(ana.as, "one");
-    await textPost(ana.as, "two", "followers");
-    await textPost(ana.as, "three", "private");
-    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(3);
-    await ana.as.mutation(api.posts.remove, { postId: first });
-    await ana.as.mutation(api.posts.remove, { postId: first });
-    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(2);
+    expect(await ana.as.query(api.posts.count, { userId: ana.userId })).toBe(1);
+  });
+
+  test("a visibility edit moves the post between counts; delete takes it off once", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const fan = await signUp(t, "fan");
+    await follow(t, fan.userId, ana.userId);
+    const postId = await textPost(ana.as, "moving");
+    const counts = async () => [
+      await t.query(api.posts.count, { userId: ana.userId }),
+      await fan.as.query(api.posts.count, { userId: ana.userId }),
+      await ana.as.query(api.posts.count, { userId: ana.userId }),
+    ];
+    expect(await counts()).toEqual([1, 1, 1]);
+    await ana.as.mutation(api.posts.update, { postId, visibility: "followers" });
+    expect(await counts()).toEqual([0, 1, 1]);
+    await ana.as.mutation(api.posts.update, { postId, visibility: "private" });
+    expect(await counts()).toEqual([0, 0, 1]);
+    // A text edit alone leaves the count where it is.
+    await ana.as.mutation(api.posts.update, { postId, text: "edited" });
+    expect(await counts()).toEqual([0, 0, 1]);
+    await ana.as.mutation(api.posts.remove, { postId });
+    await ana.as.mutation(api.posts.remove, { postId });
+    expect(await counts()).toEqual([0, 0, 0]);
     // A failed create counts nothing.
     await errorCode(textPost(ana.as, "x".repeat(2001)));
-    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(2);
+    expect(await counts()).toEqual([0, 0, 0]);
   });
 });

@@ -5,6 +5,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import type { PostType, PostVisibility } from '../../../convex/lib/validators'
 import { postTextLength } from '../../../convex/posts/parse'
 import { POST_MEDIA_MAX, POST_TEXT_MAX, postContentProblem, postTextProblem, postTypeFor } from '../../../convex/posts/rules'
+import type { SessionStatus } from '../auth/guard'
 import { errorCodeOf, errorMessage } from '../errors'
 import { imageFileProblem } from '../media/imageUpload'
 
@@ -161,4 +162,16 @@ export function postErrorMessage(error: unknown): string {
     if (typeof message === 'string') return message
   }
   return errorMessage(code)
+}
+
+/**
+ * Whether a Composer draft written by `owner` (a user id; null before anyone wrote one)
+ * must be discarded now that the session shows `current` (null when signed out). A draft
+ * belongs to the account that wrote it: on a shared device, the next account must never
+ * see it, its image previews or its uploads. While the session is still loading or
+ * failed, who is signed in isn't known yet, so nothing is discarded.
+ */
+export function draftNeedsReset(owner: string | null, current: string | null, status: SessionStatus): boolean {
+  if (status === 'loading' || status === 'error') return false
+  return owner !== current
 }

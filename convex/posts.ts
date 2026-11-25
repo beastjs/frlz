@@ -8,7 +8,7 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vPostType, vVisibility } from "./lib/validators";
-import { authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
+import { authorAccess, authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { postContentProblem, postTextProblem } from "./posts/rules";
@@ -78,7 +78,7 @@ export const create = mutation({
     const post = (await ctx.db.get("posts", postId))!;
     await syncHashtags(ctx, post, text);
     await syncMentions(ctx, post, text);
-    await postCounter.inc(ctx, postsKey(user._id));
+    await postCounter.inc(ctx, postsKey(user._id, args.visibility));
     return postId;
   },
 });
@@ -137,6 +137,10 @@ export const update = mutation({
     }
     if (Object.keys(patch).length === 0) return null;
     await ctx.db.patch("posts", post._id, patch);
+    if (patch.visibility !== undefined) {
+      await postCounter.dec(ctx, postsKey(user._id, post.visibility));
+      await postCounter.inc(ctx, postsKey(user._id, patch.visibility));
+    }
     if (patch.editedAt !== undefined) {
       await syncHashtags(ctx, post, text ?? "");
       await syncMentions(ctx, post, text ?? "");
@@ -162,19 +166,28 @@ export const remove = mutation({
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");
     // A post a moderator removed was already taken off the count (Task 25).
-    if (post.status !== "removed") await postCounter.dec(ctx, postsKey(user._id));
+    if (post.status !== "removed") await postCounter.dec(ctx, postsKey(user._id, post.visibility));
     return null;
   },
 });
 
 /**
- * How many live posts `userId` has, whoever may see them (the profile's count: a number,
- * never the posts). Public.
+ * How many of `userId`'s live posts the caller may see (the profile's count), by the
+ * same rules as `listByAuthor`: the author counts all of theirs; anyone else counts
+ * public posts, plus followers-only ones when they follow; nobody counts anything of
+ * an account whose content they can't see (private and not followed, a block). Public.
  */
 export const count = query({
   args: { userId: v.id("users") },
   handler: async (ctx, args): Promise<number> => {
-    return Math.max(0, await postCounter.count(ctx, postsKey(args.userId)));
+    const viewer = await getCurrentUser(ctx);
+    const viewerId = viewer?._id ?? null;
+    const of = async (visibility: "public" | "followers" | "private") =>
+      Math.max(0, await postCounter.count(ctx, postsKey(args.userId, visibility)));
+    if (viewerId === args.userId) return (await of("public")) + (await of("followers")) + (await of("private"));
+    const access = await authorAccess(ctx, viewerId, args.userId);
+    if (!access.canViewContent) return 0;
+    return (await of("public")) + (access.follows ? await of("followers") : 0);
   },
 });
 

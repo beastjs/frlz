@@ -28,7 +28,7 @@ import { signInPath } from '@/lib/auth/guard'
 import { useMutation } from '@/lib/convex/hooks'
 import { putWithProgress, uploadErrorMessage, uploadImage } from '@/lib/media/imageUpload'
 import { shake } from '@/lib/motion'
-import { acceptImageFiles, composerImagesReducer, composerSummary, postErrorMessage } from '@/lib/posts/composer'
+import { acceptImageFiles, composerImagesReducer, composerSummary, draftNeedsReset, postErrorMessage } from '@/lib/posts/composer'
 import { postPath } from '@/lib/posts/paths'
 import { ONBOARDING_PATH } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
@@ -41,12 +41,15 @@ import VisibilityPicker from './VisibilityPicker.btsx'
 // with its own progress as soon as it's picked, the same pipeline as ImageUpload), an
 // audience, and Post. It stays mounted while closed, so closing keeps the draft and
 // uploads keep going; posting clears it and opens the new post. Cmd/Ctrl+Enter posts.
+// The draft belongs to the account that wrote it: signing out or switching accounts
+// discards it (uploads stopped, previews released) before anyone else can see it.
 props { open, onOpenChange }: ComposerProps
 
 setup
   const { path } = useRoute()
   const { status, me } = useSession()
   const profile = me?.profile ?? null
+  const userId = me?.user._id ?? null
   const [text, setText] = useState('')
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   const [images, dispatch] = useReducer(composerImagesReducer, [])
@@ -55,6 +58,8 @@ setup
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const formRef = useRef<HTMLFormElement | null>(null)
+  // Whose draft this is (see draftNeedsReset).
+  const draftOwner = useRef<string | null>(null)
   const uploads = useRef(new Map<string, AbortController>())
   const previews = useRef(new Map<string, string>())
   const createUploadUrl = useMutation(api.media.createImageUploadUrl)
@@ -64,7 +69,8 @@ setup
   const shownProblem = notice ?? summary.problem
   const full = images.length >= POST_MEDIA_MAX
 
-  // Uploads stop and previews are released when the shell goes away (signing out).
+  // Uploads stop and previews are released if the shell itself unmounts. (Signing out
+  // doesn't unmount it: the effect below handles that.)
   useEffect(
     () => () => {
       for (const controller of uploads.current.values()) controller.abort()
@@ -118,6 +124,18 @@ setup
     setText('')
     setNotice(null)
   }
+
+  // Another account, or nobody: the draft (text, images, uploads, audience) goes, and
+  // an open dialog closes. The first account to appear just takes the empty draft over.
+  useEffect(() => {
+    if (!draftNeedsReset(draftOwner.current, userId, status)) return
+    const previous = draftOwner.current
+    draftOwner.current = userId
+    if (previous === null) return
+    reset()
+    setVisibility('public')
+    onOpenChange(false)
+  }, [userId, status])
 
   const pick = () => {
     if (!full) fileInputRef.current?.click()

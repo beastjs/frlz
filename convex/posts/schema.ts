@@ -39,10 +39,10 @@ export const postsTables = {
     .index("by_post", ["postId"])
     .index("by_asset", ["assetId"]),
 
-  // How many live (not deleted) posts use each tag.
+  // One row per tag ever used (its identity; rows stay when no post uses it any more).
+  // How many live posts use it is a Sharded Counter: posts/counters.ts#hashtagCount.
   hashtags: defineTable({
     tag: v.string(),
-    postCount: v.number(),
   }).index("by_tag", ["tag"]),
 
   // One row per tag per live post. `createdAt` is the post's, so a tag page and trending

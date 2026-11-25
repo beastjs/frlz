@@ -369,16 +369,25 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** find people by name or username.
 
 **Backend**
-- `search.users({ q, limit? })` (default 20, max 50) on `profiles.search_text`; excludes non-active users and anyone in a block relationship with the viewer.
+- Denormalize the account status into `profiles` (e.g. `active: boolean`, kept in sync wherever `users.status` changes, and backfilled for existing rows) and add it as a `filterFields` entry on the `search_text` search index, so suspended/deleted accounts are excluded inside the search rather than after `take` (which would return short pages).
+- `search.users({ q, limit? })` (default 20, max 50; empty/whitespace `q` → `[]`) on `profiles.search_text`; excludes non-active accounts and anyone in a block relationship with the viewer (block filtering after the search is acceptable; over-fetch a little so results aren't visibly short). Returns `ProfileView` cards.
 
 **Frontend**
 - Search box in the nav rail and on `/search`; results as profile cards with FollowButton; debounced 200 ms; empty and no-result states.
+- The query lives in the URL (`/search?q=…`). Fix the router so a change to the query string alone re-renders subscribers (the Task 2 route store snapshots only `pathname`), and so `navigate` doesn't scroll to top when only the query or `#hash` changes. Add router tests for both.
 
-**Tests** (`convex/search/search.test.ts`)
-- `finds by username prefix`; `finds by display name word`; `excludes suspended users`; `excludes users who blocked the viewer`.
+**Carried from the Task 7 review** (follows code; each with a test)
+- `follows.follow` must not reveal a block: when the target has blocked the caller, fail with `NOT_FOUND` (as for a missing account); keep `BLOCKED` only when the caller is the blocker. Update Task 7's test "blocked user cannot follow" accordingly.
+- Add the missing test: a **private** account that has blocked the viewer still gives `NOT_FOUND` from `listFollowers` / `listFollowing`.
+- Lists that filter after `paginate` (followers, following, requests) can return an empty page while more pages exist; `FollowsPage` and `FollowRequestsPage` then show the empty state and stop loading. Show the empty state only when the list is `exhausted`, and keep the load-more sentinel rendered otherwise. Same rule for the new search results if they paginate.
+- The profile's Requests button checks `listRequests` with `numItems: 1`, so a filtered-out newest request hides the button while others wait. Add a small `follows.hasPendingRequests()` query (bounded read) and use it instead.
+
+**Tests** (`convex/search/search.test.ts`, plus follows and router tests above)
+- `finds by username prefix`; `finds by display name word`; `excludes suspended users`; `excludes users who blocked the viewer`; `excludes users the viewer blocked`; `empty query returns nothing`.
 
 **You can test**
 - Search part of a username and a display name; both find the person. A blocked account never appears.
+- Type in the search box, then use browser back/forward: the query and results follow the URL.
 
 **Milestone 2:** two accounts can find, follow, request, block and mute each other.
 

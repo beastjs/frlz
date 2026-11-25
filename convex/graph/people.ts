@@ -17,6 +17,12 @@ export async function requireOtherUser(ctx: QueryCtx, caller: Doc<"users">, user
   return target;
 }
 
+/** Whether `userId` shows up in lists at all: not deleted, and has a username. */
+export async function isListable(ctx: QueryCtx, userId: Id<"users">): Promise<boolean> {
+  const [owner, profile] = await Promise.all([ctx.db.get("users", userId), profileForUser(ctx, userId)]);
+  return owner !== null && owner.status !== "deleted" && profile !== null;
+}
+
 /**
  * `userId`'s profile card as `viewerId` (null when signed out) sees it, or null when the
  * account is deleted or has no username yet (lists skip those, so a page can come back

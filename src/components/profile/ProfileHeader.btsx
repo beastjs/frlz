@@ -10,9 +10,6 @@ module
     relationship: Relationship | undefined
   }
 
-  // One pending request is enough to show the Requests button.
-  const FIRST_REQUEST = { paginationOpts: { numItems: 1, cursor: null } }
-
 import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import FollowButton from '@/components/follows/FollowButton.btsx'
@@ -39,8 +36,8 @@ setup
   const counts = useQuery(api.follows.counts, { userId: profile.userId })
   const follow = useFollow(profile, relationship?.state)
   // Optional: if it fails (a suspended account, say), the button just stays hidden.
-  const requests = useQueryState(api.follows.listRequests, profile.isSelf ? FIRST_REQUEST : 'skip')
-  const hasRequests = (requests.value?.page.length ?? 0) > 0
+  const requests = useQueryState(api.follows.hasPendingRequests, profile.isSelf ? {} : 'skip')
+  const hasRequests = requests.value === true
   const blocked = relationship?.state === 'blocked'
   const listHref = relationship?.canViewContent === true ? (list: 'followers' | 'following') => followsPath(profile.username, list) : () => null
   const followers = counts === undefined ? undefined : Math.max(0, counts.followers + follow.followerDelta)

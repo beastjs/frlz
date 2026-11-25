@@ -27,6 +27,7 @@ import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
 import { FOLLOWING_ROUTE, followsPath } from '@/lib/graph/follow'
 import { profilePath } from '@/lib/profile/paths'
 import { matchRoute, useRoute } from '@/lib/router'
+import { listView } from '@/lib/listView'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 import { useSession } from '@/stores/session'
 
@@ -44,7 +45,11 @@ setup
   const listArgs = profile && relationship?.canViewContent === true ? { userId: profile.userId } : 'skip'
   const people = usePaginatedQuery(list === 'followers' ? api.follows.listFollowers : api.follows.listFollowing, listArgs, { initialNumItems: PAGE_SIZE })
   const sentinelRef = useLoadMoreOnScroll(people.status, people.loadMore, PAGE_SIZE)
-  const loading = profile === undefined || relationship === undefined || (listArgs !== 'skip' && people.status === 'loading')
+  // An empty page with more to come (its rows were filtered out) keeps loading: the
+  // empty state waits for the last page, and the sentinel below keeps asking.
+  const view = listArgs === 'skip' ? 'list' : listView(people.status, people.results.length)
+  const loading = profile === undefined || relationship === undefined || (listArgs !== 'skip' && view === 'loading')
+  const canList = listArgs !== 'skip'
 
 if profile === null
   fragment
@@ -80,18 +85,20 @@ else
           fragment
             p(className='mt-4 text-sm font-medium') This account is private
             p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see who follows them and who they follow.`}
-    elseif people.results.length === 0
+    elseif view === 'empty'
       section(className={STATE_CLASS})
         div(className={STATE_ICON_CLASS})
           Icon(name='user' size={22})
         p(className='mt-4 text-sm font-medium') #{list === 'followers' ? 'No followers yet' : 'Not following anyone yet'}
         p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{profile?.isSelf ? EMPTY[list].self : EMPTY[list].other(username)}
     else
-      fragment
-        ul(aria-label={list === 'followers' ? 'Followers' : 'Following'} className='py-1')
-          each person in people.results key person.userId
-            li(className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
-              PersonRow(profile={person})
-        div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
-          if people.status === 'loadingMore'
-            Spinner(size={16})
+      ul(aria-label={list === 'followers' ? 'Followers' : 'Following'} className='py-1')
+        each person in people.results key person.userId
+          li(className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
+            PersonRow(profile={person})
+    // Always there while the list may grow, even under the loading rows: a first page
+    // whose rows were all filtered out must still ask for the next one.
+    if canList
+      div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+        if people.status === 'loadingMore' && people.results.length > 0
+          Spinner(size={16})

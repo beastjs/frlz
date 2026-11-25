@@ -5,7 +5,7 @@ import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { FollowRequestCard, Relationship } from "./follows/types";
 import { followCounter, followersKey, followingKey } from "./graph/counters";
 import { createFollow, followRequestRow, removeFollow, removeFollowRequest } from "./graph/follows";
-import { profileCard, requireOtherUser } from "./graph/people";
+import { isListable, profileCard, requireOtherUser } from "./graph/people";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { canViewProfileContent, hasBlocked, isBlockedEither, isFollowing } from "./lib/visibility";
@@ -16,7 +16,8 @@ import { profileForUser } from "./profiles/view";
  * Follows `userId`. A public account is followed at once (`following`); a private one
  * gets a follow request it can accept or decline (`requested`). Following again, or
  * asking again, changes nothing. `VALIDATION` for yourself, `NOT_FOUND` for a deleted
- * account or one without a username, `BLOCKED` when either of you blocked the other.
+ * account or one without a username, and for one that has blocked you (you mustn't learn
+ * of the block); `BLOCKED` when you have blocked them.
  */
 export const follow = mutation({
   args: { userId: v.id("users") },
@@ -25,7 +26,8 @@ export const follow = mutation({
     const target = await requireOtherUser(ctx, user, args.userId);
     const profile = await profileForUser(ctx, target._id);
     if (profile === null) return fail("NOT_FOUND");
-    if (await isBlockedEither(ctx, user._id, target._id)) return fail("BLOCKED");
+    if (await hasBlocked(ctx, user._id, target._id)) return fail("BLOCKED");
+    if (await hasBlocked(ctx, target._id, user._id)) return fail("NOT_FOUND");
     if (await isFollowing(ctx, user._id, target._id)) return { status: "following" };
     if (profile.isPrivate) {
       if ((await followRequestRow(ctx, user._id, target._id)) === null) {
@@ -195,6 +197,30 @@ export const listFollowing = query({
       viewer,
     );
     return { ...result, page };
+  },
+});
+
+/** Requests `hasPendingRequests` looks through, newest first, for one still showing. */
+const PENDING_SCAN = 50;
+
+/**
+ * Whether anyone is waiting for you to answer a follow request (the profile's Requests
+ * button). A bounded read: it checks your newest requests for one `listRequests` would
+ * show, skipping those from accounts since deleted.
+ */
+export const hasPendingRequests = query({
+  args: {},
+  handler: async (ctx): Promise<boolean> => {
+    const user = await requireUser(ctx);
+    const rows = await ctx.db
+      .query("follow_requests")
+      .withIndex("by_to", (q) => q.eq("toId", user._id))
+      .order("desc")
+      .take(PENDING_SCAN);
+    for (const row of rows) {
+      if (await isListable(ctx, row.fromId)) return true;
+    }
+    return false;
   },
 });
 

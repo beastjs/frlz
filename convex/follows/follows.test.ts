@@ -68,10 +68,24 @@ describe("follow", () => {
     const ana = await signUp(t, "ana");
     const ben = await signUp(t, "ben");
     await ben.as.mutation(api.blocks.block, { userId: ana.userId });
-    expect(await errorCode(ana.as.mutation(api.follows.follow, { userId: ben.userId }))).toBe("BLOCKED");
-    // Nor can the blocker follow the person they blocked.
+    // The blocked side gets NOT_FOUND, as for a missing account: they mustn't learn of the block.
+    expect(await errorCode(ana.as.mutation(api.follows.follow, { userId: ben.userId }))).toBe("NOT_FOUND");
+    // The blocker already knows, so they get BLOCKED.
     expect(await errorCode(ben.as.mutation(api.follows.follow, { userId: ana.userId }))).toBe("BLOCKED");
+    // In a mutual block both are blockers: BLOCKED both ways.
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    expect(await errorCode(ana.as.mutation(api.follows.follow, { userId: ben.userId }))).toBe("BLOCKED");
     expect(await followRows(t)).toEqual([]);
+    expect(await requestRows(t)).toEqual([]);
+  });
+
+  test("a private account that blocked you gives NOT_FOUND, with no request left behind", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben", { isPrivate: true });
+    await ben.as.mutation(api.blocks.block, { userId: ana.userId });
+    expect(await errorCode(ana.as.mutation(api.follows.follow, { userId: ben.userId }))).toBe("NOT_FOUND");
+    expect(await requestRows(t)).toEqual([]);
   });
 
   test("following a deleted account is NOT_FOUND; following needs an active caller", async () => {
@@ -187,6 +201,41 @@ describe("follow requests", () => {
     );
     expect(result.page[0].requestId).toBe(request._id);
     expect(await errorCode(t.query(api.follows.listRequests, { paginationOpts: PAGE }))).toBe("UNAUTHENTICATED");
+  });
+});
+
+describe("hasPendingRequests", () => {
+  test("true while someone is waiting, false once answered", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben", { isPrivate: true });
+    expect(await ben.as.query(api.follows.hasPendingRequests, {})).toBe(false);
+    await ana.as.mutation(api.follows.follow, { userId: ben.userId });
+    expect(await ben.as.query(api.follows.hasPendingRequests, {})).toBe(true);
+    // Only requests *to* you count.
+    expect(await ana.as.query(api.follows.hasPendingRequests, {})).toBe(false);
+    const [request] = await requestRows(t);
+    await ben.as.mutation(api.follows.respondToRequest, { requestId: request._id, accept: false });
+    expect(await ben.as.query(api.follows.hasPendingRequests, {})).toBe(false);
+    expect(await errorCode(t.query(api.follows.hasPendingRequests, {}))).toBe("UNAUTHENTICATED");
+  });
+
+  test("an older request still counts when the newest is from a deleted account", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben", { isPrivate: true });
+    const cyd = await signUp(t, "cyd");
+    await ana.as.mutation(api.follows.follow, { userId: ben.userId });
+    await cyd.as.mutation(api.follows.follow, { userId: ben.userId });
+    await t.run((ctx) => ctx.db.patch("users", cyd.userId, { status: "deleted" }));
+    // The newest request (cyd's) is filtered out of listRequests' first page of one...
+    const first = await ben.as.query(api.follows.listRequests, { paginationOpts: { numItems: 1, cursor: null } });
+    expect(first.page).toEqual([]);
+    expect(first.isDone).toBe(false);
+    // ...but ana is still waiting.
+    expect(await ben.as.query(api.follows.hasPendingRequests, {})).toBe(true);
+    await t.run((ctx) => ctx.db.patch("users", ana.userId, { status: "deleted" }));
+    expect(await ben.as.query(api.follows.hasPendingRequests, {})).toBe(false);
   });
 });
 
@@ -369,6 +418,18 @@ describe("follow lists", () => {
     for (const list of lists) {
       expect(await errorCode(ben.as.query(list, { userId: ana.userId, paginationOpts: PAGE }))).toBe("FORBIDDEN");
       expect(await errorCode(ana.as.query(list, { userId: ben.userId, paginationOpts: PAGE }))).toBe("FORBIDDEN");
+    }
+  });
+
+  test("a private account that blocked you gives NOT_FOUND for its lists", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben", { isPrivate: true });
+    await ben.as.mutation(api.blocks.block, { userId: ana.userId });
+    for (const list of [api.follows.listFollowers, api.follows.listFollowing]) {
+      // NOT_FOUND, as for a missing account, not the FORBIDDEN a private account gives
+      // strangers: FORBIDDEN would tell the blocked side the account is still there.
+      expect(await errorCode(ana.as.query(list, { userId: ben.userId, paginationOpts: PAGE }))).toBe("NOT_FOUND");
     }
   });
 

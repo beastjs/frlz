@@ -1,0 +1,9 @@
+import PlaceholderPage from './PlaceholderPage.btsx'
+import { useRoute } from '@/lib/router'
+
+// /tag/:tag — where a post's #hashtags link. Its posts arrive with Task 22.
+setup
+  const { params } = useRoute()
+  const tag = params.tag ?? ''
+
+PlaceholderPage(title={`#${tag}`} icon='search' message={`Posts tagged #${tag} will show up here.`})

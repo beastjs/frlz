@@ -1,0 +1,38 @@
+module
+  import type { PostVisibility } from '../../../convex/lib/validators'
+
+  export interface VisibilityPickerProps {
+    value: PostVisibility
+    onValueChange: (value: PostVisibility) => void
+    disabled?: boolean
+  }
+
+  // A segmented control over native radios: arrow keys move between audiences, and the
+  // choice is announced as a radio group. Colour-only change, no motion: it's a setting.
+  const OPTION_CLASS = 'relative flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-[13px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground has-[:checked]:bg-surface has-[:checked]:text-foreground has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50'
+
+import { useId } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import { VISIBILITY_OPTIONS } from '@/lib/posts/visibility'
+
+props { value, onValueChange, disabled = false }: VisibilityPickerProps
+
+setup
+  const name = useId()
+
+fieldset(className='min-w-0')
+  legend(className='sr-only') Who can see this post
+  div(className='inline-flex rounded-sm border border-border bg-surface-2 p-0.5')
+    each option in VISIBILITY_OPTIONS key option.value
+      label(className={OPTION_CLASS})
+        input(
+          ~ type='radio'
+          ~ name={name}
+          ~ value={option.value}
+          ~ checked={value === option.value}
+          ~ disabled={disabled}
+          ~ onChange={() => onValueChange(option.value)}
+          ~ className='sr-only'
+          ~ )
+        Icon(name={option.icon} size={14})
+        span #{option.label}

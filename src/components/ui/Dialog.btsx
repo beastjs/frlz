@@ -7,6 +7,8 @@ module
     title: string
     description?: string
     className?: string
+    /** What takes focus on open (Base UI's default: the first focusable element, the close button). */
+    initialFocus?: { current: HTMLElement | null }
     children?: OctaneNode
   }
 
@@ -17,12 +19,12 @@ import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from './variants'
 
 // Controlled modal. Base UI owns focus trapping, Escape, outside-click and scroll lock.
 // Motion: DIALOG_POPUP_CLASS (variants.ts).
-props { open, onOpenChange, title, description, className, children }: DialogProps
+props { open, onOpenChange, title, description, className, initialFocus, children }: DialogProps
 
 BaseDialog.Root(open={open} onOpenChange={(next: boolean) => onOpenChange(next)})
   BaseDialog.Portal
     BaseDialog.Backdrop(className={DIALOG_BACKDROP_CLASS})
-    BaseDialog.Popup(className={cn(DIALOG_POPUP_CLASS, className)})
+    BaseDialog.Popup(className={cn(DIALOG_POPUP_CLASS, className)} initialFocus={initialFocus})
       div(className='flex items-start justify-between gap-4')
         div(className='min-w-0')
           BaseDialog.Title(className='text-base font-semibold leading-6') #{title}

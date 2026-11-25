@@ -2,6 +2,7 @@
 // `auth` is read by the sign-in guard (Task 3). `nav` gives a route a navigation item;
 // the shell decides where each item appears (src/components/shell/nav.ts).
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
+import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
 import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
@@ -10,11 +11,13 @@ import ExplorePage from '@/views/ExplorePage.btsx'
 import FollowRequestsPage from '@/views/FollowRequestsPage.btsx'
 import FollowsPage from '@/views/FollowsPage.btsx'
 import GoLivePage from '@/views/GoLivePage.btsx'
+import HashtagPage from '@/views/HashtagPage.btsx'
 import HomePage from '@/views/HomePage.btsx'
 import LivePage from '@/views/LivePage.btsx'
 import LoginPage from '@/views/LoginPage.btsx'
 import NotificationsPage from '@/views/NotificationsPage.btsx'
 import OnboardingPage from '@/views/OnboardingPage.btsx'
+import PostPage from '@/views/PostPage.btsx'
 import PrivacySettingsPage from '@/views/PrivacySettingsPage.btsx'
 import ProfilePage from '@/views/ProfilePage.btsx'
 import ProfileSettingsPage from '@/views/ProfileSettingsPage.btsx'
@@ -32,6 +35,8 @@ export const routes: readonly RouteDef[] = [
   { path: '/u/:username', page: ProfilePage, title: 'Profile', auth: 'optional', nav: { label: 'Profile', icon: 'user' } },
   { path: FOLLOWERS_ROUTE, page: FollowsPage, title: 'Followers', auth: 'optional' },
   { path: FOLLOWING_ROUTE, page: FollowsPage, title: 'Following', auth: 'optional' },
+  { path: POST_ROUTE, page: PostPage, title: 'Post', auth: 'optional' },
+  { path: HASHTAG_ROUTE, page: HashtagPage, title: 'Hashtag', auth: 'optional' },
   { path: REQUESTS_PATH, page: FollowRequestsPage, title: 'Follow requests', auth: 'required' },
   { path: '/creator/go-live', page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },

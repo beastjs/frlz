@@ -60,3 +60,14 @@ export const DIALOG_POPUP_CLASS =
 export const LEAVING_ROW_CLASS =
   'grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:opacity-0 ' +
   'data-[leaving]:grid-rows-[0fr] data-[leaving]:opacity-0 motion-reduce:transition-opacity'
+
+// Menus (⋯ menus, the account menu): scale from the trigger and fade, 150 ms in, 100 ms
+// out. Highlight is instant: menus are used many times a day.
+export const MENU_POPUP_CLASS =
+  'min-w-52 origin-(--transform-origin) rounded-md border border-border bg-surface p-1 text-foreground shadow-xl outline-none ' +
+  'transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 ' +
+  'data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 ' +
+  'motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
+
+export const MENU_ITEM_CLASS =
+  'flex h-11 cursor-default select-none items-center gap-2.5 rounded-sm px-3 text-sm outline-none data-[highlighted]:bg-surface-2'

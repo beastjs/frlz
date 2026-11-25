@@ -100,4 +100,4 @@ else
         if me === null
           Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', 'mt-6')}) Sign in
     else
-      ProfileTabs(username={profile.username} isSelf={profile.isSelf})
+      ProfileTabs(userId={profile.userId} username={profile.username} isSelf={profile.isSelf})

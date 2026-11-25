@@ -10,11 +10,6 @@ module
   // 32 px to the eye beside Edit profile / Follow; the ::after hit area makes it 44 px.
   const TRIGGER_CLASS = 'relative mb-1 grid size-8 place-items-center rounded-sm border border-border bg-surface-2 text-foreground outline-none transition-[transform,background-color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface motion-reduce:active:scale-100'
 
-  // Same menu motion as the account menu (UserMenu): scales from the trigger and fades,
-  // 150 ms in, 100 ms out. Highlight is instant.
-  const POPUP_CLASS = 'min-w-52 origin-(--transform-origin) rounded-md border border-border bg-surface p-1 text-foreground shadow-xl outline-none transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
-  const ITEM_CLASS = 'flex h-11 cursor-default select-none items-center rounded-sm px-3 text-sm outline-none data-[highlighted]:bg-surface-2'
-
 import { useState } from 'octane'
 import { Menu } from '@octanejs/base-ui/menu'
 import { api } from '../../../convex/_generated/api'
@@ -23,6 +18,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
 import { useMutation, useQuery } from '@/lib/convex/hooks'
 import { confirmCopy, type GraphAction } from '@/lib/graph/confirm'
 import { toast } from '@/lib/toast'
+import { MENU_ITEM_CLASS as ITEM_CLASS, MENU_POPUP_CLASS as POPUP_CLASS } from '@/components/ui/variants'
 
 // The ⋯ menu on someone else's profile: Mute / Unmute and Block, or only Unblock once
 // you have blocked them. Mute and Block ask first; Unmute and Unblock do not (nothing

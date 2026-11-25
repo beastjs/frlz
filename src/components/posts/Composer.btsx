@@ -1,0 +1,244 @@
+module
+  export interface ComposerProps {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+  }
+
+  const TEXTAREA_CLASS = 'block min-h-28 w-full resize-none bg-transparent text-[17px] leading-7 text-foreground outline-none placeholder:text-muted-foreground'
+
+  // A new thumbnail settles in from 0.96 with a fade (150 ms, strong ease-out): it shows
+  // where the picked image went. Reduced motion keeps the fade.
+  const THUMB_CLASS = 'relative aspect-square overflow-hidden rounded-sm border border-border bg-surface-2 opacity-100 transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:scale-[0.96] starting:opacity-0 motion-reduce:starting:scale-100'
+
+  // 28 px to the eye; the ::after hit area makes it 44 px.
+  const REMOVE_CLASS = 'absolute right-1 top-1 grid size-7 place-items-center rounded-full bg-black/65 text-white outline-none transition-[transform,background-color] duration-150 ease-out after:absolute after:-inset-2 hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white active:scale-[0.97] motion-reduce:active:scale-100'
+
+import { useEffect, useReducer, useRef, useState } from 'octane'
+import type { PostVisibility } from '../../../convex/lib/validators'
+import { api } from '../../../convex/_generated/api'
+import { IMAGE_ACCEPT } from '../../../convex/media/rules'
+import { POST_MEDIA_MAX } from '../../../convex/posts/rules'
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { signInPath } from '@/lib/auth/guard'
+import { useMutation } from '@/lib/convex/hooks'
+import { putWithProgress, uploadErrorMessage, uploadImage } from '@/lib/media/imageUpload'
+import { shake } from '@/lib/motion'
+import { acceptImageFiles, composerImagesReducer, composerSummary, postErrorMessage } from '@/lib/posts/composer'
+import { postPath } from '@/lib/posts/paths'
+import { ONBOARDING_PATH } from '@/lib/profile/paths'
+import { navigate, useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
+import CharacterCount from './CharacterCount.btsx'
+import VisibilityPicker from './VisibilityPicker.btsx'
+
+// The Create dialog: text with a live character count, up to 10 images (each PUT to R2
+// with its own progress as soon as it's picked, the same pipeline as ImageUpload), an
+// audience, and Post. It stays mounted while closed, so closing keeps the draft and
+// uploads keep going; posting clears it and opens the new post. Cmd/Ctrl+Enter posts.
+props { open, onOpenChange }: ComposerProps
+
+setup
+  const { path } = useRoute()
+  const { status, me } = useSession()
+  const profile = me?.profile ?? null
+  const [text, setText] = useState('')
+  const [visibility, setVisibility] = useState<PostVisibility>('public')
+  const [images, dispatch] = useReducer(composerImagesReducer, [])
+  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const formRef = useRef<HTMLFormElement | null>(null)
+  const uploads = useRef(new Map<string, AbortController>())
+  const previews = useRef(new Map<string, string>())
+  const createUploadUrl = useMutation(api.media.createImageUploadUrl)
+  const confirm = useMutation(api.media.confirmImageUpload)
+  const createPost = useMutation(api.posts.create)
+  const summary = composerSummary(text, images, pending)
+  const shownProblem = notice ?? summary.problem
+  const full = images.length >= POST_MEDIA_MAX
+
+  // Uploads stop and previews are released when the shell goes away (signing out).
+  useEffect(
+    () => () => {
+      for (const controller of uploads.current.values()) controller.abort()
+      for (const url of previews.current.values()) URL.revokeObjectURL(url)
+    },
+    [],
+  )
+
+  const startUpload = (key: string, file: File) => {
+    const controller = new AbortController()
+    uploads.current.set(key, controller)
+    const put = (url: string, body: Blob, onProgress: (fraction: number) => void) => putWithProgress(url, body, onProgress, controller.signal)
+    uploadImage(file, { createUploadUrl, confirm, put }, (progress) => dispatch({ type: 'progress', key, progress }))
+      .then((assetId) => {
+        if (!controller.signal.aborted) dispatch({ type: 'uploaded', key, assetId })
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) dispatch({ type: 'failed', key, error: uploadErrorMessage(error) })
+      })
+      .finally(() => uploads.current.delete(key))
+  }
+
+  const addFiles = (files: File[]) => {
+    const { accepted, problem } = acceptImageFiles(files, images.length)
+    setNotice(problem)
+    if (problem !== null) shake(formRef.current)
+    const added = accepted.map((index) => ({ key: crypto.randomUUID(), file: files[index] }))
+    if (added.length === 0) return
+    const entries = added.map(({ key, file }) => {
+      const previewUrl = URL.createObjectURL(file)
+      previews.current.set(key, previewUrl)
+      return { key, previewUrl }
+    })
+    dispatch({ type: 'add', images: entries })
+    for (const { key, file } of added) startUpload(key, file)
+  }
+
+  const removeImage = (key: string) => {
+    uploads.current.get(key)?.abort()
+    uploads.current.delete(key)
+    const url = previews.current.get(key)
+    if (url !== undefined) URL.revokeObjectURL(url)
+    previews.current.delete(key)
+    setNotice(null)
+    dispatch({ type: 'remove', key })
+  }
+
+  const reset = () => {
+    for (const key of [...previews.current.keys()]) removeImage(key)
+    dispatch({ type: 'reset' })
+    setText('')
+    setNotice(null)
+  }
+
+  const pick = () => {
+    if (!full) fileInputRef.current?.click()
+  }
+
+  const handleFiles = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    // Cleared so picking the same file again still fires.
+    input.value = ''
+    if (files.length > 0) addFiles(files)
+  }
+
+  const handleDragOver = (event: DragEvent) => {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+  }
+
+  const handleDrop = (event: DragEvent) => {
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    if (files.length === 0) return
+    event.preventDefault()
+    addFiles(files)
+  }
+
+  const submit = async (event?: Event) => {
+    event?.preventDefault()
+    if (!summary.canPost) {
+      if (summary.problem !== null) shake(formRef.current)
+      return
+    }
+    setPending(true)
+    setNotice(null)
+    try {
+      const trimmed = text.trim()
+      const postId = await createPost({
+        type: summary.type,
+        visibility,
+        ...(trimmed === '' ? {} : { text: trimmed }),
+        ...(summary.mediaIds.length === 0 ? {} : { mediaIds: summary.mediaIds }),
+      })
+      reset()
+      onOpenChange(false)
+      toast.success('Posted')
+      navigate(postPath(postId))
+    } catch (error) {
+      setNotice(postErrorMessage(error))
+      shake(formRef.current)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const handleInput = (event: InputEvent) => {
+    setText((event.currentTarget as HTMLTextAreaElement).value)
+    if (notice !== null) setNotice(null)
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit(event)
+  }
+
+Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w-lg' initialFocus={profile ? textareaRef : undefined})
+  if status === 'signedOut'
+    div(className='flex flex-col items-start gap-4')
+      p(className='text-sm text-muted-foreground') Sign in to share photos and posts with the people who follow you.
+      Link(href={signInPath(path)} onClick={() => onOpenChange(false)} className={buttonClass('primary', 'md')}) Sign in
+  elseif status === 'needsUsername'
+    div(className='flex flex-col items-start gap-4')
+      p(className='text-sm text-muted-foreground') Choose a username first, so people know who posted.
+      Link(href={ONBOARDING_PATH} onClick={() => onOpenChange(false)} className={buttonClass('primary', 'md')}) Choose a username
+  elseif status === 'error'
+    p(className='text-sm text-muted-foreground') Your account didn't load, so posting isn't available right now. Reload the page to try again.
+  elseif profile === null
+    p(className='text-sm text-muted-foreground') Loading…
+  else
+    form(ref={formRef} onSubmit={submit} onDragOver={handleDragOver} onDrop={handleDrop} className='flex flex-col gap-4')
+      div(className='flex gap-3')
+        Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})
+        div(className='min-w-0 flex-1 pt-1.5')
+          textarea(
+            ~ ref={textareaRef}
+            ~ value={text}
+            ~ onInput={handleInput}
+            ~ onKeyDown={handleKeyDown}
+            ~ aria-label='Post text'
+            ~ aria-invalid={summary.counter === 'over' || undefined}
+            ~ placeholder={images.length > 0 ? 'Add a caption…' : 'What do you want to share?'}
+            ~ rows={4}
+            ~ disabled={pending}
+            ~ className={TEXTAREA_CLASS}
+            ~ )
+      if images.length > 0
+        ul(aria-label='Images in this post' className='grid grid-cols-4 gap-2 sm:grid-cols-5')
+          each image, index in images key image.key
+            li(className={THUMB_CLASS})
+              img(src={image.previewUrl} alt={`Image ${index + 1}`} className={['size-full object-cover transition-opacity duration-150', image.status === 'ready' ? 'opacity-100' : 'opacity-60']})
+              if image.status === 'uploading'
+                // Progress is constant motion: linear, short, keeping up with the bytes.
+                div(role='progressbar' aria-label={`Uploading image ${index + 1}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(image.progress * 100)} className='absolute inset-x-0 bottom-0 h-1 bg-background/60')
+                  div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${image.progress})` }})
+              elseif image.status === 'error'
+                div(title={image.error ?? undefined} className='absolute inset-0 grid place-items-center bg-destructive/40 text-white')
+                  Icon(name='circle-alert' size={20} label={image.error ?? "Didn't upload"})
+              button(type='button' onClick={() => removeImage(image.key)} aria-label={`Remove image ${index + 1}`} className={REMOVE_CLASS})
+                Icon(name='close' size={14})
+      if shownProblem
+        p(role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{shownProblem}
+      div(className='flex flex-wrap items-center gap-x-3 gap-y-3 border-t border-border pt-4')
+        Button(variant='ghost' size='icon' onClick={pick} disabled={full || pending} aria-label={full ? `Up to ${POST_MEDIA_MAX} images` : 'Add images'} title={full ? `Up to ${POST_MEDIA_MAX} images` : 'Add images'})
+          Icon(name='image' size={20})
+        VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
+        div(className='ml-auto flex items-center gap-3')
+          CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.counter})
+          Button(type='submit' pending={pending} disabled={!summary.canPost && !pending}) Post
+      input(
+        ~ ref={fileInputRef}
+        ~ type='file'
+        ~ accept={IMAGE_ACCEPT}
+        ~ multiple={true}
+        ~ tabIndex={-1}
+        ~ aria-hidden={true}
+        ~ onChange={handleFiles}
+        ~ className='sr-only'
+        ~ )

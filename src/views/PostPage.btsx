@@ -1,0 +1,48 @@
+module
+  const STATE_CLASS = 'flex flex-col items-center px-6 py-20 text-center'
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+
+import { useEffect } from 'octane'
+import { api } from '../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import PostCard from '@/components/posts/PostCard.btsx'
+import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useQuery } from '@/lib/convex/hooks'
+import { setPageTitle } from '@/lib/pageTitle'
+import { profilePath } from '@/lib/profile/paths'
+import { navigate, useRoute } from '@/lib/router'
+import { postTitle } from '@/lib/routeTitle'
+
+// /p/:postId — one post, live: an edit shows here at once. The server returns null for
+// a missing, deleted or removed post and for one you may not see (followers-only,
+// private, a block), so the null state is one neutral "not available" for all of them.
+setup
+  const { params } = useRoute()
+  const postId = params.postId ?? ''
+  const post = useQuery(api.posts.get, { postId })
+  const title = post ? postTitle(post.author.displayName, post.author.username) : null
+
+  useEffect(() => {
+    setPageTitle(title)
+    return () => setPageTitle(null)
+  }, [title])
+
+  const handleDeleted = () => {
+    if (post) navigate(profilePath(post.author.username), { replace: true })
+  }
+
+PageHeader(title='Post')
+if post === undefined
+  PostSkeleton(count={1})
+elseif post === null
+  section(className={STATE_CLASS})
+    div(className={STATE_ICON_CLASS})
+      Icon(name='image' size={22})
+    p(className='mt-4 text-sm font-medium') This post isn't available
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') It may have been deleted, or its author shares it with fewer people.
+    Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+else
+  PostCard(post={post} expanded={true} onDeleted={handleDeleted})

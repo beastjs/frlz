@@ -1,0 +1,31 @@
+module
+  export interface PostTextProps {
+    text: string
+    /** The post page reads larger. */
+    large?: boolean
+  }
+
+  const LINK_CLASS = 'rounded-[2px] text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
+
+import { useMemo } from 'octane'
+import { tokenizePostText } from '../../../convex/posts/parse'
+import Link from '@/components/ui/Link.btsx'
+import { hashtagPath } from '@/lib/posts/paths'
+import { profilePath } from '@/lib/profile/paths'
+
+// A post's text with its #hashtags and @mentions linked (the same rules the server
+// records them by). Line breaks are kept. Every syntactically valid @mention links to
+// /u/<name>, which shows "isn't available" for one that doesn't exist.
+props { text, large = false }: PostTextProps
+
+setup
+  const tokens = useMemo(() => tokenizePostText(text), [text])
+
+p(className={['whitespace-pre-wrap break-words', large ? 'text-[17px] leading-7' : 'text-[15px] leading-6']})
+  each token, index in tokens key index
+    if token.kind === 'hashtag'
+      Link(href={hashtagPath(token.value)} className={LINK_CLASS}) #{token.text}
+    elseif token.kind === 'mention'
+      Link(href={profilePath(token.value)} className={LINK_CLASS}) #{token.text}
+    else
+      | #{token.text}

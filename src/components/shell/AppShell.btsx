@@ -10,8 +10,7 @@ module
 
 import { useState } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
-import Button from '@/components/ui/Button.btsx'
-import Dialog from '@/components/ui/Dialog.btsx'
+import Composer from '@/components/posts/Composer.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Toaster from '@/components/ui/Toast.btsx'
 import { useRoute } from '@/lib/router'
@@ -47,8 +46,5 @@ div(className='min-h-dvh bg-background text-foreground')
       | #{children}
     DiscoveryRail
   BottomNav(onCreate={openComposer})
-  // Placeholder until the composer lands (Task 9).
-  Dialog(open={composerOpen} onOpenChange={setComposerOpen} title='Create a post' description='The composer is on its way. Soon you can share photos, videos and text from here.')
-    div(className='flex justify-end')
-      Button(variant='secondary' size='sm' onClick={() => setComposerOpen(false)}) Close
+  Composer(open={composerOpen} onOpenChange={setComposerOpen})
   Toaster

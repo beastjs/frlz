@@ -1,0 +1,132 @@
+module
+  import type { PostView } from '../../../convex/posts/types'
+
+  export interface PostCardProps {
+    post: PostView
+    /** The post page: larger text, every image, and the full date below. */
+    expanded?: boolean
+    /** After the author deletes it (the post page leaves for the profile). */
+    onDeleted?: () => void
+  }
+
+  // 32 px to the eye; the ::after hit area makes it 44 px.
+  const MENU_TRIGGER_CLASS = 'relative -my-1 -mr-1.5 ml-auto grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none transition-[transform,background-color,color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground motion-reduce:active:scale-100'
+  const NAME_LINK_CLASS = 'flex min-w-0 items-center gap-1 rounded-[2px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
+  const MUTED_LINK_CLASS = 'shrink-0 rounded-[2px] text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
+
+import { useState } from 'octane'
+import { Menu } from '@octanejs/base-ui/menu'
+import { api } from '../../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { LEAVING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
+import { useNow } from '@/lib/clock'
+import { useMutation } from '@/lib/convex/hooks'
+import { postPath } from '@/lib/posts/paths'
+import { fullPostTime, relativePostTime } from '@/lib/posts/time'
+import { audienceLabel } from '@/lib/posts/visibility'
+import { profilePath } from '@/lib/profile/paths'
+import { toast } from '@/lib/toast'
+import EditPostDialog from './EditPostDialog.btsx'
+import PostMediaGrid from './PostMediaGrid.btsx'
+import PostText from './PostText.btsx'
+
+// One post: who posted it and when, its text with linked #hashtags and @mentions, and
+// its images. Its author gets a ⋯ menu with Edit and Delete; nobody else gets a menu
+// yet (reporting comes with moderation). A deleted card folds away (LEAVING_ROW_CLASS)
+// while the delete goes through.
+props { post, expanded = false, onDeleted }: PostCardProps
+
+setup
+  const now = useNow()
+  const [editing, setEditing] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const remove = useMutation(api.posts.remove)
+  const author = post.author
+  const href = postPath(post.postId)
+  const profileHref = profilePath(author.username)
+  const audience = audienceLabel(post.visibility)
+  const fullTime = fullPostTime(post.createdAt)
+  const datetime = new Date(post.createdAt).toISOString()
+
+  // The card starts folding away as soon as you confirm (the list drops it when the
+  // server answers); if the delete fails, it unfolds and says why.
+  const handleDelete = async () => {
+    if (deleting) return
+    setDeleting(true)
+    setConfirmingDelete(false)
+    setLeaving(true)
+    try {
+      await remove({ postId: post.postId })
+      toast.success('Post deleted')
+      onDeleted?.()
+    } catch (error) {
+      setLeaving(false)
+      toast.error(error)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
+  div(className='min-h-0 overflow-hidden')
+    article(aria-label={`Post by ${author.displayName}`} className={['flex gap-3 px-4', expanded ? 'pt-4 pb-3' : 'border-b border-border py-3']})
+      Link(href={profileHref} className='h-fit shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background' aria-label={author.displayName})
+        Avatar(src={author.avatarUrl} name={author.displayName} size='md' decorative={true})
+      div(className='min-w-0 flex-1')
+        div(className='flex min-w-0 items-center gap-1 text-sm leading-5')
+          Link(href={profileHref} className={NAME_LINK_CLASS})
+            span(className='truncate font-semibold') #{author.displayName}
+            if author.verified
+              span(className='shrink-0 text-accent')
+                Icon(name='badge-check' size={14} label='Verified')
+          Link(href={profileHref} className={`${MUTED_LINK_CLASS} min-w-0 truncate`}) #{`@${author.username}`}
+          if !expanded
+            fragment
+              span(aria-hidden={true} className='shrink-0 text-muted-foreground') ·
+              Link(href={href} className={MUTED_LINK_CLASS} title={fullTime})
+                time(dateTime={datetime}) #{relativePostTime(post.createdAt, now)}
+          if audience
+            span(className='shrink-0 text-muted-foreground' title={audience.label})
+              Icon(name={audience.icon} size={13} label={audience.label})
+          if author.isSelf
+            Menu.Root
+              Menu.Trigger(className={MENU_TRIGGER_CLASS} aria-label='Post options')
+                Icon(name='ellipsis' size={18})
+              Menu.Portal
+                Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
+                  Menu.Popup(className={MENU_POPUP_CLASS})
+                    Menu.Item(className={MENU_ITEM_CLASS} onClick={() => setEditing(true)})
+                      Icon(name='pencil' size={16})
+                      | Edit
+                    Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirmingDelete(true)})
+                      Icon(name='trash' size={16})
+                      | Delete
+        if post.text
+          div(className='mt-1')
+            PostText(text={post.text} large={expanded})
+        PostMediaGrid(media={post.media} expanded={expanded} href={expanded ? undefined : href})
+        if expanded
+          p(className='mt-3 text-sm text-muted-foreground')
+            time(dateTime={datetime}) #{fullTime}
+            if post.editedAt !== null
+              span(title={fullPostTime(post.editedAt)}) #{' · Edited'}
+        elseif post.editedAt !== null
+          p(className='mt-1 text-xs text-muted-foreground' title={fullPostTime(post.editedAt)}) Edited
+  if author.isSelf
+    fragment
+      EditPostDialog(post={post} open={editing} onOpenChange={setEditing})
+      ConfirmDialog(
+        ~ open={confirmingDelete}
+        ~ onOpenChange={setConfirmingDelete}
+        ~ title='Delete this post?'
+        ~ description="It disappears from your profile and from everyone's feeds. This can't be undone."
+        ~ confirmLabel='Delete'
+        ~ tone='danger'
+        ~ pending={deleting}
+        ~ onConfirm={handleDelete}
+        ~ )

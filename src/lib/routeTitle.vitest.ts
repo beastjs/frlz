@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { RouteDef } from "./router";
-import { pageTitle, profileTitle } from "./routeTitle";
+import { pageTitle, postTitle, profileTitle } from "./routeTitle";
 
 describe("pageTitle", () => {
   const page = () => {};
@@ -23,5 +23,11 @@ describe("pageTitle", () => {
 describe("profileTitle", () => {
   test("names the person and their username", () => {
     expect(profileTitle("Ana Lima", "ana")).toBe("Ana Lima (@ana) · freshpic");
+  });
+});
+
+describe("postTitle", () => {
+  test("names the author", () => {
+    expect(postTitle("Ana Lima", "ana")).toBe("Post by Ana Lima (@ana) · freshpic");
   });
 });

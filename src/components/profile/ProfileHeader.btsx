@@ -34,6 +34,7 @@ props { profile, signedIn, relationship }: ProfileHeaderProps
 
 setup
   const counts = useQuery(api.follows.counts, { userId: profile.userId })
+  const postCount = useQuery(api.posts.count, { userId: profile.userId })
   const follow = useFollow(profile, relationship?.state)
   // Optional: if it fails (a suspended account, say), the button just stays hidden.
   const requests = useQueryState(api.follows.hasPendingRequests, profile.isSelf ? {} : 'skip')
@@ -86,8 +87,7 @@ section(aria-label='Profile')
         ~ )
         Icon(name='link' size={14})
         span(className='truncate') #{displayUrl(profile.website)}
-    // Post counts arrive with posts (Task 9).
     div(className='mt-3 flex flex-wrap gap-x-5 pb-3 text-sm')
-      FollowCount(value={0} label='Posts' href={null})
+      FollowCount(value={postCount} label={countNoun(postCount, 'Post', 'Posts')} href={null})
       FollowCount(value={followers} label={countNoun(followers, 'Follower', 'Followers')} href={listHref('followers')})
       FollowCount(value={counts?.following} label='Following' href={listHref('following')})

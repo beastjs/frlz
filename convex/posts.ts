@@ -10,6 +10,7 @@ import { fail } from "./lib/errors";
 import { vPostType, vVisibility } from "./lib/validators";
 import { authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
 import { requireOwnReadyImage } from "./media/assets";
+import { postCounter, postsKey } from "./posts/counters";
 import { postContentProblem, postTextProblem } from "./posts/rules";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
@@ -77,6 +78,7 @@ export const create = mutation({
     const post = (await ctx.db.get("posts", postId))!;
     await syncHashtags(ctx, post, text);
     await syncMentions(ctx, post, text);
+    await postCounter.inc(ctx, postsKey(user._id));
     return postId;
   },
 });
@@ -159,7 +161,20 @@ export const remove = mutation({
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now() });
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");
+    // A post a moderator removed was already taken off the count (Task 25).
+    if (post.status !== "removed") await postCounter.dec(ctx, postsKey(user._id));
     return null;
+  },
+});
+
+/**
+ * How many live posts `userId` has, whoever may see them (the profile's count: a number,
+ * never the posts). Public.
+ */
+export const count = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<number> => {
+    return Math.max(0, await postCounter.count(ctx, postsKey(args.userId)));
   },
 });
 

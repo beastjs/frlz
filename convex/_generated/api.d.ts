@@ -28,6 +28,7 @@ import type * as media_serve from "../media/serve.js";
 import type * as media_tokens from "../media/tokens.js";
 import type * as mutes from "../mutes.js";
 import type * as posts from "../posts.js";
+import type * as posts_counters from "../posts/counters.js";
 import type * as posts_parse from "../posts/parse.js";
 import type * as posts_rules from "../posts/rules.js";
 import type * as posts_types from "../posts/types.js";
@@ -73,6 +74,7 @@ declare const fullApi: ApiFromModules<{
   "media/tokens": typeof media_tokens;
   mutes: typeof mutes;
   posts: typeof posts;
+  "posts/counters": typeof posts_counters;
   "posts/parse": typeof posts_parse;
   "posts/rules": typeof posts_rules;
   "posts/types": typeof posts_types;

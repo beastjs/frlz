@@ -447,3 +447,21 @@ describe("posts.listByAuthor", () => {
     expect(post.media[0].url).toMatch(new RegExp(`/img/${assetId}\\?t=`));
   });
 });
+
+describe("posts.count", () => {
+  test("counts the author's live posts: up on create, down once on delete", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(0);
+    const first = await textPost(ana.as, "one");
+    await textPost(ana.as, "two", "followers");
+    await textPost(ana.as, "three", "private");
+    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(3);
+    await ana.as.mutation(api.posts.remove, { postId: first });
+    await ana.as.mutation(api.posts.remove, { postId: first });
+    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(2);
+    // A failed create counts nothing.
+    await errorCode(textPost(ana.as, "x".repeat(2001)));
+    expect(await t.query(api.posts.count, { userId: ana.userId })).toBe(2);
+  });
+});

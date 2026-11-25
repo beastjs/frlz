@@ -14,21 +14,23 @@ import { useRoute } from '@/lib/router'
 
 // What the route outlet shows when its page throws while rendering (usually a failed
 // query). Only the page is replaced: the shell and anything mounted outside the outlet
-// keep their state. Leaving for another path clears the error, so that page renders
+// keep their state. Leaving for another path (or query) clears the error, so that page renders
 // normally. Fades in (200 ms, ease-out); it is rare, and a hard cut reads as a crash.
 props { error, reset }: RouteErrorProps
 
 setup
-  const { path, route } = useRoute()
-  const [failedPath] = useState(path)
+  const { path, search, route } = useRoute()
+  // The query counts: a new search (`/search?q=…`) gets a fresh try.
+  const location = path + search
+  const [failedPath] = useState(location)
 
   useEffect(() => {
     console.error('Page error', error)
   }, [error])
 
   useEffect(() => {
-    if (path !== failedPath) reset()
-  }, [path, failedPath])
+    if (location !== failedPath) reset()
+  }, [location, failedPath])
 
 // Keeps the page's title bar, so the heading App.btsx focuses after navigation exists.
 fragment

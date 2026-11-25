@@ -40,7 +40,7 @@ import { cn } from '@/lib/utils'
 props { username, isPrivate, state, signedIn, onPress, className }: FollowButtonProps
 
 setup
-  const { path } = useRoute()
+  const { path, search } = useRoute()
   const view = followButtonView(state)
   const [confirming, setConfirming] = useState(false)
   const copy = unfollowCopy(username)
@@ -69,7 +69,7 @@ if view
         each label in [view.label] key label
           span(className={LABEL_CLASS}) #{label}
     else
-      Link(href={signInPath(path)} className={buttonClass('primary', 'sm', BUTTON_CLASS, className)} aria-label={`Sign in to follow @${username}`}) Follow
+      Link(href={signInPath(path + search)} className={buttonClass('primary', 'sm', BUTTON_CLASS, className)} aria-label={`Sign in to follow @${username}`}) Follow
     ConfirmDialog(
       ~ open={confirming}
       ~ onOpenChange={setConfirming}

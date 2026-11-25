@@ -22,9 +22,14 @@ export interface RouteDef {
 export type RouteParams = Record<string, string>
 
 export interface RouteMatch {
+  /** The pathname alone, without `?query` or `#hash`. */
   path: string
   params: RouteParams
   route: RouteDef | null
+  /** The raw query string, `?` included (`''` when there is none). */
+  search: string
+  /** The query string's values, first one per key (`?q=ana` → `{ q: 'ana' }`). */
+  query: RouteParams
 }
 
 function segments(path: string): string[] {
@@ -61,13 +66,29 @@ export function buildPath(pattern: string, params: RouteParams): string {
   })
 }
 
-/** First route in table order whose pattern matches `path`. */
-export function resolveRoute(routes: readonly RouteDef[], path: string): RouteMatch {
+/** First route in table order whose pattern matches `path` (a pathname, no query). */
+export function resolveRoute(routes: readonly RouteDef[], path: string, search = ''): RouteMatch {
+  const query = parseQuery(search)
   for (const route of routes) {
     const params = matchRoute(route.path, path)
-    if (params !== null) return { path, params, route }
+    if (params !== null) return { path, params, route, search, query }
   }
-  return { path, params: {}, route: null }
+  return { path, params: {}, route: null, search, query }
+}
+
+/** A query string's values, decoded, first one per key. */
+export function parseQuery(search: string): RouteParams {
+  const query: RouteParams = {}
+  for (const [key, value] of new URLSearchParams(search)) {
+    if (!(key in query)) query[key] = value
+  }
+  return query
+}
+
+/** `resolveRoute` for a location such as `/search?q=ana` (pathname + query string). */
+export function resolveLocation(routes: readonly RouteDef[], location: string): RouteMatch {
+  const at = location.indexOf('?')
+  return at === -1 ? resolveRoute(routes, location) : resolveRoute(routes, location.slice(0, at), location.slice(at))
 }
 
 let routeTable: readonly RouteDef[] = []
@@ -77,35 +98,72 @@ export function registerRoutes(routes: readonly RouteDef[]): void {
   routeTable = routes
 }
 
-const listeners = new Set<() => void>()
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  window.addEventListener('popstate', listener)
-  return () => {
-    listeners.delete(listener)
-    window.removeEventListener('popstate', listener)
+/** The parts of `window` the history store uses (tests pass a stand-in). */
+export interface BrowserLike {
+  location: { pathname: string; search: string; hash: string; href: string }
+  history: {
+    pushState: (data: unknown, unused: string, url: string) => void
+    replaceState: (data: unknown, unused: string, url: string) => void
   }
+  scrollTo: (x: number, y: number) => void
+  addEventListener: (type: 'popstate', listener: () => void) => void
+  removeEventListener: (type: 'popstate', listener: () => void) => void
 }
 
-const getPath = () => window.location.pathname
-const getServerPath = () => '/'
+/**
+ * The URL as an external store. The snapshot is pathname + query string, so a change to
+ * the query alone re-renders subscribers (a `#hash` change does not). `browser` is read
+ * on each call, never at module load.
+ */
+export function createHistory(browser: () => BrowserLike) {
+  const listeners = new Set<() => void>()
+
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener)
+    browser().addEventListener('popstate', listener)
+    return () => {
+      listeners.delete(listener)
+      browser().removeEventListener('popstate', listener)
+    }
+  }
+
+  const getSnapshot = (): string => {
+    const { pathname, search } = browser().location
+    return pathname + search
+  }
+
+  /**
+   * Go to an in-app path (may include `?query` and `#hash`) without a page load. A new
+   * page starts at the top; a change to the query or hash alone keeps the scroll position.
+   */
+  const navigate = (path: string, opts: { replace?: boolean } = {}): void => {
+    const win = browser()
+    const { pathname, search, hash } = win.location
+    if (path === pathname + search + hash) return
+    const nextPathname = new URL(path, win.location.href).pathname
+    if (opts.replace) {
+      win.history.replaceState(null, '', path)
+    } else {
+      win.history.pushState(null, '', path)
+      if (nextPathname !== pathname) win.scrollTo(0, 0)
+    }
+    for (const listener of listeners) listener()
+  }
+
+  return { subscribe, getSnapshot, navigate }
+}
+
+const browserHistory = createHistory(() => window)
+const getServerSnapshot = () => '/'
 
 /** Go to an in-app path (may include `?query` and `#hash`) without a page load. */
-export function navigate(path: string, opts: { replace?: boolean } = {}): void {
-  const { pathname, search, hash } = window.location
-  if (path === pathname + search + hash) return
-  if (opts.replace) {
-    window.history.replaceState(null, '', path)
-  } else {
-    window.history.pushState(null, '', path)
-    window.scrollTo(0, 0)
-  }
-  for (const listener of listeners) listener()
-}
+export const navigate: (path: string, opts?: { replace?: boolean }) => void = browserHistory.navigate
 
-/** The current path, its params, and the matching route (null renders the 404 page). */
+/**
+ * The current path, its params, the matching route (null renders the 404 page) and the
+ * query string. Re-renders when the path or the query changes.
+ */
 export function useRoute(): RouteMatch {
-  const path = useSyncExternalStore(subscribe, getPath, getServerPath)
-  return useMemo(() => resolveRoute(routeTable, path), [path])
+  const location = useSyncExternalStore(browserHistory.subscribe, browserHistory.getSnapshot, getServerSnapshot)
+  return useMemo(() => resolveLocation(routeTable, location), [location])
 }

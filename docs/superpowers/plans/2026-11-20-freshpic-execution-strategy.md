@@ -428,14 +428,17 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** Home shows posts from people you follow, newest first, with infinite scroll.
 
 **Backend**
-- Register Workpool `feedPool` (max parallelism 10).
+- Register Workpool `feedPool` (max parallelism 10) in `convex/convex.config.ts` and in the test harness's component-registration place. Fan-out tests use `vi.useFakeTimers()` + `t.finishAllScheduledFunctions(vi.runAllTimers)`.
 - `convex/feed/schema.ts`: `feed_items` (`userId`, `postId`, `authorId`, `createdAt`; indexes `by_user_and_created`, `by_post`, `by_user_and_author`).
 - `internal.feed.fanout.fanOutPost({ postId, cursor? })` — batches of 500 followers, reschedules itself; author always gets the item; `private` posts go to the author only.
-- `internal.feed.fanout.backfill({ followerId, authorId })` — newest 20 visible posts; called from `onFollowCreated`. On unfollow/block, a job removes that author's items for that user.
-- `feed.following({ paginationOpts })` hydrates through `canViewPost` and drops muted authors.
+- `internal.feed.fanout.backfill({ followerId, authorId })` — newest 20 visible posts; called from `onFollowCreated`. Every follow deletion goes through `removeFollow`; hook it so unfollow and block (both directions) schedule a job removing that author's items for that user (batched via `by_user_and_author`).
+- Visibility edits: widening a post's audience (e.g. `private` → `followers`/`public`) fans it out; narrowing is handled at read time by `canViewPost` (no cleanup needed). Deleted/removed posts are dropped at read time and their items cleaned up by a job using `by_post`.
+- `feed.following({ paginationOpts })` passes `args.paginationOpts` unchanged, hydrates with the memoised `authorAccess` / `canViewPostWith` from Task 9 (one access computation per author per page), and drops muted authors.
 
 **Frontend**
-- `/` (signed in) → Following feed with `usePaginatedQuery`, 20 per page, load more on scroll; "new posts" pill when items arrive above; empty state suggesting people to follow.
+- `/` (signed in) → Following feed with `usePaginatedQuery`, 20 per page, load more on scroll (empty state only when exhausted); "new posts" pill when items arrive above while you're scrolled down (tap → smooth scroll to top); empty state suggesting people to follow.
+- Tapping the Home nav item while already on Home scrolls to the top (carried from Task 2).
+- This is the first real paginated feed: verify `usePaginatedQuery`'s endCursor pinning against it — new posts arriving at the top must not drop loaded pages or jump the scroll (carried from Task 3); add a test in `src/lib/convex/paginated.vitest.ts` if behaviour needs a change.
 
 **Tests** (`convex/feed/feed.test.ts`)
 - `follower sees new post`; `stranger does not`; `private post reaches only author`; `fan-out handles 1,200 followers across batches`; `backfill on follow adds 20 newest`; `blocked author's posts disappear` (Review Focus 2); `deleted post disappears`; `muted author hidden`; `unfollow removes the author's items`; `block removes items both ways`; `widening visibility fans out`; `followers-only post hidden after the viewer unfollows` (read-time check).

@@ -69,6 +69,22 @@ describe("parseQuery", () => {
     expect(parseQuery("?q=a+b")).toEqual({ q: "a b" });
     expect(parseQuery("")).toEqual({});
   });
+
+  test.each(["toString", "constructor", "__proto__", "hasOwnProperty", "valueOf"])(
+    "%s parses as an ordinary key",
+    (key) => {
+      const query = parseQuery(`?${key}=one&${key}=two`);
+      expect(Object.hasOwn(query, key)).toBe(true);
+      expect(query[key]).toBe("one");
+      expect(Object.keys(query)).toEqual([key]);
+    },
+  );
+
+  test("a prototype key does not change what other keys read", () => {
+    const query = parseQuery("?__proto__=x&q=ana");
+    expect(query.q).toBe("ana");
+    expect(Object.getPrototypeOf(query)).toBe(Object.prototype);
+  });
 });
 
 describe("resolveLocation", () => {

@@ -76,11 +76,17 @@ export function resolveRoute(routes: readonly RouteDef[], path: string, search =
   return { path, params: {}, route: null, search, query }
 }
 
-/** A query string's values, decoded, first one per key. */
+/**
+ * A query string's values, decoded, first one per key. Every key is an own property,
+ * `toString`, `constructor` and `__proto__` included: own-property checks see past the
+ * prototype, and defineProperty stores `__proto__` as data instead of a prototype swap.
+ */
 export function parseQuery(search: string): RouteParams {
   const query: RouteParams = {}
   for (const [key, value] of new URLSearchParams(search)) {
-    if (!(key in query)) query[key] = value
+    if (!Object.hasOwn(query, key)) {
+      Object.defineProperty(query, key, { value, enumerable: true, writable: true, configurable: true })
+    }
   }
   return query
 }

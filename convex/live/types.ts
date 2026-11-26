@@ -12,6 +12,8 @@ export interface SessionView {
   description: string | null;
   visibility: PostVisibility;
   status: LiveStatus;
+  /** Connecting, but the encoder dropped before Mux went live (it ends unless OBS reconnects). */
+  encoderDropped: boolean;
   thumbnailAssetId: Id<"media_assets"> | null;
   thumbnailUrl: string | null;
   chatMode: ChatMode;

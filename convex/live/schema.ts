@@ -5,6 +5,9 @@ import { vLiveStatus, vVisibility } from "../lib/validators";
 export const vReplayStatus = v.union(v.literal("processing"), v.literal("ready"), v.literal("failed"));
 export type ReplayStatus = "processing" | "ready" | "failed";
 
+/** The Mux live-stream events that move a session (live/stateMachine.ts `MuxLiveEvent`). */
+export const vMuxLiveEvent = v.union(v.literal("connected"), v.literal("active"), v.literal("disconnected"), v.literal("idle"));
+
 export const vChatMode = v.union(v.literal("open"), v.literal("followers"), v.literal("disabled"));
 
 export const liveTables = {
@@ -64,6 +67,8 @@ export const liveTables = {
     endedAt: v.optional(v.number()),
     /** S15: the newest Mux event applied (Mux `created_at`, ms), so older out-of-order events are ignored. */
     lastEventAt: v.optional(v.number()),
+    /** Which event that was: a `connecting` session whose last event is `disconnected` lost its encoder before going live. */
+    lastEvent: v.optional(vMuxLiveEvent),
     /** A snapshot written by a cron (Task 18), not per join. */
     viewerCount: v.number(),
     peakViewerCount: v.number(),

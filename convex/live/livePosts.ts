@@ -5,7 +5,8 @@
 // reach only the creator.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { enqueueFanOut } from "../feed/pool";
+import { enqueueFanOut, widensFeedAudience } from "../feed/pool";
+import type { PostVisibility } from "../lib/validators";
 import { postCounter, postsKey } from "../posts/counters";
 import { syncHashtags, syncMentions } from "../posts/write";
 
@@ -58,4 +59,29 @@ export async function ensureLivePost(ctx: MutationCtx, session: Doc<"live_stream
 export async function maybePublishReplay(ctx: MutationCtx, session: Doc<"live_stream_sessions">): Promise<void> {
   if (session.status !== "ended" || session.startedAt === undefined || session.replayStatus !== "ready") return;
   await ensureLivePost(ctx, session, "replay");
+}
+
+/**
+ * A session's posts follow its audience: when live.updateSession changes the visibility,
+ * its announcement and replay (if any, and not deleted or removed) change with it, in the
+ * same mutation. They move between the creator's per-visibility counts, and a wider
+ * audience is fanned out again, as posts.update does; a narrower one is enforced when
+ * feeds are read.
+ */
+export async function followSessionVisibility(
+  ctx: MutationCtx,
+  sessionId: Id<"live_stream_sessions">,
+  visibility: PostVisibility,
+): Promise<void> {
+  const rows = await ctx.db
+    .query("posts")
+    .withIndex("by_live_session", (q) => q.eq("liveSessionId", sessionId))
+    .take(10);
+  for (const post of rows) {
+    if (post.deletedAt !== undefined || post.status === "removed" || post.visibility === visibility) continue;
+    await ctx.db.patch("posts", post._id, { visibility });
+    await postCounter.dec(ctx, postsKey(post.authorId, post.visibility));
+    await postCounter.inc(ctx, postsKey(post.authorId, visibility));
+    if (widensFeedAudience(post.visibility, visibility)) await enqueueFanOut(ctx, post._id);
+  }
 }

@@ -80,8 +80,15 @@ function liveEvent(kind: string, at: number, opts: { id?: string; stream?: strin
   };
 }
 
-/** A Mux asset event for the live stream's recording. */
-function assetEvent(kind: string, at: number, opts: { id?: string; assetId?: string; stream?: string } = {}): MuxEvent {
+/**
+ * A Mux asset event for the live stream's recording. `is_live` is true while the stream is
+ * still active (Mux sends `ready` mid-broadcast) and false once it completed.
+ */
+function assetEvent(
+  kind: string,
+  at: number,
+  opts: { id?: string; assetId?: string; stream?: string; isLive?: boolean; createdAt?: number } = {},
+): MuxEvent {
   const assetId = opts.assetId ?? ASSET;
   return {
     id: opts.id ?? `evt-${++seq}`,
@@ -93,7 +100,8 @@ function assetEvent(kind: string, at: number, opts: { id?: string; assetId?: str
     data: {
       id: assetId,
       status: kind === "errored" ? "errored" : kind === "ready" || kind === "live_stream_completed" ? "ready" : "preparing",
-      is_live: kind !== "live_stream_completed",
+      is_live: opts.isLive ?? kind !== "live_stream_completed",
+      created_at: Math.floor((opts.createdAt ?? at) / 1000),
       live_stream_id: opts.stream ?? MUX_STREAM,
       ingest_type: "live_rtmp",
       duration: 120.5,
@@ -576,7 +584,8 @@ describe("replay", () => {
       liveEvent("connected", T0 + 1_000),
       liveEvent("active", T0 + 2_000, { assetId: ASSET }),
       liveEvent("idle", T0 + 70_000),
-      assetEvent("ready", T0 + 72_000),
+      // Finalised: the stream is no longer live.
+      assetEvent("ready", T0 + 72_000, { isLive: false, createdAt: T0 + 2_000 }),
     ]);
     const replays = (await livePosts(t, sessionId)).filter((p) => p.type === "replay");
     expect(replays).toHaveLength(1);
@@ -608,5 +617,158 @@ describe("replay", () => {
     await deliver(t, assetEvent("ready", T0 + 1_000, { assetId: "other-asset", stream: "other-stream" }));
     expect((await webhookRows(t))[0]).toMatchObject({ outcome: "unknown_asset" });
     expect(await t.query(components.mux.catalog.listAssets, { limit: 10 })).toHaveLength(0);
+  });
+});
+
+/** Delivers one event and runs what is due now, but not jobs scheduled seconds ahead. */
+async function deliverNow(t: Test, event: MuxEvent): Promise<void> {
+  const body = JSON.stringify(event);
+  expect((await post(t, body, await sign(body))).status).toBe(200);
+  for (let i = 0; i < 5; i++) {
+    await vi.advanceTimersByTimeAsync(10);
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
+describe("fix round 1", () => {
+  /** Broadcast A: live from T0 + 2 s, idle at T0 + 70 s. */
+  async function endedBroadcastA(t: Test) {
+    const c = await prepared(t);
+    await deliverAll(t, [
+      liveEvent("connected", T0 + 1_000),
+      liveEvent("active", T0 + 2_000, { assetId: ASSET }),
+      liveEvent("idle", T0 + 70_000),
+    ]);
+    return c;
+  }
+
+  test("a late active from the last broadcast doesn't start a newly prepared one (I1)", async () => {
+    const t = setup();
+    const spy = vi.spyOn(liveHooks, "onLiveStarted");
+    const { as } = await endedBroadcastA(t);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const { sessionId: b } = await as.mutation(api.live.prepareSession, { ...prepareArgs(), title: "Second broadcast" });
+    // Mux redelivers A's `active` (another event ID, A's time).
+    await deliver(t, liveEvent("active", T0 + 2_000, { assetId: ASSET }));
+    const session = await t.run((ctx) => ctx.db.get("live_stream_sessions", b));
+    expect(session).toMatchObject({ status: "waiting" });
+    expect(session?.startedAt).toBeUndefined();
+    expect(session?.muxAssetId).toBeUndefined();
+    expect(session?.lastEventAt).toBeUndefined();
+    expect(await livePosts(t, b)).toHaveLength(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await webhookRows(t)).at(-1)).toMatchObject({ outcome: "stale" });
+  });
+
+  test("a late connected from the last broadcast leaves a newly prepared one waiting (I1)", async () => {
+    const t = setup();
+    const { as } = await endedBroadcastA(t);
+    const { sessionId: b } = await as.mutation(api.live.prepareSession, { ...prepareArgs(), title: "Second broadcast" });
+    await deliver(t, liveEvent("connected", T0 + 1_000));
+    expect(await t.run((ctx) => ctx.db.get("live_stream_sessions", b))).toMatchObject({ status: "waiting" });
+    // B's own encoder, later than A's end, still moves it.
+    await deliver(t, liveEvent("connected", T0 + 200_000));
+    expect(await t.run((ctx) => ctx.db.get("live_stream_sessions", b))).toMatchObject({ status: "connecting" });
+  });
+
+  test("a drop before active ends the session as never live after the grace period (M2)", async () => {
+    const t = setup();
+    const { as, sessionId } = await prepared(t);
+    await deliverAll(t, [liveEvent("connected", T0 + 1_000)]);
+    // Run the processor only, not the 90 s check.
+    await deliverNow(t, liveEvent("disconnected", T0 + 5_000));
+    expect(await onlySession(t)).toMatchObject({ status: "connecting", lastEvent: "disconnected" });
+    const config = await as.query(api.live.getBroadcastConfig, {});
+    expect(config?.activeSession).toMatchObject({ status: "connecting", encoderDropped: true });
+
+    await drain(t);
+    const session = await onlySession(t);
+    expect(session).toMatchObject({ _id: sessionId, status: "ended" });
+    expect(session.startedAt).toBeUndefined();
+    expect(session.endedAt).toBeTypeOf("number");
+    expect(await livePosts(t, sessionId)).toHaveLength(0);
+    // Never live: not a "last broadcast".
+    expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({ activeSession: null, lastSession: null });
+  });
+
+  test("an encoder that reconnects within the grace period keeps the session (M2)", async () => {
+    const t = setup();
+    const { as, sessionId } = await prepared(t);
+    // Deliver the drop and the reconnect before the 90 s check can run.
+    for (const event of [liveEvent("connected", T0 + 1_000), liveEvent("disconnected", T0 + 5_000), liveEvent("connected", T0 + 20_000)]) {
+      await deliverNow(t, event);
+    }
+    expect((await as.query(api.live.getBroadcastConfig, {}))?.activeSession).toMatchObject({ status: "connecting", encoderDropped: false });
+    await drain(t);
+    expect(await onlySession(t)).toMatchObject({ _id: sessionId, status: "connecting", lastEvent: "connected" });
+  });
+
+  test("an early End then a ready that is still live waits for live_stream_completed (M3)", async () => {
+    const t = setup();
+    const { as, sessionId } = await prepared(t);
+    await deliverAll(t, [liveEvent("connected", T0 + 1_000), liveEvent("active", T0 + 2_000, { assetId: ASSET })]);
+    expect(await as.mutation(internal.live.channel.markEnded, { sessionId, onlyIfWaiting: false })).toBe("ended");
+    await deliver(t, assetEvent("ready", T0 + 10_000, { isLive: true }));
+    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(0);
+    expect((await onlySession(t)).replayStatus).toBe("processing");
+    await deliver(t, assetEvent("live_stream_completed", T0 + 12_000));
+    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+  });
+
+  test("a session's posts follow its visibility (M4)", async () => {
+    const t = setup();
+    const { as, sessionId, userId } = await prepared(t, "private");
+    const fan = await signUp(t, "fan_one");
+    const stranger = await signUp(t, "stranger_one");
+    await fan.as.mutation(api.follows.follow, { userId });
+    await drain(t);
+    await deliverAll(t, [liveEvent("connected", T0 + 1_000), liveEvent("active", T0 + 2_000, { assetId: ASSET })]);
+    const [announcement] = await livePosts(t, sessionId);
+    expect(await feedPostIds(fan.as)).not.toContain(announcement!._id);
+
+    // Widening reaches followers' feeds.
+    await as.mutation(api.live.updateSession, { sessionId, visibility: "followers" });
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get("posts", announcement!._id)))?.visibility).toBe("followers");
+    expect(await feedPostIds(fan.as)).toContain(announcement!._id);
+    expect(await stranger.as.query(api.posts.get, { postId: announcement!._id })).toBeNull();
+    expect(await as.query(api.posts.count, { userId })).toBe(1);
+
+    // Narrowing hides it at read time.
+    await as.mutation(api.live.updateSession, { sessionId, visibility: "private" });
+    expect(await feedPostIds(fan.as)).not.toContain(announcement!._id);
+    expect(await fan.as.query(api.posts.get, { postId: announcement!._id })).toBeNull();
+
+    // The replay takes the session's visibility at the time it is written.
+    await as.mutation(api.live.updateSession, { sessionId, visibility: "public" });
+    await deliverAll(t, [liveEvent("idle", T0 + 70_000), assetEvent("live_stream_completed", T0 + 71_000)]);
+    const replay = (await livePosts(t, sessionId)).find((p) => p.type === "replay");
+    expect(replay).toMatchObject({ visibility: "public" });
+    expect(await stranger.as.query(api.posts.get, { postId: announcement!._id })).not.toBeNull();
+    expect(await as.query(api.posts.count, { userId })).toBe(2);
+  });
+
+  test("an asset with no active_asset_id match still finds its ended session (hardening)", async () => {
+    const t = setup();
+    const { sessionId } = await prepared(t);
+    // Mux's `active` carried no active_asset_id.
+    await deliverAll(t, [liveEvent("connected", T0 + 1_000), liveEvent("active", T0 + 2_000), liveEvent("idle", T0 + 70_000)]);
+    expect((await onlySession(t)).muxAssetId).toBeUndefined();
+    await deliver(t, assetEvent("live_stream_completed", T0 + 71_000, { createdAt: T0 + 2_000 }));
+    expect(await onlySession(t)).toMatchObject({ muxAssetId: ASSET, replayStatus: "ready" });
+    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+  });
+
+  test("an older broadcast's asset is not adopted by a newly prepared session (hardening)", async () => {
+    const t = setup();
+    const { as } = await prepared(t);
+    await deliverAll(t, [liveEvent("connected", T0 + 1_000), liveEvent("active", T0 + 2_000)]);
+    const first = await onlySession(t);
+    await as.mutation(internal.live.channel.markEnded, { sessionId: first._id, onlyIfWaiting: false });
+    vi.setSystemTime(Date.now() + 60_000);
+    const { sessionId: b } = await as.mutation(api.live.prepareSession, { ...prepareArgs(), title: "Second broadcast" });
+    // The first broadcast's recording, created before B was prepared.
+    await deliver(t, assetEvent("live_stream_completed", T0 + 71_000, { createdAt: T0 + 2_000 }));
+    expect((await t.run((ctx) => ctx.db.get("live_stream_sessions", b)))?.muxAssetId).toBeUndefined();
   });
 });

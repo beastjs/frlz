@@ -61,6 +61,7 @@ export async function toSessionView(ctx: QueryCtx, session: Doc<"live_stream_ses
     description: session.description ?? null,
     visibility: session.visibility,
     status: session.status,
+    encoderDropped: session.status === "connecting" && session.lastEvent === "disconnected",
     thumbnailAssetId: session.thumbnailAssetId ?? null,
     thumbnailUrl: await imageUrl(ctx, session.thumbnailAssetId),
     chatMode: session.chatMode,

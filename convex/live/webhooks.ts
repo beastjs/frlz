@@ -159,17 +159,20 @@ async function processLiveStreamEvent(ctx: MutationCtx, row: Doc<"webhook_events
 }
 
 /**
- * True when the channel's newest session is over and ended after `occurredAt`: the event
- * belongs to that broadcast (it arrived late) and must not open a new one.
+ * True when `occurredAt` is older than the end of the channel's newest finished broadcast:
+ * the event belongs to that broadcast (Mux delivered it late, or again) and must neither
+ * open a session nor move a prepared one. A few newest sessions are read, since a prepared
+ * (open) one is usually the very newest.
  */
-async function endedSince(ctx: MutationCtx, stream: Doc<"live_streams">, occurredAt: number): Promise<boolean> {
-  const latest = await ctx.db
+async function predatesLastEnd(ctx: MutationCtx, stream: Doc<"live_streams">, occurredAt: number): Promise<boolean> {
+  const recent = await ctx.db
     .query("live_stream_sessions")
     .withIndex("by_stream_and_created", (q) => q.eq("streamId", stream._id))
     .order("desc")
-    .first();
-  if (latest === null || !isFinal(latest.status)) return false;
-  return occurredAt < Math.max(latest.endedAt ?? 0, latest.lastEventAt ?? 0);
+    .take(5);
+  const ended = recent.find((session) => isFinal(session.status));
+  if (ended === undefined) return false;
+  return occurredAt < Math.max(ended.endedAt ?? 0, ended.lastEventAt ?? 0);
 }
 
 /** "<displayName> is live", public, for an encoder that connected without a prepared broadcast. */
@@ -211,15 +214,27 @@ async function applyLiveEvent(
   if (session === null) {
     if (event !== "connected" && event !== "active") return "no_open_session";
     if (stream.ingestDisabledAt !== undefined) return "ingest_paused";
-    if (await endedSince(ctx, stream, occurredAt)) return "stale";
+    if (await predatesLastEnd(ctx, stream, occurredAt)) return "stale";
     session = await openUnpreparedSession(ctx, stream);
+  } else if (session.status === "waiting" || session.lastEventAt === undefined) {
+    // A prepared session has no events of its own yet: one from before the last
+    // broadcast ended is that broadcast's, not this one's.
+    if (await predatesLastEnd(ctx, stream, occurredAt)) return "stale";
   }
   if (isStaleEvent(occurredAt, session.lastEventAt)) return "stale";
   const next = nextStatus(session.status, event);
   if (next === null) {
     // Still the newest word on the session (an `active` while live says it was live
     // then), so anything older that arrives after it is dropped.
-    await ctx.db.patch("live_stream_sessions", session._id, { lastEventAt: occurredAt, updatedAt: Date.now() });
+    await ctx.db.patch("live_stream_sessions", session._id, { lastEventAt: occurredAt, lastEvent: event, updatedAt: Date.now() });
+    if (session.status === "connecting" && event === "disconnected") {
+      // The encoder dropped before Mux went live, so there is no reconnect window and
+      // no `idle` to come. Unless OBS reconnects, the session ends as never live.
+      await ctx.scheduler.runAfter(CONNECT_GRACE_MS, internal.live.webhooks.expireDroppedConnection, {
+        sessionId: session._id,
+        lastEventAt: occurredAt,
+      });
+    }
     return "no_change";
   }
 
@@ -228,6 +243,7 @@ async function applyLiveEvent(
   await ctx.db.patch("live_stream_sessions", session._id, {
     status: next,
     lastEventAt: occurredAt,
+    lastEvent: event,
     updatedAt: Date.now(),
     ...(firstLive ? { startedAt: occurredAt } : {}),
     ...(next === "ended" ? { endedAt: occurredAt } : {}),
@@ -242,6 +258,28 @@ async function applyLiveEvent(
   return "applied";
 }
 
+/** How long a `connecting` session whose encoder dropped waits for it to reconnect. */
+export const CONNECT_GRACE_MS = 90_000;
+
+/**
+ * Ends a session whose encoder dropped before Mux went live, if nothing has happened since
+ * (still `connecting`, same last event). It never went live: no `startedAt`, no posts, and
+ * it isn't shown as a last broadcast.
+ */
+export const expireDroppedConnection = internalMutation({
+  args: { sessionId: v.id("live_stream_sessions"), lastEventAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null || session.status !== "connecting") return null;
+    if (session.lastEventAt !== args.lastEventAt || session.lastEvent !== "disconnected") return null;
+    const now = Date.now();
+    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, updatedAt: now });
+    console.log(`${LOG} session ${session._id} ended: the encoder dropped before going live`);
+    return null;
+  },
+});
+
 /** The asset's public and signed playback IDs (S19). */
 function playbackIdsOf(data: Record<string, unknown>): { replayPublicPlaybackId?: string; replaySignedPlaybackId?: string } {
   const ids = Array.isArray(data.playback_ids) ? data.playback_ids.filter(isRecord) : [];
@@ -254,9 +292,22 @@ function playbackIdsOf(data: Record<string, unknown>): { replayPublicPlaybackId?
   };
 }
 
+/** When Mux created the asset (`data.created_at`, unix seconds as a number or string), in ms. */
+function assetCreatedAt(data: Record<string, unknown>): number | undefined {
+  const raw = data.created_at;
+  const seconds = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+}
+
+/** Mux's `created_at` is whole seconds: allow for the rounding when comparing with a session. */
+const ASSET_TIME_SLACK_MS = 1_000;
+
 /**
- * The session an asset event is about: the one whose `muxAssetId` it is, else (an asset
- * event that beat `active` here) the channel's open session if it has no asset yet.
+ * The session an asset event is about: the one whose `muxAssetId` it is. Failing that (an
+ * asset event that beat `active` here, or an `active` without `active_asset_id`), the
+ * channel's newest session created before the asset, if it has no asset yet and isn't a
+ * broadcast that ended without going live. A session prepared after the asset was created
+ * never takes it.
  */
 async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<string, unknown>): Promise<Doc<"live_stream_sessions"> | null> {
   const owner = await ctx.db
@@ -267,16 +318,26 @@ async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<s
   const muxLiveStreamId = stringField(data, "live_stream_id");
   const stream = muxLiveStreamId === undefined ? null : await channelByMuxId(ctx, muxLiveStreamId);
   if (stream === null) return null;
-  const open = await openSessionOn(ctx, stream);
-  if (open === null || open.muxAssetId !== undefined) return null;
-  await ctx.db.patch("live_stream_sessions", open._id, { muxAssetId: assetId, replayStatus: "processing", updatedAt: Date.now() });
-  return (await ctx.db.get("live_stream_sessions", open._id))!;
+  const createdAt = assetCreatedAt(data);
+  const recent = await ctx.db
+    .query("live_stream_sessions")
+    .withIndex("by_stream_and_created", (q) => q.eq("streamId", stream._id))
+    .order("desc")
+    .take(5);
+  const candidate = recent.find((session) => createdAt === undefined || session.createdAt <= createdAt + ASSET_TIME_SLACK_MS);
+  if (candidate === undefined || candidate.muxAssetId !== undefined) return null;
+  if (isFinal(candidate.status) && candidate.startedAt === undefined) return null;
+  await ctx.db.patch("live_stream_sessions", candidate._id, {
+    muxAssetId: assetId,
+    replayStatus: candidate.replayStatus ?? "processing",
+    updatedAt: Date.now(),
+  });
+  return (await ctx.db.get("live_stream_sessions", candidate._id))!;
 }
 
 /**
  * Tracks a session's recording. `live_stream_completed` means it finished recording, and so
- * does `ready` once the session has ended (a `ready` during the broadcast is the live
- * asset becoming playable). `errored` fails the replay for good. The replay post follows
+ * does a `ready` once the session has ended and the asset is no longer live (`is_live`). `errored` fails the replay for good. The replay post follows
  * (maybePublishReplay). Other asset events only update the mirror.
  */
 async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, data: Record<string, unknown>): Promise<Outcome> {
@@ -293,7 +354,9 @@ async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, d
   const completed = row.type === "video.asset.live_stream_completed";
   if (!completed && row.type !== "video.asset.ready") return "mirrored";
   if (session.replayStatus === "failed") return "no_change";
-  const recorded = completed || session.status === "ended";
+  // A `ready` while the stream is still live (`is_live`) is the live asset becoming
+  // playable, even after an app End: only a finalised asset is a replay.
+  const recorded = completed || (session.status === "ended" && data.is_live !== true);
   await ctx.db.patch("live_stream_sessions", session._id, {
     ...playbackIdsOf(data),
     replayStatus: recorded ? "ready" : (session.replayStatus ?? "processing"),

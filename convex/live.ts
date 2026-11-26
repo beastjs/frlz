@@ -14,6 +14,7 @@ import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
 import { channelOf, lastBroadcastOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
 import { muxApiConfigured, requireMuxApi, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
+import { followSessionVisibility } from "./live/livePosts";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
 import { isFinal } from "./live/status";
@@ -185,7 +186,8 @@ export const prepareSession = mutation({
 
 /**
  * Edits an open session's details. An empty `description` clears it; `thumbnailAssetId:
- * null` removes the thumbnail. Creator only; `VALIDATION` once the session has ended.
+ * null` removes the thumbnail. A new visibility also applies to the session's announcement
+ * post. Creator only; `VALIDATION` once the session has ended.
  */
 export const updateSession = mutation({
   args: {
@@ -211,6 +213,9 @@ export const updateSession = mutation({
       ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId ?? undefined }),
       updatedAt: Date.now(),
     });
+    if (args.visibility !== undefined && args.visibility !== session.visibility) {
+      await followSessionVisibility(ctx, session._id, args.visibility);
+    }
     return null;
   },
 });

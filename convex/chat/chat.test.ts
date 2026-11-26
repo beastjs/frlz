@@ -1,0 +1,512 @@
+// Live chat (Task 17): chat.send, chat.listRecent, chat.remove.
+//
+// Never reveal a block or a private session (Review Focus 2): both are NOT_FOUND to send
+// and null to read, exactly like a missing session. Fake timers drive slow mode and the
+// chatSend token bucket (3 per 5 s, capacity 3).
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { ErrorData } from "../lib/errors";
+import { isListed } from "../live/status";
+import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
+import { CHAT_MESSAGE_MAX, CHAT_RECENT_LIMIT, cleanChatContent } from "./rules";
+
+const T0 = Date.parse("2026-11-27T12:00:00.000Z");
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+type SessionFields = Partial<Omit<Doc<"live_stream_sessions">, "_id" | "_creationTime">>;
+
+/** A creator with a channel and one session (inserted directly: no Mux here). */
+async function broadcast(t: Test, fields: SessionFields = {}, username = "creator_one") {
+  const creator = await signUp(t, username);
+  const sessionId = await t.run(async (ctx) => {
+    const streamId = await ctx.db.insert("live_streams", {
+      creatorId: creator.userId,
+      muxLiveStreamId: `mux-${username}`,
+      muxSignedPlaybackId: `mux-${username}-signed`,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const status = fields.status ?? "live";
+    const visibility = fields.visibility ?? "public";
+    return await ctx.db.insert("live_stream_sessions", {
+      streamId,
+      creatorId: creator.userId,
+      title: "Chat test",
+      chatMode: "open",
+      slowModeSeconds: 0,
+      viewerCount: 0,
+      peakViewerCount: 0,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      ...(status === "waiting" ? {} : { startedAt: Date.now() - 60_000 }),
+      ...fields,
+      status,
+      visibility,
+      listed: isListed(status, visibility),
+    });
+  });
+  return { creator, sessionId };
+}
+
+async function patchSession(t: Test, sessionId: Id<"live_stream_sessions">, fields: SessionFields): Promise<void> {
+  await t.run((ctx) => ctx.db.patch("live_stream_sessions", sessionId, fields));
+}
+
+async function makeModerator(t: Test, creatorId: Id<"users">, userId: Id<"users">): Promise<void> {
+  await t.run((ctx) => ctx.db.insert("live_stream_moderators", { creatorId, userId, createdAt: Date.now() }));
+}
+
+function send(as: TestAs, sessionId: Id<"live_stream_sessions">, content: string) {
+  return as.mutation(api.chat.send, { sessionId, content });
+}
+
+async function contents(as: TestAs | Test, sessionId: Id<"live_stream_sessions">): Promise<string[] | null> {
+  const view = await as.query(api.chat.listRecent, { sessionId });
+  return view === null ? null : view.messages.map((message) => message.content);
+}
+
+/** The ConvexError data a promise rejects with. */
+async function errorData(promise: Promise<unknown>): Promise<ErrorData> {
+  try {
+    await promise;
+  } catch (err) {
+    expect(err).toBeInstanceOf(ConvexError);
+    return (err as ConvexError<ErrorData>).data;
+  }
+  throw new Error("expected the promise to reject");
+}
+
+describe("chat.send", () => {
+  test("sends, and listRecent shows it to everyone with access", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    const sent = await send(viewer.as, sessionId, "  hello there  ");
+    expect(sent).toMatchObject({ content: "hello there", username: "viewer_one", isOwn: true, byCreator: false });
+    expect(sent.createdAt - T0).toBeLessThan(100);
+    expect(await contents(viewer.as, sessionId)).toEqual(["hello there"]);
+    expect(await contents(creator.as, sessionId)).toEqual(["hello there"]);
+    expect(await contents(t, sessionId)).toEqual(["hello there"]);
+    const row = await t.run(async (ctx) => (await ctx.db.query("live_stream_chat_messages").collect())[0]!);
+    expect(row).toMatchObject({ sessionId, userId: viewer.userId, username: "viewer_one", content: "hello there", createdAt: sent.createdAt });
+  });
+
+  test("signed out is UNAUTHENTICATED; an account with no username is VALIDATION", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    expect(await errorCode(t.mutation(api.chat.send, { sessionId, content: "hi" }))).toBe("UNAUTHENTICATED");
+    const unnamed = await signUp(t, "no_name", { claim: false });
+    expect(await errorCode(send(unnamed.as, sessionId, "hi"))).toBe("VALIDATION");
+  });
+
+  test("4th message within 5 s is RATE_LIMITED", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    for (const text of ["one", "two", "three"]) await send(viewer.as, sessionId, text);
+    advance(1000);
+    const data = await errorData(send(viewer.as, sessionId, "four"));
+    expect(data.code).toBe("RATE_LIMITED");
+    // One token comes back every 5000 / 3 ms: about 667 ms after this second.
+    expect(data.retryAfter).toBeGreaterThan(0);
+    expect(data.retryAfter).toBeLessThanOrEqual(5000 / 3);
+    expect(await contents(viewer.as, sessionId)).toEqual(["one", "two", "three"]);
+    advance(data.retryAfter!);
+    await send(viewer.as, sessionId, "four");
+    // The bucket is per user: someone else isn't slowed by it.
+    const other = await signUp(t, "viewer_two");
+    await send(other.as, sessionId, "mine");
+  });
+
+  test("slow mode 10 s enforced", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t, { slowModeSeconds: 10 });
+    const viewer = await signUp(t, "viewer_one");
+    // The clock is the fake one, set per step from the first message's time.
+    const first = await send(viewer.as, sessionId, "first");
+    vi.setSystemTime(first.createdAt + 4000);
+    const data = await errorData(send(viewer.as, sessionId, "too soon"));
+    expect(data).toMatchObject({ code: "RATE_LIMITED", message: "Slow mode is on" });
+    expect(data.retryAfter).toBeGreaterThan(5990);
+    expect(data.retryAfter).toBeLessThanOrEqual(6000);
+    vi.setSystemTime(first.createdAt + 9990);
+    expect(await errorCode(send(viewer.as, sessionId, "still too soon"))).toBe("RATE_LIMITED");
+    vi.setSystemTime(first.createdAt + 10_000);
+    await send(viewer.as, sessionId, "second");
+    expect(await contents(viewer.as, sessionId)).toEqual(["first", "second"]);
+  });
+
+  test("followers-only rejects stranger with FORBIDDEN", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { chatMode: "followers" });
+    const stranger = await signUp(t, "stranger");
+    expect(await errorCode(send(stranger.as, sessionId, "hi"))).toBe("FORBIDDEN");
+    await stranger.as.mutation(api.follows.follow, { userId: creator.userId });
+    await send(stranger.as, sessionId, "hi");
+    await send(creator.as, sessionId, "welcome");
+    const view = await stranger.as.query(api.chat.listRecent, { sessionId });
+    expect(view).toMatchObject({ mode: "followers", role: "viewer", follows: true });
+  });
+
+  test("disabled chat rejects all but creator", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { chatMode: "disabled" });
+    const viewer = await signUp(t, "viewer_one");
+    const moderator = await signUp(t, "mod_one");
+    await makeModerator(t, creator.userId, moderator.userId);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    for (const as of [viewer.as, moderator.as, admin.as]) {
+      expect(await errorCode(send(as, sessionId, "hi"))).toBe("FORBIDDEN");
+    }
+    const sent = await send(creator.as, sessionId, "only me");
+    expect(sent.byCreator).toBe(true);
+    expect(await contents(viewer.as, sessionId)).toEqual(["only me"]);
+  });
+
+  test("chat closed after session ends", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await send(viewer.as, sessionId, "before");
+    for (const status of ["ended", "failed"] as const) {
+      await patchSession(t, sessionId, { status, endedAt: Date.now(), listed: false });
+      for (const as of [viewer.as, creator.as]) {
+        expect(await errorData(send(as, sessionId, "after"))).toEqual({ code: "FORBIDDEN", message: "Chat has ended" });
+      }
+    }
+  });
+
+  test("open while waiting, connecting, live and reconnecting", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t, { status: "waiting" });
+    const viewers = await Promise.all(["a_one", "b_two", "c_three", "d_four"].map((name) => signUp(t, name)));
+    const statuses = ["waiting", "connecting", "live", "reconnecting"] as const;
+    for (const [i, status] of statuses.entries()) {
+      await patchSession(t, sessionId, { status, startedAt: Date.now() });
+      await send(viewers[i]!.as, sessionId, status);
+    }
+    expect(await contents(t, sessionId)).toEqual([...statuses]);
+  });
+
+  test("blocked viewer gets NOT_FOUND on send and null on list (both directions)", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const blockedByCreator = await signUp(t, "blocked_one");
+    const blocksCreator = await signUp(t, "blocker_one");
+    await creator.as.mutation(api.blocks.block, { userId: blockedByCreator.userId });
+    await blocksCreator.as.mutation(api.blocks.block, { userId: creator.userId });
+    for (const viewer of [blockedByCreator, blocksCreator]) {
+      expect(await errorCode(send(viewer.as, sessionId, "hi"))).toBe("NOT_FOUND");
+      expect(await viewer.as.query(api.chat.listRecent, { sessionId })).toBeNull();
+    }
+  });
+
+  test("a missing session reads exactly like a hidden one", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await t.run((ctx) => ctx.db.delete("live_stream_sessions", sessionId));
+    expect(await errorCode(send(viewer.as, sessionId, "hi"))).toBe("NOT_FOUND");
+    expect(await viewer.as.query(api.chat.listRecent, { sessionId })).toBeNull();
+  });
+
+  test("banned viewer gets BANNED", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const banned = await signUp(t, "banned_one");
+    const timedOut = await signUp(t, "timed_out");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("live_stream_bans", { creatorId: creator.userId, userId: banned.userId, createdAt: Date.now() });
+      await ctx.db.insert("live_stream_bans", {
+        creatorId: creator.userId,
+        userId: timedOut.userId,
+        sessionId,
+        expiresAt: Date.now() + 60_000,
+        createdAt: Date.now(),
+      });
+    });
+    expect(await errorCode(send(banned.as, sessionId, "hi"))).toBe("BANNED");
+    expect(await errorCode(send(timedOut.as, sessionId, "hi"))).toBe("BANNED");
+    expect(await banned.as.query(api.chat.listRecent, { sessionId })).toBeNull();
+    advance(60_001);
+    await send(timedOut.as, sessionId, "back");
+  });
+
+  test("private session chat is NOT_FOUND for others", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { visibility: "private" });
+    const follower = await signUp(t, "follower_one");
+    await follower.as.mutation(api.follows.follow, { userId: creator.userId });
+    expect(await errorCode(send(follower.as, sessionId, "hi"))).toBe("NOT_FOUND");
+    expect(await follower.as.query(api.chat.listRecent, { sessionId })).toBeNull();
+    expect(await t.query(api.chat.listRecent, { sessionId })).toBeNull();
+    await send(creator.as, sessionId, "just me");
+    expect(await contents(creator.as, sessionId)).toEqual(["just me"]);
+  });
+
+  test("a followers session is FORBIDDEN to send and null to read for a non-follower", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { visibility: "followers" });
+    const stranger = await signUp(t, "stranger");
+    expect(await errorCode(send(stranger.as, sessionId, "hi"))).toBe("FORBIDDEN");
+    expect(await stranger.as.query(api.chat.listRecent, { sessionId })).toBeNull();
+    await stranger.as.mutation(api.follows.follow, { userId: creator.userId });
+    await send(stranger.as, sessionId, "hi");
+  });
+
+  test("moderator exempt from slow mode and followers mode", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { chatMode: "followers", slowModeSeconds: 30 });
+    const moderator = await signUp(t, "mod_one");
+    await makeModerator(t, creator.userId, moderator.userId);
+    await send(moderator.as, sessionId, "one");
+    advance(2000);
+    await send(moderator.as, sessionId, "two");
+    await send(creator.as, sessionId, "three");
+    advance(2000);
+    await send(creator.as, sessionId, "four");
+    const view = await moderator.as.query(api.chat.listRecent, { sessionId });
+    expect(view).toMatchObject({ role: "moderator", canRemove: true, follows: false });
+    // A moderator of another channel isn't one here.
+    const other = await broadcast(t, { chatMode: "followers" }, "creator_two");
+    await makeModerator(t, other.creator.userId, (await signUp(t, "mod_two")).userId);
+    expect(await errorCode(send(moderator.as, other.sessionId, "hi"))).toBe("FORBIDDEN");
+  });
+
+  test("creator still hits the token bucket", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { slowModeSeconds: 60 });
+    const moderator = await signUp(t, "mod_one");
+    await makeModerator(t, creator.userId, moderator.userId);
+    for (const as of [creator.as, moderator.as]) {
+      for (const text of ["one", "two", "three"]) await send(as, sessionId, text);
+      const data = await errorData(send(as, sessionId, "four"));
+      expect(data.code).toBe("RATE_LIMITED");
+      expect(data.retryAfter).toBe(Math.ceil(5000 / 3));
+    }
+  });
+
+  test("content trimmed, control characters stripped, 501 chars refused", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    const sent = await send(viewer.as, sessionId, "\u0000 \tHi\u0007 there\r\nsecond line‮ \u0085");
+    expect(sent.content).toBe("Hi there\nsecond line");
+    for (const empty of ["", "   ", "\u0000\u0001\u001F", "\n\n"]) {
+      expect(await errorCode(send(viewer.as, sessionId, empty))).toBe("VALIDATION");
+    }
+    advance(10_000);
+    expect(await errorCode(send(viewer.as, sessionId, "a".repeat(CHAT_MESSAGE_MAX + 1)))).toBe("VALIDATION");
+    // Counted in characters (code points), after cleaning.
+    await send(viewer.as, sessionId, `  ${"😀".repeat(CHAT_MESSAGE_MAX)}\u0000  `);
+    expect(await contents(viewer.as, sessionId)).toEqual(["Hi there\nsecond line", "😀".repeat(CHAT_MESSAGE_MAX)]);
+    // A refused message spends no token.
+    for (const text of ["two", "three"]) await send(viewer.as, sessionId, text);
+  });
+});
+
+describe("chat.listRecent", () => {
+  test("newest 50, oldest first", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert("live_stream_chat_messages", { sessionId, userId: viewer.userId, username: "viewer_one", content: `m${i}`, createdAt: T0 + i });
+      }
+    });
+    const list = await contents(viewer.as, sessionId);
+    expect(list).toHaveLength(CHAT_RECENT_LIMIT);
+    expect(list![0]).toBe("m10");
+    expect(list!.at(-1)).toBe("m59");
+  });
+
+  test("removed message hidden from listRecent", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await send(viewer.as, sessionId, "keep");
+    const gone = await send(viewer.as, sessionId, "remove me");
+    await creator.as.mutation(api.chat.remove, { messageId: gone.messageId });
+    expect(await contents(viewer.as, sessionId)).toEqual(["keep"]);
+    expect(await contents(creator.as, sessionId)).toEqual(["keep"]);
+    const row = await t.run((ctx) => ctx.db.get("live_stream_chat_messages", gone.messageId));
+    expect(row).toMatchObject({ deletedBy: creator.userId, content: "remove me" });
+    expect(row?.deletedAt).toBeGreaterThanOrEqual(gone.createdAt);
+    // Removing again changes nothing.
+    advance(1000);
+    await creator.as.mutation(api.chat.remove, { messageId: gone.messageId });
+    expect((await t.run((ctx) => ctx.db.get("live_stream_chat_messages", gone.messageId)))?.deletedAt).toBe(row?.deletedAt);
+  });
+
+  test("removed messages don't shrink the list below 50 when older ones exist", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert("live_stream_chat_messages", {
+          sessionId,
+          userId: viewer.userId,
+          username: "viewer_one",
+          content: `m${i}`,
+          createdAt: T0 + i,
+          ...(i >= 55 ? { deletedAt: T0 + 100 } : {}),
+        });
+      }
+    });
+    const list = await contents(viewer.as, sessionId);
+    expect(list).toHaveLength(CHAT_RECENT_LIMIT);
+    expect(list![0]).toBe("m5");
+    expect(list!.at(-1)).toBe("m54");
+  });
+
+  test("blocked authors' messages are hidden both ways", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const a = await signUp(t, "viewer_a");
+    const b = await signUp(t, "viewer_b");
+    const c = await signUp(t, "viewer_c");
+    await send(a.as, sessionId, "from a");
+    await send(b.as, sessionId, "from b");
+    await a.as.mutation(api.blocks.block, { userId: b.userId });
+    expect(await contents(a.as, sessionId)).toEqual(["from a"]);
+    expect(await contents(b.as, sessionId)).toEqual(["from b"]);
+    expect(await contents(c.as, sessionId)).toEqual(["from a", "from b"]);
+  });
+
+  test("muted author's messages hidden from the muter only", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const muter = await signUp(t, "muter");
+    const loud = await signUp(t, "loud_one");
+    const other = await signUp(t, "other_one");
+    await send(loud.as, sessionId, "noise");
+    await send(muter.as, sessionId, "mine");
+    await muter.as.mutation(api.mutes.mute, { userId: loud.userId });
+    expect(await contents(muter.as, sessionId)).toEqual(["mine"]);
+    expect(await contents(other.as, sessionId)).toEqual(["noise", "mine"]);
+    expect(await contents(loud.as, sessionId)).toEqual(["noise", "mine"]);
+    expect(await contents(t, sessionId)).toEqual(["noise", "mine"]);
+  });
+
+  test("ended session lists read-only", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await send(viewer.as, sessionId, "during");
+    await patchSession(t, sessionId, { status: "ended", endedAt: Date.now(), listed: false });
+    const view = await viewer.as.query(api.chat.listRecent, { sessionId });
+    expect(view).toMatchObject({ state: "ended", role: "viewer" });
+    expect(view!.messages.map((m) => m.content)).toEqual(["during"]);
+    expect(await errorCode(send(viewer.as, sessionId, "after"))).toBe("FORBIDDEN");
+    expect(await errorCode(send(creator.as, sessionId, "after"))).toBe("FORBIDDEN");
+  });
+
+  test("a broadcast that never went live has no chat", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { status: "ended", endedReason: "never_live" });
+    const viewer = await signUp(t, "viewer_one");
+    expect(await viewer.as.query(api.chat.listRecent, { sessionId })).toBeNull();
+    expect(await errorCode(send(viewer.as, sessionId, "hi"))).toBe("NOT_FOUND");
+    expect(await creator.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ state: "ended", role: "creator" });
+  });
+
+  test("roles and chat settings", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t, { chatMode: "followers", slowModeSeconds: 10 });
+    const viewer = await signUp(t, "viewer_one");
+    expect(await t.query(api.chat.listRecent, { sessionId })).toMatchObject({
+      state: "open",
+      mode: "followers",
+      slowModeSeconds: 10,
+      role: "signed_out",
+      follows: false,
+      canRemove: false,
+    });
+    expect(await viewer.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ role: "viewer", canRemove: false });
+    expect(await creator.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ role: "creator", canRemove: true });
+  });
+
+  test("messages carry the author's avatar URL and byCreator", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await send(creator.as, sessionId, "hello");
+    const view = await viewer.as.query(api.chat.listRecent, { sessionId });
+    expect(view!.messages[0]).toMatchObject({ username: "creator_one", byCreator: true, isOwn: false, avatarUrl: null });
+  });
+});
+
+describe("chat.remove", () => {
+  test("only creator or moderator can remove", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const author = await signUp(t, "author_one");
+    const viewer = await signUp(t, "viewer_one");
+    const moderator = await signUp(t, "mod_one");
+    await makeModerator(t, creator.userId, moderator.userId);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    const first = await send(author.as, sessionId, "one");
+    const second = await send(author.as, sessionId, "two");
+    // Not even the author: removing is moderation (Task 19 adds more).
+    for (const as of [author.as, viewer.as, admin.as]) {
+      expect(await errorCode(as.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("FORBIDDEN");
+    }
+    expect(await errorCode(t.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("UNAUTHENTICATED");
+    await moderator.as.mutation(api.chat.remove, { messageId: first.messageId });
+    await creator.as.mutation(api.chat.remove, { messageId: second.messageId });
+    expect(await contents(viewer.as, sessionId)).toEqual([]);
+    const row = await t.run((ctx) => ctx.db.get("live_stream_chat_messages", first.messageId));
+    expect(row?.deletedBy).toBe(moderator.userId);
+  });
+
+  test("a message the caller can't see is NOT_FOUND", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const author = await signUp(t, "author_one");
+    const message = await send(author.as, sessionId, "hi");
+    // A moderator who can't watch: blocked by the creator.
+    const moderator = await signUp(t, "mod_one");
+    await makeModerator(t, creator.userId, moderator.userId);
+    await creator.as.mutation(api.blocks.block, { userId: moderator.userId });
+    expect(await errorCode(moderator.as.mutation(api.chat.remove, { messageId: message.messageId }))).toBe("NOT_FOUND");
+    // Someone the creator blocked gets NOT_FOUND, not FORBIDDEN.
+    const blocked = await signUp(t, "blocked_one");
+    await creator.as.mutation(api.blocks.block, { userId: blocked.userId });
+    expect(await errorCode(blocked.as.mutation(api.chat.remove, { messageId: message.messageId }))).toBe("NOT_FOUND");
+    // A missing message.
+    await t.run((ctx) => ctx.db.delete("live_stream_chat_messages", message.messageId));
+    expect(await errorCode(creator.as.mutation(api.chat.remove, { messageId: message.messageId }))).toBe("NOT_FOUND");
+  });
+
+  test("the creator can remove after the broadcast ends", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const author = await signUp(t, "author_one");
+    const message = await send(author.as, sessionId, "hi");
+    await patchSession(t, sessionId, { status: "ended", endedAt: Date.now(), listed: false });
+    await creator.as.mutation(api.chat.remove, { messageId: message.messageId });
+    expect(await contents(author.as, sessionId)).toEqual([]);
+  });
+});
+
+test("cleanChatContent", () => {
+  expect(cleanChatContent("  a\tb  ")).toBe("a b");
+  expect(cleanChatContent("a\r\nb\rc")).toBe("a\nb\nc");
+  expect(cleanChatContent("‮evil⁦")).toBe("evil");
+  // Emoji joiners and variation selectors stay.
+  expect(cleanChatContent("👩‍💻 ❤️")).toBe("👩‍💻 ❤️");
+});

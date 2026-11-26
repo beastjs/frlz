@@ -5,30 +5,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { fail } from "../lib/errors";
-import { isBlockedEither, isMuted } from "../lib/visibility";
+import { hiddenAuthors, isBlockedEither } from "../lib/visibility";
 import { profileCard } from "../graph/people";
 import { requireVisiblePost } from "../posts/access";
 import { commentReplyCount } from "./counters";
 import type { CommentView } from "./types";
 
-/**
- * For one viewer (null when signed out), whether a comment author's comments are hidden
- * from them: blocked either way, or muted. Memoised per author for one function call.
- */
-export function hiddenAuthors(ctx: QueryCtx, viewerId: Id<"users"> | null): (authorId: Id<"users">) => Promise<boolean> {
-  const cache = new Map<Id<"users">, Promise<boolean>>();
-  return (authorId) => {
-    let hidden = cache.get(authorId);
-    if (hidden === undefined) {
-      hidden =
-        viewerId === null || viewerId === authorId
-          ? Promise.resolve(false)
-          : Promise.all([isBlockedEither(ctx, viewerId, authorId), isMuted(ctx, viewerId, authorId)]).then(([blocked, muted]) => blocked || muted);
-      cache.set(authorId, hidden);
-    }
-    return hidden;
-  };
-}
+export { hiddenAuthors };
 
 export async function likeOf(ctx: QueryCtx, commentId: Id<"comments">, userId: Id<"users">): Promise<Doc<"comment_likes"> | null> {
   return await ctx.db

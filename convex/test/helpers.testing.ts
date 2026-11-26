@@ -2,6 +2,7 @@
 // Shared convex-test harness. The `.testing.ts` name (two dots) keeps this file
 // out of `convex dev`/`convex deploy` pushes, like `*.test.ts`.
 import r2Test from "@convex-dev/r2/test";
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import shardedCounterTest from "@convex-dev/sharded-counter/test";
 import workpoolTest from "@convex-dev/workpool/test";
 import muxSchema from "@mux/convex/schema";
@@ -30,6 +31,7 @@ function registerComponents(t: Test): void {
   r2Test.register(t);
   shardedCounterTest.register(t);
   workpoolTest.register(t, "feedPool");
+  rateLimiterTest.register(t);
 }
 
 /** A fresh in-memory backend per test. convex-test finds `convex/` itself. */

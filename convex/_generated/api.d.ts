@@ -11,6 +11,9 @@
 import type * as blocks from "../blocks.js";
 import type * as bookmarks from "../bookmarks.js";
 import type * as bookmarks_read from "../bookmarks/read.js";
+import type * as chat from "../chat.js";
+import type * as chat_rules from "../chat/rules.js";
+import type * as chat_types from "../chat/types.js";
 import type * as comments from "../comments.js";
 import type * as comments_counters from "../comments/counters.js";
 import type * as comments_rules from "../comments/rules.js";
@@ -29,6 +32,7 @@ import type * as graph_people from "../graph/people.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as lib_visibility from "../lib/visibility.js";
 import type * as live from "../live.js";
@@ -97,6 +101,9 @@ declare const fullApi: ApiFromModules<{
   blocks: typeof blocks;
   bookmarks: typeof bookmarks;
   "bookmarks/read": typeof bookmarks_read;
+  chat: typeof chat;
+  "chat/rules": typeof chat_rules;
+  "chat/types": typeof chat_types;
   comments: typeof comments;
   "comments/counters": typeof comments_counters;
   "comments/rules": typeof comments_rules;
@@ -115,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/errors": typeof lib_errors;
+  "lib/rateLimits": typeof lib_rateLimits;
   "lib/validators": typeof lib_validators;
   "lib/visibility": typeof lib_visibility;
   live: typeof live;
@@ -205,4 +213,5 @@ export declare const components: {
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   feedPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"feedPool">;
   mux: import("@mux/convex/_generated/component.js").ComponentApi<"mux">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

@@ -6,7 +6,8 @@
 //   stays visible to the blocker (users.getByUsername), so they can unblock.
 // - A private account (`profiles.isPrivate`) shows its content to followers and the
 //   owner only.
-// - Muting never hides content; it only filters the muter's feeds and notifications.
+// - Muting never hides content pages; it filters the muter's feeds, notifications,
+//   comments and live chat (`hiddenAuthors`).
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { profileForUser } from "../profiles/view";
@@ -50,6 +51,25 @@ export async function isMuted(ctx: QueryCtx, muter: Id<"users">, muted: Id<"user
     .withIndex("by_pair", (q) => q.eq("muterId", muter).eq("mutedId", muted))
     .first();
   return row !== null;
+}
+
+/**
+ * For one viewer (null when signed out), whether an author's comments and chat
+ * messages are hidden from them: blocked either way, or muted. Memoised per author for one function call.
+ */
+export function hiddenAuthors(ctx: QueryCtx, viewerId: Id<"users"> | null): (authorId: Id<"users">) => Promise<boolean> {
+  const cache = new Map<Id<"users">, Promise<boolean>>();
+  return (authorId) => {
+    let hidden = cache.get(authorId);
+    if (hidden === undefined) {
+      hidden =
+        viewerId === null || viewerId === authorId
+          ? Promise.resolve(false)
+          : Promise.all([isBlockedEither(ctx, viewerId, authorId), isMuted(ctx, viewerId, authorId)]).then(([blocked, muted]) => blocked || muted);
+      cache.set(authorId, hidden);
+    }
+    return hidden;
+  };
 }
 
 /**

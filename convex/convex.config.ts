@@ -1,5 +1,6 @@
 import mux from "@mux/convex/convex.config.js";
 import r2 from "@convex-dev/r2/convex.config.js";
+import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import shardedCounter from "@convex-dev/sharded-counter/convex.config.js";
 import workpool from "@convex-dev/workpool/convex.config.js";
 import { defineApp } from "convex/server";
@@ -17,5 +18,7 @@ app.use(workpool, { name: "feedPool" });
 // exposed to clients, and its /mux/webhook route is not registered (Task 14 owns
 // /webhooks/mux).
 app.use(mux, { name: "mux" });
+// Per-user quotas (convex/lib/rateLimits.ts): chat sends now, more limits later.
+app.use(rateLimiter);
 
 export default app;

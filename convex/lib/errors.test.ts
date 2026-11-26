@@ -24,3 +24,8 @@ test("fail carries the optional message in the error data", () => {
     message: "post not found",
   });
 });
+
+test("fail carries retryAfter in whole milliseconds", () => {
+  const err = caught(() => fail("RATE_LIMITED", undefined, { retryAfter: 1666.4 }));
+  expect((err as ConvexError<ErrorData>).data).toEqual({ code: "RATE_LIMITED", retryAfter: 1667 });
+});

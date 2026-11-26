@@ -1,5 +1,5 @@
-// Whether an image may be shown by its plain /img/<assetId> URL, with no token: the
-// public branch of media.servableImage. Used where an asset ID was copied somewhere
+// Whether an image may be shown by its plain /img/<assetId> URL, with no token. THE rule:
+// media.servableImage serves its public branch from it, and it is used where an asset ID was copied somewhere
 // (a chat message's avatar) and may since have become a post's image or a restricted
 // broadcast's thumbnail, whose URL then needs a token and would show as a broken image.
 import type { Id } from "../_generated/dataModel";

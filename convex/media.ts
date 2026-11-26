@@ -6,7 +6,7 @@ import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
-import { thumbnailNeedsToken } from "./live/thumbnails";
+import { isPublicImage } from "./media/publicImage";
 import { isPostImageToken } from "./media/tokens";
 import { requireMuxApi } from "./live/providers/mux/config";
 import { isAllowedOrigin, isImageContentType, parseAppOrigins, validateImageFile, validateVideoFile } from "./media/rules";
@@ -75,14 +75,15 @@ export const servableImage = internalQuery({
     if (assetId === null) return null;
     const key = servableImageKey(await ctx.db.get("media_assets", assetId));
     if (key === null) return null;
+    // An avatar or cover, or a public broadcast's thumbnail: anyone (media/publicImage.ts,
+    // the one rule chat's copied avatar IDs also use).
+    if (await isPublicImage(ctx, assetId)) return { key, cache: "public" };
     const attachment = await ctx.db
       .query("post_media")
       .withIndex("by_asset", (q) => q.eq("assetId", assetId))
       .first();
     if (attachment === null) {
-      // A restricted broadcast's thumbnail (live/thumbnails.ts) needs its token too.
-      // media/publicImage.ts `isPublicImage` mirrors this branch for copied avatar IDs.
-      if (!(await thumbnailNeedsToken(ctx, assetId))) return { key, cache: "public" };
+      // A restricted broadcast's thumbnail (live/thumbnails.ts) needs its token.
       return (await isPostImageToken(assetId, args.token)) ? { key, cache: "private" } : null;
     }
     const post = await ctx.db.get("posts", attachment.postId);

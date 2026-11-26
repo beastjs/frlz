@@ -20,20 +20,23 @@ export const CHAT_LINE_BREAKS_MAX = 4;
 // eslint-disable-next-line no-control-regex
 const STRIPPED = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
-// What doesn't count as something to read on its own: whitespace, combining marks, the
-// emoji joiner and variation selectors, and characters drawn blank (Braille blank, the
-// Hangul fillers, the Mongolian vowel separator, the combining grapheme joiner).
-const NOT_VISIBLE = /[\s\p{M}\u034F\u115F\u1160\u180E\u200D\u2800\u3164\uFE00-\uFE0F\uFFA0]/gu;
+// What doesn't count as something to read on its own: whitespace, combining marks,
+// format characters (Cf: soft hyphens, the Arabic letter mark, tag characters, the emoji
+// joiner), variation selectors, and characters drawn blank (Braille blank, the Hangul
+// fillers, the Mongolian vowel separator, the combining grapheme joiner). They stay in
+// the text (a flag needs its tags); they just can't be all there is.
+const NOT_VISIBLE = /[\s\p{M}\p{Cf}\u034F\u115F\u1160\u180E\u2800\u3164\uFE00-\uFE0F\uFFA0]/gu;
 
 /**
- * `raw` as it is stored: line breaks unified, tabs spaced, control and zero-width
+ * `raw` as it is stored: line breaks unified (U+2028 and U+2029 included), tabs spaced, control and zero-width
  * characters removed, space around line breaks dropped, blank lines collapsed to one,
  * trimmed, and at most CHAT_LINE_BREAKS_MAX line breaks (later lines join the last one,
  * with spaces), so one message can't flood the chat with empty lines.
  */
 export function cleanChatContent(raw: string): string {
   const text = raw
-    .replace(/\r\n?/g, "\n")
+    // CRLF, CR and the Unicode line and paragraph separators are all one line break.
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
     .replace(/\t/g, " ")
     .replace(STRIPPED, "")
     .replace(/[^\S\n]*\n[^\S\n]*/g, "\n")

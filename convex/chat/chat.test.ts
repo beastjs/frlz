@@ -617,3 +617,27 @@ describe("chat content rules", () => {
     expect(chatContentProblem("ok")).toBeNull();
   });
 });
+
+describe("chat content rules (round 2)", () => {
+  test("U+2028 and U+2029 are line breaks too, so they can't get past the cap", () => {
+    expect(cleanChatContent("a b c")).toBe("a\nb\nc");
+    expect(cleanChatContent(`1${" ".repeat(50)}2 3 4 5 6`)).toBe("1\n\n2\n3\n4 5 6");
+  });
+  test("invisible format characters alone are not visible text", () => {
+    for (const blank of ["­­", "؜", "\u{E0067}\u{E0062}\u{E007F}", "­⠀\u{E0020}"]) {
+      expect(hasVisibleText(cleanChatContent(blank))).toBe(false);
+      expect(chatContentProblem(cleanChatContent(blank))).toBe("Write a message first.");
+    }
+    // The England flag: a black flag plus tag characters. Still visible.
+    const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    expect(cleanChatContent(england)).toBe(england);
+    expect(hasVisibleText(england)).toBe(true);
+    expect(hasVisibleText("co­op")).toBe(true);
+  });
+  test("a send of only format characters is refused", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    expect(await errorCode(send(viewer.as, sessionId, "­؜\u{E0041}"))).toBe("VALIDATION");
+  });
+});

@@ -1,0 +1,58 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+
+  export interface ProfileLiveProps {
+    userId: Id<'users'>
+    username: string
+    isSelf: boolean
+  }
+
+import { api } from '../../../convex/_generated/api'
+import StatusPill from '@/components/live/StatusPill.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useNow } from '@/lib/clock'
+import { useQuery } from '@/lib/convex/hooks'
+import { watchPath } from '@/lib/live/status'
+import { sessionMeta, viewerCountLabel } from '@/lib/live/viewer'
+
+// The profile's Live tab: the broadcast on air now (live.liveNow, which asks the same
+// access rule as the watch page), else an empty state. Live: it appears and leaves with
+// the broadcast.
+props { userId, username, isSelf }: ProfileLiveProps
+
+setup
+  const live = useQuery(api.live.liveNow, { userId })
+  const now = useNow()
+
+if live === undefined
+  div(aria-busy={true} aria-label='Loading' className='min-h-40')
+elseif live === null
+  div(className='flex flex-col items-center px-6 py-16 text-center')
+    div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+      Icon(name='broadcast' size={22})
+    p(className='mt-4 text-sm font-medium') Not live right now
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{isSelf ? 'When you go live, viewers find your stream here.' : `When @${username} goes live, you can watch here.`}
+    if isSelf
+      Link(href='/creator/go-live' className={buttonClass('secondary', 'sm', 'mt-6')}) Go live
+else
+  div(className='p-4 transition-opacity duration-200 ease-out starting:opacity-0')
+    Link(href={watchPath(live.sessionId)} className='group block rounded-md outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.98] motion-reduce:active:scale-100')
+      div(className='relative aspect-video overflow-hidden rounded-md border border-border bg-surface')
+        if live.thumbnailUrl
+          img(src={live.thumbnailUrl} alt='' className='size-full object-cover')
+        else
+          div(className='grid size-full place-items-center bg-gradient-to-br from-surface-2 via-surface to-background text-muted-foreground')
+            Icon(name='broadcast' size={28})
+        div(className='pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-2')
+          StatusPill(status={live.status})
+          if viewerCountLabel(live.viewerCount)
+            span(className='rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white') #{viewerCountLabel(live.viewerCount)}
+      div(className='mt-3 flex items-center justify-between gap-3')
+        div(className='min-w-0')
+          p(className='line-clamp-2 break-words text-sm font-semibold leading-5') #{live.title}
+          p(className='text-xs text-muted-foreground') #{sessionMeta({ status: live.status, startedAt: live.startedAt, endedAt: null }, now)}
+        span(className={buttonClass('primary', 'sm', 'shrink-0 bg-live hover:bg-live/90')})
+          | Watch
+          Icon(name='arrow-right' size={14})

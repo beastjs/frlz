@@ -1,0 +1,25 @@
+module
+  import type { ProfileView } from '../../../convex/profiles/types'
+
+  export interface CreatorFollowProps {
+    creator: ProfileView
+    /** Signed out, Follow is a link to sign in that comes back here. */
+    signedIn: boolean
+  }
+
+import { api } from '../../../convex/_generated/api'
+import FollowButton from '@/components/follows/FollowButton.btsx'
+import { useQuery } from '@/lib/convex/hooks'
+import { useFollow } from '@/lib/graph/useFollow'
+
+// Follow for the creator on the watch page: the profile's FollowButton, so Following,
+// Requested (a private account) and Unfollow work the same everywhere. A follow that opens
+// a followers-only broadcast flips the page to the player by itself (getForViewer is live).
+props { creator, signedIn }: CreatorFollowProps
+
+setup
+  const relationship = useQuery(api.follows.relationship, creator.isSelf ? 'skip' : { userId: creator.userId })
+  const follow = useFollow(creator, relationship?.state)
+
+if !creator.isSelf && follow.state !== undefined && follow.state !== 'blocked'
+  FollowButton(username={creator.username} isPrivate={creator.isPrivate} state={follow.state} signedIn={signedIn} onPress={follow.press} className='mb-0')

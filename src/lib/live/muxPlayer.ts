@@ -1,0 +1,50 @@
+// Mux Player is a large web component (hls.js, media-chrome), so it loads only when a
+// watch page needs it: this dynamic import is its own chunk, never in the main bundle.
+// Loading registers the <mux-player> custom element.
+
+let loading: Promise<void> | null = null
+
+/** Loads and registers <mux-player> once. A failed load can be retried. */
+export function loadMuxPlayer(): Promise<void> {
+  if (loading === null) {
+    loading = import('@mux/mux-player').then(
+      () => undefined,
+      (error: unknown) => {
+        loading = null
+        throw error
+      },
+    )
+  }
+  return loading
+}
+
+/** The `<mux-player>` properties this app sets (attributes are used for the rest). */
+export interface MuxPlayerTokens {
+  playback: string
+  thumbnail: string
+  storyboard: string
+}
+
+/** Attribute name → value for a player; `null` removes the attribute. */
+export function playerAttributes(opts: {
+  playbackId: string
+  streamType: 'live' | 'on-demand'
+  title: string
+  accentColor: string | null
+  tokens: MuxPlayerTokens | null
+}): Record<string, string | null> {
+  return {
+    'stream-type': opts.streamType,
+    'metadata-video-title': opts.title,
+    'accent-color': opts.accentColor,
+    // Live joins at once (muted if the browser won't allow sound); a replay waits for Play.
+    autoplay: opts.streamType === 'live' ? 'any' : null,
+    playsinline: '',
+    'disable-cookies': '',
+    'playback-token': opts.tokens?.playback ?? null,
+    'thumbnail-token': opts.tokens?.thumbnail ?? null,
+    'storyboard-token': opts.tokens?.storyboard ?? null,
+    // Last, so the tokens are in place before the first request.
+    'playback-id': opts.playbackId,
+  }
+}

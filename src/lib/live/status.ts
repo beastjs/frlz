@@ -99,12 +99,9 @@ export function livePostSummary(
   return { status: live.status, meta: streamed, action: replayReady ? 'Watch replay' : null }
 }
 
-/**
- * Where a live card's Watch goes. The Live page for now: Task 15 adds the watch page and
- * points this at the session.
- */
-export function watchPath(_sessionId: string): string {
-  return '/live'
+/** Where a live card's Watch goes: the session's watch page (`/live/:sessionId`), live or replay. */
+export function watchPath(sessionId: string): string {
+  return `/live/${encodeURIComponent(sessionId)}`
 }
 
 /** The parts of a SessionView the Go Live page announces. */

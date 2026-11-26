@@ -1,0 +1,171 @@
+module
+  import type { Id } from '../../convex/_generated/dataModel'
+  import type { ViewerPhase } from '../../convex/live/types'
+
+  const NOTICE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+  // A state that replaces another (loading → player, live → replay notice) fades in:
+  // 200 ms, opacity only, so reduced motion needs nothing different.
+  const ENTER_CLASS = 'transition-opacity duration-200 ease-out starting:opacity-0'
+
+  const PHASE_SPOKEN: Record<ViewerPhase, string> = {
+    upcoming: 'The broadcast hasn’t started yet.',
+    live: 'The broadcast is live.',
+    replay: 'The broadcast has ended. The replay is ready to play.',
+    replay_processing: 'The broadcast has ended. The replay is being prepared.',
+    replay_unavailable: 'The broadcast has ended.',
+  }
+
+import { useEffect, useRef, useState } from 'octane'
+import { api } from '../../convex/_generated/api'
+import CreatorFollow from '@/components/live/CreatorFollow.btsx'
+import MuxPlayer from '@/components/live/MuxPlayer.btsx'
+import StatusPill from '@/components/live/StatusPill.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useNow } from '@/lib/clock'
+import { useQueryState } from '@/lib/convex/hooks'
+import { usePlaybackTokens } from '@/lib/live/usePlaybackTokens'
+import { deniedCopy, phaseNotice, sessionMeta, viewerCountLabel, viewerTitle } from '@/lib/live/viewer'
+import { setPageTitle } from '@/lib/pageTitle'
+import { profilePath } from '@/lib/profile/paths'
+import { useRoute } from '@/lib/router'
+import { useSession } from '@/stores/session'
+
+// /live/:sessionId — watching a broadcast (PLAN §6): the video, the creator with Follow,
+// the title and status, then chat (Task 17). live.getForViewer is live, so the page follows
+// the broadcast from Starting soon to live to its replay, and an unfollow, a ban or a
+// visibility change takes the player away at once.
+// - Public playback plays the public ID; anything else plays signed, with tokens from
+//   live.getPlaybackToken (usePlaybackTokens), refreshed before they run out.
+// - Denied: the creator's card and why, with Follow for a followers-only broadcast.
+// - Null (missing, private, a block): one neutral "isn't available", whatever the cause.
+setup
+  const { params } = useRoute()
+  const sessionId = (params.sessionId ?? '') as Id<'live_stream_sessions'>
+  const { me } = useSession()
+  const signedIn = me !== null
+  const query = useQueryState(api.live.getForViewer, { sessionId })
+  // A malformed ID fails argument validation: the same as a missing broadcast.
+  const result = query.error !== null ? null : query.value
+  const granted = result?.access === 'granted' ? result : null
+  const playback = granted?.playback ?? null
+  const signedKey = playback?.kind === 'signed' ? `${granted?.phase}` : null
+  const tokens = usePlaybackTokens(sessionId, signedKey)
+  const now = useNow()
+  const notice = granted ? phaseNotice(granted.phase) : null
+  const title = granted ? viewerTitle(granted.session.title, granted.creator.displayName) : null
+
+  useEffect(() => {
+    setPageTitle(title)
+    return () => setPageTitle(null)
+  }, [title])
+
+  // One polite live region: what changed while watching, never the state the page loaded in.
+  const [spoken, setSpoken] = useState('')
+  const previousPhase = useRef<ViewerPhase | null | undefined>(undefined)
+  const phase = granted?.phase ?? null
+  useEffect(() => {
+    if (result === undefined) return
+    const before = previousPhase.current
+    previousPhase.current = phase
+    if (before !== undefined && before !== phase && phase !== null) setSpoken(PHASE_SPOKEN[phase])
+  }, [result === undefined, phase])
+
+fragment
+  p(role='status' aria-live='polite' aria-atomic='true' className='sr-only') #{spoken}
+  if result === undefined
+    fragment
+      PageHeader(title='Live')
+      div(aria-hidden={true})
+        div(className='aspect-video w-full animate-pulse bg-surface motion-reduce:animate-none')
+        div(className='flex items-center gap-3 px-4 py-4')
+          div(className='size-10 rounded-full bg-surface')
+          div(className='flex flex-col gap-2')
+            div(className='h-3 w-32 rounded-sm bg-surface')
+            div(className='h-3 w-20 rounded-sm bg-surface')
+  elseif result === null
+    fragment
+      PageHeader(title='Live')
+      section(className='flex flex-col items-center px-6 py-20 text-center')
+        div(className={NOTICE_ICON_CLASS})
+          Icon(name='broadcast' size={22})
+        p(className='mt-4 text-sm font-medium') This broadcast isn't available
+        p(className='mt-1 max-w-xs text-sm text-muted-foreground') It may have been removed, or you don't have access to it.
+        Link(href='/live' className={buttonClass('secondary', 'sm', 'mt-6')}) See who's live
+  elseif result.access === 'denied'
+    fragment
+      PageHeader(title='Live')
+      section(className={`flex flex-col items-center px-6 py-16 text-center ${ENTER_CLASS}`})
+        Link(href={profilePath(result.creator.username)} className='flex flex-col items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent')
+          Avatar(src={result.creator.avatarUrl} name={result.creator.displayName} size='lg' decorative={true})
+          span(className='text-sm font-semibold') #{result.creator.displayName}
+          span(className='-mt-1.5 text-xs text-muted-foreground') #{`@${result.creator.username}`}
+        div(className={`mt-6 ${NOTICE_ICON_CLASS}`})
+          Icon(name={deniedCopy(result.reason, result.creator.username).icon} size={22})
+        p(className='mt-4 text-sm font-medium') #{deniedCopy(result.reason, result.creator.username).title}
+        p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{deniedCopy(result.reason, result.creator.username).body}
+        if result.reason === 'followers_only'
+          div(className='mt-6')
+            CreatorFollow(creator={result.creator} signedIn={signedIn})
+  else
+    fragment
+      PageHeader(title={result.session.title})
+        if result.isCreator
+          Link(href='/creator/go-live' className={buttonClass('secondary', 'sm')}) Manage
+      section(aria-label='Video' className='relative aspect-video w-full overflow-hidden bg-black')
+        if playback !== null && (playback.kind === 'public' || tokens.value !== null)
+          div(className={`size-full ${ENTER_CLASS}`})
+            MuxPlayer(
+              ~ playbackId={playback.kind === 'public' ? playback.playbackId : tokens.value!.playbackId}
+              ~ streamType={playback.streamType}
+              ~ title={result.session.title}
+              ~ tokens={playback.kind === 'public' ? null : tokens.value!.tokens}
+              ~ )
+        elseif playback !== null && tokens.error !== null
+          div(className='grid size-full place-items-center p-6 text-center')
+            div(className='flex max-w-xs flex-col items-center gap-2 text-sm text-white/70')
+              Icon(name='circle-alert' size={20})
+              p #{tokens.error}
+        elseif playback !== null
+          div(className='grid size-full place-items-center text-white/70')
+            Spinner(size={20} label='Loading the player')
+        elseif notice !== null
+          div(className={`relative grid size-full place-items-center p-6 text-center ${ENTER_CLASS}`})
+            if result.session.thumbnailUrl
+              img(src={result.session.thumbnailUrl} alt='' className='absolute inset-0 size-full object-cover opacity-30')
+            div(className='relative flex max-w-xs flex-col items-center gap-2')
+              span(className='grid size-10 place-items-center rounded-full bg-white/10 text-white')
+                Icon(name={notice.icon} size={18})
+              p(className='text-sm font-medium text-white') #{notice.title}
+              p(className='text-sm text-white/70') #{notice.body}
+        if result.phase === 'live'
+          div(className='pointer-events-none absolute left-3 top-3')
+            StatusPill(status={result.session.status})
+      div(className='px-4 pb-4 pt-3')
+        div(className='flex items-center justify-between gap-3')
+          Link(href={profilePath(result.creator.username)} className='flex min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent')
+            Avatar(src={result.creator.avatarUrl} name={result.creator.displayName} size='md' decorative={true})
+            span(className='flex min-w-0 flex-col')
+              span(className='truncate text-sm font-semibold') #{result.creator.displayName}
+              span(className='truncate text-xs text-muted-foreground') #{`@${result.creator.username}`}
+          CreatorFollow(creator={result.creator} signedIn={signedIn})
+        h2(className='mt-3 break-words text-base font-semibold leading-6') #{result.session.title}
+        div(className='mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground')
+          if result.phase !== 'live'
+            StatusPill(status={result.phase === 'replay' ? 'replay' : result.session.status})
+          span #{sessionMeta(result.session, now)}
+          if result.phase === 'live' && viewerCountLabel(result.session.viewerCount)
+            fragment
+              span(aria-hidden={true}) ·
+              span #{viewerCountLabel(result.session.viewerCount)}
+        if result.session.description
+          p(className='mt-3 whitespace-pre-line break-words text-sm leading-6 text-foreground/90') #{result.session.description}
+      section(aria-labelledby='live-chat-heading' className='border-t border-border px-4 py-5')
+        h2#live-chat-heading(className='text-sm font-semibold') Chat
+        div(className='mt-3 flex items-center gap-3 rounded-md border border-dashed border-border px-4 py-6 text-sm text-muted-foreground')
+          Icon(name='message-circle' size={18})
+          p Live chat is coming soon.

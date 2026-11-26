@@ -17,8 +17,8 @@ import { cn } from '@/lib/utils'
 import StatusPill from './StatusPill.btsx'
 
 // The broadcast strip on a live announcement or replay card: its state (the same pill as
-// Go Live, pulsing only while live), a short line, and Watch. Watch goes to the Live page
-// until the watch page arrives (Task 15). Nothing for other posts.
+// Go Live, pulsing only while live), a short line, and Watch. Watch opens the
+// broadcast's watch page (/live/:sessionId), live or replay. Nothing for other posts.
 props { type, live }: LivePostBlockProps
 
 setup

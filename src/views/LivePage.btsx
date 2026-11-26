@@ -1,3 +1,50 @@
-import PlaceholderPage from './PlaceholderPage.btsx'
+module
+  const PAGE_SIZE = 12
 
-PlaceholderPage(title='Live' icon='broadcast' message='Streams that are live right now will show up here.')
+import { api } from '../../convex/_generated/api'
+import LiveCard from '@/components/live/LiveCard.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useNow } from '@/lib/clock'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// /live — what's live right now (live.listLive): public broadcasts on air, most watched
+// first, leaving out creators you can't see. Live, so a stream that starts or ends
+// appears or leaves without a reload. One column on a phone, two from `sm`.
+setup
+  const streams = usePaginatedQuery(api.live.listLive, {}, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(streams.status, streams.loadMore, PAGE_SIZE)
+  const view = listView(streams.status, streams.results.length)
+  const now = useNow()
+
+PageHeader(title='Live')
+if view === 'loading'
+  div(aria-busy={true} aria-label='Loading live streams' className='grid gap-x-4 gap-y-6 p-4 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0 sm:grid-cols-2')
+    each item in [0, 1, 2, 3] key item
+      div(className='motion-safe:animate-pulse')
+        div(className='aspect-video rounded-md bg-surface-2')
+        div(className='mt-2.5 flex gap-2.5')
+          div(className='size-8 shrink-0 rounded-full bg-surface-2')
+          div(className='flex-1')
+            div(className='h-4 w-3/4 rounded-sm bg-surface-2')
+            div(className='mt-1.5 h-3 w-1/3 rounded-sm bg-surface-2')
+elseif view === 'empty'
+  section(className='flex flex-col items-center px-6 py-20 text-center')
+    div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+      Icon(name='broadcast' size={22})
+    p(className='mt-4 text-sm font-medium') Nobody's live right now
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') Streams show up here the moment they start. Check back soon, or start your own.
+    Link(href='/creator/go-live' className={buttonClass('secondary', 'sm', 'mt-6')}) Go live
+else
+  ul(aria-label='Live streams' className='grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2')
+    each card in streams.results key card.sessionId
+      li(className='min-w-0')
+        LiveCard(card={card} now={now})
+div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+  if streams.status === 'loadingMore' && streams.results.length > 0
+    Spinner(size={16})

@@ -1,0 +1,46 @@
+module
+  import type { LiveCard as LiveCardData } from '../../../convex/live/types'
+
+  export interface LiveCardProps {
+    card: LiveCardData
+    /** Relative times ("Started 12 min ago") as of this moment. */
+    now: number
+  }
+
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { watchPath } from '@/lib/live/status'
+import { sessionMeta, viewerCountLabel } from '@/lib/live/viewer'
+import StatusPill from './StatusPill.btsx'
+
+// One stream on the /live grid: its thumbnail (16:9) with the live pill and viewer count
+// on it, then the title and the creator. The whole card is one link to the watch page.
+// The thumbnail lifts a little on hover (Tailwind's hover only fires where a pointer hovers); pressing scales
+// the card down slightly. Reduced motion keeps both still.
+props { card, now }: LiveCardProps
+
+setup
+  const viewers = viewerCountLabel(card.viewerCount)
+
+Link(
+  ~ href={watchPath(card.sessionId)}
+  ~ aria-label={`${card.title}, ${card.creator.displayName} is live`}
+  ~ className='group block rounded-md outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.98] motion-reduce:active:scale-100'
+  ~ )
+  div(className='relative aspect-video overflow-hidden rounded-md border border-border bg-surface')
+    if card.thumbnailUrl
+      img(src={card.thumbnailUrl} alt='' loading='lazy' className='size-full object-cover transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.03]')
+    else
+      div(className='grid size-full place-items-center bg-gradient-to-br from-surface-2 via-surface to-background text-muted-foreground')
+        Icon(name='broadcast' size={28})
+    div(className='pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-2')
+      StatusPill(status={card.status})
+      if viewers
+        span(className='rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white') #{viewers}
+  div(className='mt-2.5 flex min-w-0 gap-2.5')
+    Avatar(src={card.creator.avatarUrl} name={card.creator.displayName} size='sm' decorative={true})
+    div(className='min-w-0')
+      p(className='line-clamp-2 break-words text-sm font-semibold leading-5') #{card.title}
+      p(className='truncate text-xs text-muted-foreground') #{card.creator.displayName}
+      p(className='truncate text-xs text-muted-foreground') #{sessionMeta({ status: card.status, startedAt: card.startedAt, endedAt: null }, now)}

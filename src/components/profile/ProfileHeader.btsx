@@ -22,10 +22,12 @@ import { buttonClass } from '@/components/ui/variants'
 import { useQuery, useQueryState } from '@/lib/convex/hooks'
 import { countNoun, followsPath, followsYou, REQUESTS_PATH } from '@/lib/graph/follow'
 import { useFollow } from '@/lib/graph/useFollow'
+import { watchPath } from '@/lib/live/status'
 import { displayUrl } from '@/lib/profile/display'
 import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
 
-// Cover, avatar overlapping it, names, bio, website and live counts. Your own profile
+// Cover, avatar overlapping it (ringed in the live colour with a Live tag, linking to the
+// broadcast, while they are live and you may watch), names, bio, website and live counts. Your own profile
 // gets Edit profile (and Requests while someone is waiting); other people's get Follow
 // and the ⋯ menu. Follower and following counts open their lists when you may see them.
 // The page's h1 (PageHeader) already carries the display name, so the name here is not
@@ -34,6 +36,8 @@ props { profile, signedIn, relationship }: ProfileHeaderProps
 
 setup
   const counts = useQuery(api.follows.counts, { userId: profile.userId })
+  // Only when the viewer may watch it: a followers-only broadcast shows no badge to others.
+  const liveNow = useQuery(api.live.liveNow, { userId: profile.userId })
   const postCount = useQuery(api.posts.count, { userId: profile.userId })
   const follow = useFollow(profile, relationship?.state)
   // Optional: if it fails (a suspended account, say), the button just stays hidden.
@@ -49,7 +53,12 @@ section(aria-label='Profile')
       img(src={profile.coverUrl} alt='' className='size-full object-cover')
   div(className='px-4')
     div(className='-mt-10 flex items-end justify-between gap-3 sm:-mt-12')
-      Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
+      if liveNow
+        Link(href={watchPath(liveNow.sessionId)} aria-label={`@${profile.username} is live now. Watch`} className='group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-background')
+          Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 outline-2 outline-offset-4 outline-live ring-4 ring-background sm:size-24')
+          span(className='absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-sm bg-live px-1.5 py-0.5 text-2xs font-bold uppercase leading-none tracking-wide text-accent-foreground ring-2 ring-background transition-transform duration-150 ease-out group-active:scale-[0.97] motion-reduce:group-active:scale-100') Live
+      else
+        Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
       if profile.isSelf
         div(className='flex items-end gap-2')
           if hasRequests

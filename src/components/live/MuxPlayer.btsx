@@ -1,0 +1,76 @@
+module
+  import type { StreamType } from '../../../convex/live/types'
+  import type { MuxPlayerTokens } from '@/lib/live/muxPlayer'
+
+  export interface MuxPlayerProps {
+    playbackId: string
+    streamType: StreamType
+    /** For Mux Data and assistive tech; the page shows the title itself. */
+    title: string
+    /** Signed playback: the three tokens from live.getPlaybackToken. Null for public playback. */
+    tokens: MuxPlayerTokens | null
+  }
+
+import { useEffect, useEffectEvent, useRef, useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import { loadMuxPlayer, playerAttributes } from '@/lib/live/muxPlayer'
+
+// <mux-player> (adaptive playback, PiP, fullscreen, the quality menu), loaded on demand
+// as its own chunk. The element is made here rather than in the template: it exists only
+// once its script has loaded, and its attributes are set in order (tokens before the
+// playback ID). A new playback ID or stream type makes a fresh player; fresh tokens are
+// set on the running one. Leaving the page (or losing access, which unmounts this)
+// removes it, so playback stops at once.
+props { playbackId, streamType, title, tokens }: MuxPlayerProps
+
+setup
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const playerRef = useRef<HTMLElement | null>(null)
+  // Keyed by playback ID, so a new one gets a fresh try.
+  const [failedFor, setFailedFor] = useState<string | null>(null)
+  const failed = failedFor === playbackId
+
+  // The latest props, read when the player is made and whenever tokens are refreshed.
+  const apply = useEffectEvent((element: HTMLElement) => {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--live').trim()
+    const attrs = playerAttributes({ playbackId, streamType, title, accentColor: accent === '' ? null : accent, tokens })
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === null) element.removeAttribute(name)
+      else if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+    }
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    loadMuxPlayer().then(
+      () => {
+        const host = hostRef.current
+        if (cancelled || host === null) return
+        const element = document.createElement('mux-player')
+        element.className = 'block size-full'
+        apply(element)
+        host.replaceChildren(element)
+        playerRef.current = element
+      },
+      () => {
+        if (!cancelled) setFailedFor(playbackId)
+      },
+    )
+    return () => {
+      cancelled = true
+      playerRef.current?.remove()
+      playerRef.current = null
+    }
+  }, [playbackId, streamType])
+
+  useEffect(() => {
+    if (playerRef.current !== null) apply(playerRef.current)
+  }, [tokens, title])
+
+div(className='relative size-full')
+  div(ref={hostRef} className='size-full')
+  if failed
+    div(className='absolute inset-0 grid place-items-center p-6 text-center')
+      div(className='flex flex-col items-center gap-2 text-sm text-muted-foreground')
+        Icon(name='circle-alert' size={20})
+        p The player couldn't load. Check your connection and reload the page.

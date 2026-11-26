@@ -82,6 +82,17 @@ describe('pillAfterRows', () => {
     expect(pillAfterRows(shown, rowsOf('x', 'y'), AWAY).state.unseen).toBe(1)
   })
 
+  test('the kept count survives the next update', () => {
+    // 'n' is new; then everything you saw goes, leaving 'n' and an older 'x'.
+    const shown = arrive(rowsOf('b', 'a'), rowsOf('n', 'b', 'a'), AWAY)
+    const kept = pillAfterRows(shown, rowsOf('n', 'x'), AWAY).state
+    expect(kept.unseen).toBe(1)
+    // The next update (a reaction count changed, nothing moved) must not clear it.
+    expect(pillAfterRows(kept, rowsOf('n', 'x'), AWAY).state.unseen).toBe(1)
+    // And a new arrival adds to it.
+    expect(pillAfterRows(kept, rowsOf('m', 'n', 'x'), AWAY).state.unseen).toBe(2)
+  })
+
   test('a new post that is deleted again comes off the count', () => {
     const shown = arrive(rowsOf('a'), rowsOf('m', 'n', 'a'), AWAY)
     expect(pillAfterRows(shown, rowsOf('m', 'a'), AWAY).state.unseen).toBe(1)

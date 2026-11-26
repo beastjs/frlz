@@ -25,6 +25,8 @@ export const FEED_ROW_ATTRIBUTE = 'data-feed-row'
 const HEADER_HEIGHT = 56
 /** No scroll event for this long (and no finger down): the scroll has settled. */
 const SETTLE_MS = 150
+/** A finger down this long without the page moving no longer holds rows back. */
+const STUCK_TOUCH_MS = 3000
 
 /** Calls `onScroll` at most once a frame while the page scrolls. */
 function useWindowScroll(onScroll: () => void): void {
@@ -50,9 +52,14 @@ function useWindowScroll(onScroll: () => void): void {
  * Whether the page is scrolling right now: a finger on the screen, or scroll events in
  * the last SETTLE_MS (iOS momentum, a smooth scroll, a wheel). `onSettle` runs when it
  * stops (`scrollend` where the browser has it, else the quiet period).
+ *
+ * Fingers are tracked with window pointer events (touch only): unlike touch events, a
+ * pointerup still reaches the window when the touched element was removed meanwhile. As a
+ * safety net, a new single-finger touch starts the count afresh, and a finger that hasn't
+ * moved the page for STUCK_TOUCH_MS no longer counts.
  */
 function useScrollActivity(onSettle: () => void): () => boolean {
-  const activity = useRef({ lastScroll: Number.NEGATIVE_INFINITY, touching: false })
+  const activity = useRef({ lastScroll: Number.NEGATIVE_INFINITY, touches: new Set<number>(), lastTouch: Number.NEGATIVE_INFINITY })
   const settle = useEffectEvent(onSettle)
   useEffect(() => {
     const state = activity.current
@@ -60,7 +67,7 @@ function useScrollActivity(onSettle: () => void): () => boolean {
     const settleLater = () => {
       clearTimeout(timer)
       timer = setTimeout(() => {
-        if (!state.touching) settle()
+        if (state.touches.size === 0) settle()
       }, SETTLE_MS)
     }
     const onScroll = () => {
@@ -68,37 +75,41 @@ function useScrollActivity(onSettle: () => void): () => boolean {
       settleLater()
     }
     const onScrollEnd = () => {
-      if (state.touching) return
+      if (state.touches.size > 0) return
       clearTimeout(timer)
       state.lastScroll = Number.NEGATIVE_INFINITY
       settle()
     }
-    const onTouchStart = () => {
-      state.touching = true
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return
+      if (event.isPrimary) state.touches.clear()
+      state.touches.add(event.pointerId)
+      state.lastTouch = performance.now()
     }
-    const onTouchEnd = (event: TouchEvent) => {
-      if (event.touches.length > 0) return
-      state.touching = false
-      settleLater()
+    const onPointerUp = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' || !state.touches.delete(event.pointerId)) return
+      if (state.touches.size === 0) settleLater()
     }
     const options = { passive: true }
     window.addEventListener('scroll', onScroll, options)
     window.addEventListener('scrollend', onScrollEnd, options)
-    window.addEventListener('touchstart', onTouchStart, options)
-    window.addEventListener('touchend', onTouchEnd, options)
-    window.addEventListener('touchcancel', onTouchEnd, options)
+    window.addEventListener('pointerdown', onPointerDown, options)
+    window.addEventListener('pointerup', onPointerUp, options)
+    window.addEventListener('pointercancel', onPointerUp, options)
     return () => {
       clearTimeout(timer)
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('scrollend', onScrollEnd)
-      window.removeEventListener('touchstart', onTouchStart)
-      window.removeEventListener('touchend', onTouchEnd)
-      window.removeEventListener('touchcancel', onTouchEnd)
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
     }
   }, [])
   return useCallback(() => {
     const state = activity.current
-    return state.touching || performance.now() - state.lastScroll < SETTLE_MS
+    const now = performance.now()
+    const touching = state.touches.size > 0 && now - Math.max(state.lastTouch, state.lastScroll) < STUCK_TOUCH_MS
+    return touching || now - state.lastScroll < SETTLE_MS
   }, [])
 }
 
@@ -209,6 +220,17 @@ export function useNewPostsPill(rows: readonly FeedRow[], feed: FeedList<unknown
   const latestRows = useRef(rows)
   const [unseen, setUnseen] = useState(0)
   const [announcement, setAnnouncement] = useState('')
+  const announceFrame = useRef(0)
+
+  // Cleared first, then set on the next frame, so the same words twice ("New post from
+  // Ana", again) are announced twice: a live region only speaks when its text changes.
+  const announce = useCallback((text: string) => {
+    cancelAnimationFrame(announceFrame.current)
+    setAnnouncement('')
+    announceFrame.current = requestAnimationFrame(() => setAnnouncement(text))
+  }, [])
+
+  useEffect(() => () => cancelAnimationFrame(announceFrame.current), [])
 
   const apply = useCallback((next: PillState) => {
     pill.current = next
@@ -222,8 +244,8 @@ export function useNewPostsPill(rows: readonly FeedRow[], feed: FeedList<unknown
     const { state, arrived } = pillAfterRows(pill.current, rows, window.scrollY)
     apply(state)
     const text = newPostsAnnouncement(arrived, state.unseen)
-    if (text !== null) setAnnouncement(text)
-  }, [rows, apply])
+    if (text !== null) announce(text)
+  }, [rows, apply, announce])
 
   useWindowScroll(() => {
     const next = pillAfterScroll(pill.current, latestRows.current, window.scrollY)
@@ -238,9 +260,11 @@ export function useNewPostsPill(rows: readonly FeedRow[], feed: FeedList<unknown
 
   const jumpToTop = () => {
     const firstNew = latestRows.current.find((row) => pill.current.counted.has(row.postId))?.postId
-    apply(pillSeen(latestRows.current))
+    // Focus leaves the pill before it hides (else its "hid while focused" fallback would
+    // move focus a second time): show the rows, focus the first new one, then clear.
     feed.showAll()
     focusRow(firstNew)
+    apply(pillSeen(latestRows.current))
     scrollToTop()
   }
 

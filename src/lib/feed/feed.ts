@@ -54,7 +54,10 @@ export function pillAfterRows(state: PillState, rows: readonly FeedRow[], scroll
   if (state.seen.size === 0) return { state: pillSeen(rows), arrived: [] }
   const index = rows.findIndex((row) => state.seen.has(row.postId))
   if (index === -1) {
-    return { state: { seen: new Set(rows.map((row) => row.postId)), counted: state.counted, unseen: state.unseen }, arrived: [] }
+    // Treat the rows left as seen, except the new ones being counted (else the next update
+    // would find them "seen" above nothing and clear the pill).
+    const seen = new Set(rows.filter((row) => !state.counted.has(row.postId)).map((row) => row.postId))
+    return { state: { seen, counted: state.counted, unseen: state.unseen }, arrived: [] }
   }
   const above = rows.slice(0, index).filter((row) => !row.author.isSelf)
   const arrived = above.filter((row) => !state.counted.has(row.postId))

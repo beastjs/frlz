@@ -1,0 +1,161 @@
+module
+  import type { PostView } from '../../../convex/posts/types'
+
+  export interface PostVideoProps {
+    /** A video post (the card shown, so a repost's original). */
+    post: PostView
+    /** Asks to delete the post (a failed video's Delete). */
+    onDelete?: () => void
+  }
+
+  const BOX_CLASS = 'relative mt-3 w-full overflow-hidden rounded-md border border-border bg-sunken'
+  // The player, and the processing notice, arrive with a short fade so they don't flash in.
+  // Opacity only, so reduced motion needs no variant.
+  const FADE_IN_CLASS = 'opacity-100 transition-opacity duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0'
+  // 32 px to the eye; the ::after hit area makes it 44 px. It shows and hides with a 150 ms
+  // fade (state indication: sound is off). Press feedback is a small scale, dropped under reduced motion.
+  const SOUND_CLASS = 'absolute left-3 top-3 z-10 flex h-8 items-center gap-1.5 rounded-full bg-black/65 px-3 text-[13px] font-medium text-white outline-none transition-[opacity,transform,background-color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white active:scale-[0.97] motion-reduce:active:scale-100 data-[hidden]:pointer-events-none data-[hidden]:opacity-0'
+
+import { useEffect, useRef, useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import MuxPlayer from '@/components/live/MuxPlayer.btsx'
+import { useVideoPlaybackTokens } from '@/lib/live/usePlaybackTokens'
+import { AUTOPLAY_VISIBLE_SHARE, TOKEN_ROOT_MARGIN, autoplayPrefs, canAutoplay, cardAspectRatio, inlineVideoPlayback, videoCardState } from '@/lib/posts/inlineVideo'
+
+// A video post's video. Its author alone sees it while Mux processes it ("Processing…") or
+// after it failed (with Delete). Once published it is a Mux Player sized from the asset's
+// shape, so the card never jumps. Playback is signed-only: the card asks
+// posts.getVideoPlayback for tokens only when it comes near the viewport, and the player
+// (with its poster) appears only then. In view (at least half of it) it plays muted, out of
+// view it pauses, and only one video plays at a time; "Tap for sound" turns sound on.
+// Under reduced motion, or when the browser asks to save data, nothing plays by itself.
+props { post, onDelete }: PostVideoProps
+
+setup
+  const state = videoCardState(post.status)
+  const ratio = cardAspectRatio(post.video?.aspectRatio ?? null)
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const [near, setNear] = useState(false)
+  const [player, setPlayer] = useState<HTMLElement | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [muted, setMuted] = useState(true)
+  const tokens = useVideoPlaybackTokens(post.postId, state === 'playable' && near)
+
+  // Tokens (and with them the player) only once the card is near the viewport.
+  useEffect(() => {
+    const element = boxRef.current
+    if (element === null || state !== 'playable' || near) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true)
+      },
+      { rootMargin: TOKEN_ROOT_MARGIN },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [state, near])
+
+  // The player is muted from the start; it plays when at least half of it is in view (unless
+  // the person paused it, or asked for less motion or data), pauses when it leaves, and
+  // pauses whichever video played before it.
+  useEffect(() => {
+    const media = player as (HTMLElement & HTMLMediaElement) | null
+    const box = boxRef.current
+    if (media === null || box === null) return
+    media.muted = true
+    setMuted(true)
+    let pausingItself = false
+    let pausedByPerson = false
+    const pause = () => {
+      if (media.paused) return
+      pausingItself = true
+      media.pause()
+    }
+    const handle = { pause }
+    const onPlay = () => {
+      pausedByPerson = false
+      setPlaying(true)
+      inlineVideoPlayback.claim(handle)
+    }
+    const onPause = () => {
+      if (!pausingItself) pausedByPerson = true
+      pausingItself = false
+      setPlaying(false)
+    }
+    const onVolume = () => setMuted(media.muted)
+    media.addEventListener('play', onPlay)
+    media.addEventListener('pause', onPause)
+    media.addEventListener('volumechange', onVolume)
+    const autoplay = canAutoplay(autoplayPrefs())
+    let observer: IntersectionObserver | undefined
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1]
+          if (entry === undefined) return
+          if (entry.intersectionRatio >= AUTOPLAY_VISIBLE_SHARE) {
+            if (autoplay && !pausedByPerson && media.paused) void media.play()?.catch(() => {})
+          } else {
+            pause()
+          }
+        },
+        { threshold: [0, AUTOPLAY_VISIBLE_SHARE] },
+      )
+      observer.observe(box)
+    }
+    return () => {
+      observer?.disconnect()
+      media.removeEventListener('play', onPlay)
+      media.removeEventListener('pause', onPause)
+      media.removeEventListener('volumechange', onVolume)
+      inlineVideoPlayback.release(handle)
+    }
+  }, [player])
+
+  const turnSoundOn = () => {
+    const media = player as (HTMLElement & HTMLMediaElement) | null
+    if (media === null) return
+    media.muted = false
+    if (media.paused) void media.play()?.catch(() => {})
+  }
+
+if state === 'processing'
+  div(className={[BOX_CLASS, FADE_IN_CLASS, 'grid aspect-video place-items-center px-6 text-center']})
+    div(role='status' className='flex flex-col items-center gap-2')
+      Spinner(size={20} className='text-muted-foreground')
+      p(className='text-sm font-medium text-foreground') Processing…
+      p(className='text-sm text-muted-foreground') Only you can see this post until your video is ready.
+elseif state === 'failed'
+  div(className='mt-3 flex items-center gap-3 rounded-md border border-border bg-surface px-4 py-3 text-sm')
+    span(className='shrink-0 text-destructive')
+      Icon(name='circle-alert' size={16})
+    p(className='flex-1 text-foreground') This video couldn't be processed
+    if onDelete
+      Button(variant='ghost' size='sm' onClick={onDelete}) Delete
+else
+  div(ref={boxRef} className={BOX_CLASS} style={{ aspectRatio: String(ratio) }})
+    if tokens.value
+      fragment
+        div(className={['absolute inset-0', FADE_IN_CLASS]})
+          MuxPlayer(
+            ~ playbackId={tokens.value.playbackId}
+            ~ streamType='on-demand'
+            ~ title={`Video by @${post.author.username}`}
+            ~ tokens={tokens.value.tokens}
+            ~ loop={true}
+            ~ onPlayer={setPlayer}
+            ~ )
+        button(type='button' onClick={turnSoundOn} data-hidden={!(playing && muted) || undefined} aria-hidden={!(playing && muted) || undefined} tabIndex={playing && muted ? 0 : -1} className={SOUND_CLASS})
+          Icon(name='volume-x' size={15})
+          | Tap for sound
+    elseif tokens.error
+      div(className='absolute inset-0 grid place-items-center p-6 text-center')
+        div(className='flex flex-col items-center gap-2 text-sm text-muted-foreground')
+          Icon(name='circle-alert' size={20})
+          p #{tokens.error}

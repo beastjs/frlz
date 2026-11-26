@@ -10,13 +10,20 @@ module
   // where the picked image went. Reduced motion keeps the fade.
   const THUMB_CLASS = 'relative aspect-square overflow-hidden rounded-sm border border-border bg-surface-2 opacity-100 transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:scale-[0.96] starting:opacity-0 motion-reduce:starting:scale-100'
 
+  // The picked video settles in the same way as a thumbnail.
+  const VIDEO_TILE_CLASS = 'relative overflow-hidden rounded-md border border-border bg-black opacity-100 transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:scale-[0.96] starting:opacity-0 motion-reduce:starting:scale-100'
+
+  // A text button on the video's progress strip; the ::after hit area makes it 44 px tall.
+  const STRIP_BUTTON_CLASS = 'relative shrink-0 rounded-sm px-1.5 py-0.5 font-medium text-white outline-none transition-[transform,background-color] duration-150 ease-out after:absolute after:-inset-x-1 after:-inset-y-3 hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white active:scale-[0.97] motion-reduce:active:scale-100'
+
   // 28 px to the eye; the ::after hit area makes it 44 px.
   const REMOVE_CLASS = 'absolute right-1 top-1 grid size-7 place-items-center rounded-full bg-black/65 text-white outline-none transition-[transform,background-color] duration-150 ease-out after:absolute after:-inset-2 hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white active:scale-[0.97] motion-reduce:active:scale-100'
 
 import { useEffect, useReducer, useRef, useState } from 'octane'
 import type { PostVisibility } from '../../../convex/lib/validators'
 import { api } from '../../../convex/_generated/api'
-import { IMAGE_ACCEPT } from '../../../convex/media/rules'
+import type { Id } from '../../../convex/_generated/dataModel'
+import { IMAGE_ACCEPT, VIDEO_ACCEPT } from '../../../convex/media/rules'
 import { POST_MEDIA_MAX } from '../../../convex/posts/rules'
 import Icon from '@/lib/icons/Icon.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
@@ -25,10 +32,11 @@ import Dialog from '@/components/ui/Dialog.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { signInPath } from '@/lib/auth/guard'
-import { useMutation } from '@/lib/convex/hooks'
+import { useAction, useMutation } from '@/lib/convex/hooks'
 import { putWithProgress, uploadErrorMessage, uploadImage } from '@/lib/media/imageUpload'
+import { isVideoFile, uploadVideo, videoUploadErrorMessage } from '@/lib/media/videoUpload'
 import { shake } from '@/lib/motion'
-import { acceptImageFiles, composerImagesReducer, composerSummary, draftNeedsReset, postErrorMessage } from '@/lib/posts/composer'
+import { acceptImageFiles, composerImagesReducer, composerSummary, composerVideoReducer, draftNeedsReset, pickVideoProblem, postErrorMessage, uploadProgressLabel } from '@/lib/posts/composer'
 import { postPath } from '@/lib/posts/paths'
 import { ONBOARDING_PATH } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
@@ -38,8 +46,9 @@ import CharacterCount from './CharacterCount.btsx'
 import VisibilityPicker from './VisibilityPicker.btsx'
 
 // The Create dialog: text with a live character count, up to 10 images (each PUT to R2
-// with its own progress as soon as it's picked, the same pipeline as ImageUpload), an
-// audience, and Post. It stays mounted while closed, so closing keeps the draft and
+// with its own progress as soon as it's picked, the same pipeline as ImageUpload) or one
+// video (sent to Mux in chunks as soon as it's picked, with progress and Cancel; Post waits
+// for the last byte, then Mux processes it), an audience, and Post. It stays mounted while closed, so closing keeps the draft and
 // uploads keep going; posting clears it and opens the new post. Cmd/Ctrl+Enter posts.
 // The draft belongs to the account that wrote it: signing out or switching accounts
 // discards it (uploads stopped, previews released) before anyone else can see it.
@@ -53,21 +62,29 @@ setup
   const [text, setText] = useState('')
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   const [images, dispatch] = useReducer(composerImagesReducer, [])
+  const [video, dispatchVideo] = useReducer(composerVideoReducer, null)
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const videoInputRef = useRef<HTMLInputElement | null>(null)
   const formRef = useRef<HTMLFormElement | null>(null)
   // Whose draft this is (see draftNeedsReset).
   const draftOwner = useRef<string | null>(null)
   const uploads = useRef(new Map<string, AbortController>())
   const previews = useRef(new Map<string, string>())
+  // The video upload in flight (or finished but not yet posted): to stop it and, once Convex
+  // has made it, to tell the server it was cancelled.
+  const videoUpload = useRef<{ key: string; controller: AbortController; assetId: Id<'media_assets'> | null; previewUrl: string } | null>(null)
+  const createVideoUpload = useAction(api.media.createVideoUpload)
+  const cancelVideoUpload = useAction(api.media.cancelVideoUpload)
   const createUploadUrl = useMutation(api.media.createImageUploadUrl)
   const confirm = useMutation(api.media.confirmImageUpload)
   const createPost = useMutation(api.posts.create)
-  const summary = composerSummary(text, images, pending)
+  const summary = composerSummary(text, images, pending, video)
   const shownProblem = notice ?? summary.problem
   const full = images.length >= POST_MEDIA_MAX
+  const hasMedia = images.length > 0 || video !== null
 
   // Uploads stop and previews are released if the shell itself unmounts. (Signing out
   // doesn't unmount it: the effect below handles that.)
@@ -75,6 +92,8 @@ setup
     () => () => {
       for (const controller of uploads.current.values()) controller.abort()
       for (const url of previews.current.values()) URL.revokeObjectURL(url)
+      videoUpload.current?.controller.abort()
+      if (videoUpload.current !== null) URL.revokeObjectURL(videoUpload.current.previewUrl)
     },
     [],
   )
@@ -93,7 +112,73 @@ setup
       .finally(() => uploads.current.delete(key))
   }
 
+  const startVideo = (file: File) => {
+    const problem = pickVideoProblem(file, images.length, video !== null)
+    setNotice(problem)
+    if (problem !== null) {
+      shake(formRef.current)
+      return
+    }
+    const key = crypto.randomUUID()
+    const controller = new AbortController()
+    const previewUrl = URL.createObjectURL(file)
+    const current = { key, controller, assetId: null as Id<'media_assets'> | null, previewUrl }
+    videoUpload.current = current
+    dispatchVideo({ type: 'pick', key, previewUrl })
+    uploadVideo(
+      file,
+      { createUpload: createVideoUpload, origin: window.location.origin },
+      {
+        signal: controller.signal,
+        onStarted: (assetId) => {
+          current.assetId = assetId
+          dispatchVideo({ type: 'started', key, assetId })
+        },
+        onProgress: (progress) => dispatchVideo({ type: 'progress', key, progress }),
+      },
+    ).then(
+      () => {
+        if (!controller.signal.aborted) dispatchVideo({ type: 'uploaded', key })
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) dispatchVideo({ type: 'failed', key, error: videoUploadErrorMessage(error) })
+      },
+    )
+  }
+
+  // Cancel (while uploading) and Remove (after) both stop the upload and, unless it was
+  // posted, tell the server, so the video is never published. `posted`: it now belongs to
+  // the post, so only the local state goes.
+  const removeVideo = (opts: { posted?: boolean; tellServer?: boolean } = {}) => {
+    const current = videoUpload.current
+    videoUpload.current = null
+    if (current !== null) {
+      current.controller.abort()
+      URL.revokeObjectURL(current.previewUrl)
+      if (opts.posted !== true && opts.tellServer !== false && current.assetId !== null) {
+        void cancelVideoUpload({ assetId: current.assetId }).catch(() => {})
+      }
+    }
+    setNotice(null)
+    dispatchVideo({ type: 'clear' })
+  }
+
   const addFiles = (files: File[]) => {
+    const videos = files.filter(isVideoFile)
+    if (videos.length > 0) {
+      if (videos.length === files.length && videos.length === 1) {
+        startVideo(videos[0]!)
+      } else {
+        setNotice(videos.length > 1 ? 'A post can have one video.' : 'A post can have images or one video, not both.')
+        shake(formRef.current)
+      }
+      return
+    }
+    if (video !== null) {
+      setNotice('A post can have images or one video, not both.')
+      shake(formRef.current)
+      return
+    }
     const { accepted, problem } = acceptImageFiles(files, images.length)
     setNotice(problem)
     if (problem !== null) shake(formRef.current)
@@ -118,8 +203,9 @@ setup
     dispatch({ type: 'remove', key })
   }
 
-  const reset = () => {
+  const reset = (opts: { posted?: boolean; tellServer?: boolean } = {}) => {
     for (const key of [...previews.current.keys()]) removeImage(key)
+    removeVideo(opts)
     dispatch({ type: 'reset' })
     setText('')
     setNotice(null)
@@ -132,13 +218,18 @@ setup
     const previous = draftOwner.current
     draftOwner.current = userId
     if (previous === null) return
-    reset()
+    // Signed out or someone else now: the server wouldn't take the cancel from them.
+    reset({ tellServer: false })
     setVisibility('public')
     onOpenChange(false)
   }, [userId, status])
 
   const pick = () => {
-    if (!full) fileInputRef.current?.click()
+    if (!full && video === null) fileInputRef.current?.click()
+  }
+
+  const pickVideo = () => {
+    if (!hasMedia) videoInputRef.current?.click()
   }
 
   const handleFiles = (event: Event) => {
@@ -147,6 +238,13 @@ setup
     // Cleared so picking the same file again still fires.
     input.value = ''
     if (files.length > 0) addFiles(files)
+  }
+
+  const handleVideoFile = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (file !== undefined) startVideo(file)
   }
 
   const handleDragOver = (event: DragEvent) => {
@@ -176,9 +274,10 @@ setup
         ...(trimmed === '' ? {} : { text: trimmed }),
         ...(summary.mediaIds.length === 0 ? {} : { mediaIds: summary.mediaIds }),
       })
-      reset()
+      const wasVideo = summary.type === 'video'
+      reset({ posted: true })
       onOpenChange(false)
-      toast.success('Posted')
+      toast.success(wasVideo ? 'Posted. Your video is processing.' : 'Posted')
       navigate(postPath(postId))
     } catch (error) {
       setNotice(postErrorMessage(error))
@@ -222,7 +321,7 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
             ~ onKeyDown={handleKeyDown}
             ~ aria-label='Post text'
             ~ aria-invalid={summary.counter === 'over' || undefined}
-            ~ placeholder={images.length > 0 ? 'Add a caption…' : 'What do you want to share?'}
+            ~ placeholder={hasMedia ? 'Add a caption…' : 'What do you want to share?'}
             ~ rows={4}
             ~ disabled={pending}
             ~ className={TEXTAREA_CLASS}
@@ -241,11 +340,36 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
                   Icon(name='circle-alert' size={20} label={image.error ?? "Didn't upload"})
               button(type='button' onClick={() => removeImage(image.key)} aria-label={`Remove image ${index + 1}`} className={REMOVE_CLASS})
                 Icon(name='close' size={14})
+      if video
+        div(className={VIDEO_TILE_CLASS})
+          // The first frame, as a still (#t nudges Safari to draw it).
+          video(src={`${video.previewUrl}#t=0.1`} muted={true} playsInline={true} preload='metadata' aria-label='Video in this post' className={['block max-h-64 w-full object-contain transition-opacity duration-150', video.status === 'ready' ? 'opacity-100' : 'opacity-70']})
+          if video.status === 'uploading'
+            div(className='absolute inset-x-0 bottom-0 flex items-center gap-3 bg-black/70 px-3 py-2 text-[13px] text-white')
+              // Progress is constant motion: linear, short, keeping up with the bytes.
+              div(role='progressbar' aria-label='Uploading video' aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(video.progress * 100)} className='h-1 flex-1 overflow-hidden rounded-full bg-white/25')
+                div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${video.progress})` }})
+              span(aria-hidden={true} className='shrink-0 tabular-nums') #{uploadProgressLabel(video.progress)}
+              button(type='button' onClick={() => removeVideo()} className={STRIP_BUTTON_CLASS}) Cancel
+          elseif video.status === 'ready'
+            div(className='absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-black/70 px-3 py-2 text-[13px] text-white')
+              Icon(name='check' size={14})
+              span Uploaded. It's processed once you post.
+          else
+            div(className='absolute inset-0 grid place-items-center bg-black/60 p-4 text-center text-sm text-white')
+              div(className='flex flex-col items-center gap-2')
+                Icon(name='circle-alert' size={20})
+                p #{video.error ?? "Didn't upload"}
+          if video.status !== 'uploading'
+            button(type='button' onClick={() => removeVideo()} aria-label='Remove video' className={REMOVE_CLASS})
+              Icon(name='close' size={14})
       if shownProblem
         p(role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{shownProblem}
       div(className='flex flex-wrap items-center gap-x-3 gap-y-3 border-t border-border pt-4')
-        Button(variant='ghost' size='icon' onClick={pick} disabled={full || pending} aria-label={full ? `Up to ${POST_MEDIA_MAX} images` : 'Add images'} title={full ? `Up to ${POST_MEDIA_MAX} images` : 'Add images'})
+        Button(variant='ghost' size='icon' onClick={pick} disabled={full || video !== null || pending} aria-label={full ? `Up to ${POST_MEDIA_MAX} images` : 'Add images'} title={full ? `Up to ${POST_MEDIA_MAX} images` : video !== null ? 'A post has images or a video' : 'Add images'})
           Icon(name='image' size={20})
+        Button(variant='ghost' size='icon' onClick={pickVideo} disabled={hasMedia || pending} aria-label='Add a video' title={hasMedia ? 'A post has images or one video' : 'Add a video'})
+          Icon(name='video' size={20})
         VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
         div(className='ml-auto flex items-center gap-3')
           CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.counter})
@@ -258,5 +382,14 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
         ~ tabIndex={-1}
         ~ aria-hidden={true}
         ~ onChange={handleFiles}
+        ~ className='sr-only'
+        ~ )
+      input(
+        ~ ref={videoInputRef}
+        ~ type='file'
+        ~ accept={VIDEO_ACCEPT}
+        ~ tabIndex={-1}
+        ~ aria-hidden={true}
+        ~ onChange={handleVideoFile}
         ~ className='sr-only'
         ~ )

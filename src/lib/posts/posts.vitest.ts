@@ -5,7 +5,11 @@ import {
   acceptImageFiles,
   composerImagesReducer,
   composerSummary,
+  composerVideoReducer,
   draftNeedsReset,
+  pickVideoProblem,
+  uploadProgressLabel,
+  type ComposerVideo,
   editSummary,
   postErrorMessage,
   type ComposerImage,
@@ -119,6 +123,45 @@ describe('composerSummary', () => {
 
   test('nothing posts twice', () => {
     expect(composerSummary('Hello', [], true).canPost).toBe(false)
+  })
+})
+
+function video(status: ComposerVideo['status']): ComposerVideo {
+  return { key: 'v', previewUrl: 'blob:v', status, progress: status === 'ready' ? 1 : 0.4, assetId: status === 'uploading' ? null : asset(9), error: status === 'error' ? 'Nope' : null }
+}
+
+describe('composer video', () => {
+  test('one video and no images', () => {
+    expect(pickVideoProblem(file('video/mp4', 10), 0, false)).toBeNull()
+    expect(pickVideoProblem(file('video/mp4', 10), 2, false)).toBe('A post can have images or one video, not both.')
+    expect(pickVideoProblem(file('video/mp4', 10), 0, true)).toBe('A post can have one video.')
+    expect(pickVideoProblem(file('video/mp4', 3 * 1024 ** 3), 0, false)).toBe('Choose a video up to 2 GB.')
+  })
+
+  test('the reducer follows one upload and ignores news about a replaced one', () => {
+    let state = composerVideoReducer(null, { type: 'pick', key: 'a', previewUrl: 'blob:a' })
+    expect(state).toMatchObject({ key: 'a', status: 'uploading', progress: 0, assetId: null })
+    state = composerVideoReducer(state, { type: 'started', key: 'a', assetId: asset(1) })
+    state = composerVideoReducer(state, { type: 'progress', key: 'a', progress: 0.5 })
+    expect(state).toMatchObject({ status: 'uploading', progress: 0.5, assetId: asset(1) })
+    expect(composerVideoReducer(state, { type: 'progress', key: 'b', progress: 0.9 })).toBe(state)
+    expect(composerVideoReducer(state, { type: 'uploaded', key: 'a' })).toMatchObject({ status: 'ready', progress: 1, assetId: asset(1) })
+    expect(composerVideoReducer(state, { type: 'failed', key: 'a', error: 'Nope' })).toMatchObject({ status: 'error', error: 'Nope' })
+    expect(composerVideoReducer(state, { type: 'clear' })).toBeNull()
+  })
+
+  test('a video post can go once its upload is done', () => {
+    expect(composerSummary('', [], false, video('uploading'))).toMatchObject({ type: 'video', canPost: false, uploading: true, problem: null, mediaIds: [] })
+    expect(composerSummary('', [], false, video('ready'))).toMatchObject({ type: 'video', canPost: true, mediaIds: [asset(9)] })
+    expect(composerSummary('A caption', [], false, video('ready'))).toMatchObject({ canPost: true })
+    expect(composerSummary('', [], false, video('error'))).toMatchObject({ canPost: false, problem: "Remove the video that didn't upload." })
+    expect(composerSummary('', [], true, video('ready')).canPost).toBe(false)
+  })
+
+  test('progress reads as a percentage', () => {
+    expect(uploadProgressLabel(0)).toBe('Uploading… 0%')
+    expect(uploadProgressLabel(0.426)).toBe('Uploading… 42%')
+    expect(uploadProgressLabel(1)).toBe('Finishing…')
   })
 })
 

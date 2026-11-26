@@ -40,10 +40,13 @@ import LivePostBlock from '@/components/live/LivePostBlock.btsx'
 import EditPostDialog from './EditPostDialog.btsx'
 import PostMediaGrid from './PostMediaGrid.btsx'
 import PostText from './PostText.btsx'
+import PostVideo from './PostVideo.btsx'
 import ReactionBar from './ReactionBar.btsx'
 
 // One post: who posted it and when, its text with linked #hashtags and @mentions, and
-// its images (a live announcement or replay shows its broadcast instead), then the reaction bar (react, comments, repost, the live total, bookmark).
+// its images (a live announcement or replay shows its broadcast instead, a video post its
+// video), then the reaction bar (react, comments, repost, the live total, bookmark). A video
+// that is still processing, or failed, is its author's alone and has no reaction bar.
 // Its author gets a ⋯ menu with Edit and Delete; nobody else gets a menu yet (reporting
 // comes with moderation). A deleted card folds away (LEAVING_ROW_CLASS) while the delete
 // goes through.
@@ -162,7 +165,10 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
               div(className='mt-1')
                 PostText(text={card.text} large={expanded})
             LivePostBlock(type={card.type} live={card.live})
-            PostMediaGrid(media={card.media} expanded={expanded} href={expanded ? undefined : href})
+            if card.type === 'video'
+              PostVideo(post={card} onDelete={() => setConfirmingDelete(true)})
+            else
+              PostMediaGrid(media={card.media} expanded={expanded} href={expanded ? undefined : href})
             if expanded
               p(className='mt-3 text-sm text-muted-foreground')
                 time(dateTime={datetime}) #{fullTime}
@@ -170,7 +176,10 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
                   span(title={fullPostTime(card.editedAt)}) #{' · Edited'}
             elseif card.editedAt !== null
               p(className='mt-1 text-xs text-muted-foreground' title={fullPostTime(card.editedAt)}) Edited
-            ReactionBar(post={card} expanded={expanded} onComment={onComment})
+            if card.status === 'published'
+              ReactionBar(post={card} expanded={expanded} onComment={onComment})
+            else
+              div(className='h-3')
   if card !== null && author.isSelf
     fragment
       EditPostDialog(post={card} open={editing} onOpenChange={setEditing})

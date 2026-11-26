@@ -27,6 +27,7 @@
     "@mux/convex": "0.5.0",
     "@mux/mux-player": "3.14.1",
     "@mux/ts": "16.2.0",
+    "@mux/upchunk": "3.5.0",
     "@octanejs/base-ui": "0.1.73",
     "beast-tsrx": "0.19.3",
     "clsx": "^2.1.1",

@@ -104,6 +104,16 @@ describe('playerAttributes', () => {
   })
 })
 
+describe('playerAttributes for an inline video (Task 16)', () => {
+  test('loops when asked and never autoplays by attribute (the card plays it when in view)', async () => {
+    const { playerAttributes } = await import('./muxPlayer')
+    const base = { playbackId: 'pb', streamType: 'on-demand' as const, title: 'T', accentColor: null, tokens: { playback: 'p', thumbnail: 't', storyboard: 's' } }
+    expect(playerAttributes({ ...base, loop: true })).toMatchObject({ loop: '', autoplay: null })
+    expect(playerAttributes(base).loop).toBeNull()
+    expect(Object.keys(playerAttributes({ ...base, loop: true })).at(-1)).toBe('playback-id')
+  })
+})
+
 describe('playbackErrorMessage', () => {
   test("a VALIDATION refusal in the server's words, else the code's copy", async () => {
     const { playbackErrorMessage } = await import('./viewer')

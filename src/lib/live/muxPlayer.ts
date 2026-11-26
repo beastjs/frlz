@@ -1,5 +1,6 @@
 // Mux Player is a large web component (hls.js, media-chrome), so it loads only when a
-// watch page needs it: this dynamic import is its own chunk, never in the main bundle.
+// watch page or a video post needs it: this dynamic import is its own chunk, never in the
+// main bundle.
 // Loading registers the <mux-player> custom element.
 
 let loading: Promise<void> | null = null
@@ -34,6 +35,8 @@ export function playerAttributes(opts: {
   tokens: MuxPlayerTokens | null
   /** Leave autoplay off for now: a paused player's token swap mustn't start it. */
   holdAutoplay?: boolean
+  /** Play again from the start at the end (a video post's card). */
+  loop?: boolean
 }): Record<string, string | null> {
   return {
     'stream-type': opts.streamType,
@@ -42,6 +45,7 @@ export function playerAttributes(opts: {
     // Live joins at once (muted if the browser won't allow sound); a replay waits for Play.
     autoplay: opts.streamType === 'live' && opts.holdAutoplay !== true ? 'any' : null,
     playsinline: '',
+    loop: opts.loop === true ? '' : null,
     'disable-cookies': '',
     'playback-token': opts.tokens?.playback ?? null,
     'thumbnail-token': opts.tokens?.thumbnail ?? null,

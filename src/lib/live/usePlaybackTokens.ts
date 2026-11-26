@@ -1,9 +1,10 @@
-// Signed playback on the watch page: tokens from live.getPlaybackToken (which checks access
-// again), refreshed TOKEN_REFRESH_EARLY_MS before they run out, and retried on a backoff
-// when a fetch fails. They live only in this hook's state: never stored, logged or put in
-// a URL by the app. If access is lost, the page's reactive getForViewer flips and unmounts
-// the player; the last set simply expires.
-import { useEffect, useState } from 'octane'
+// Signed playback (playback is signed-only): tokens from an action that checks access again
+// (live.getPlaybackToken on the watch page, posts.getVideoPlayback on a video post's card),
+// refreshed TOKEN_REFRESH_EARLY_MS before they run out, and retried on a backoff when a
+// fetch fails. They live only in this hook's state: never stored, logged or put in a URL
+// by the app. If access is lost, the page's reactive query flips and unmounts the player;
+// the last set simply expires.
+import { useEffect, useEffectEvent, useState } from 'octane'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import type { PlaybackTokens } from '../../../convex/live/types'
@@ -17,29 +18,28 @@ export interface PlaybackTokenState {
 }
 
 /**
- * Tokens for `sessionId` while `key` is set (the page passes what it is playing, so a
- * switch from the live stream to its replay asks again); nothing while it is null.
+ * Tokens from `fetchTokens` while `target` is set (a key naming what is being played: a
+ * new one asks again); nothing while it is null.
  */
-export function usePlaybackTokens(sessionId: Id<'live_stream_sessions'>, key: string | null): PlaybackTokenState {
-  const getToken = useAction(api.live.getPlaybackToken)
+export function usePlaybackTokensFor(target: string | null, fetchTokens: () => Promise<PlaybackTokens>): PlaybackTokenState {
   const [state, setState] = useState<(PlaybackTokenState & { for: string }) | null>(null)
+  const fetchLatest = useEffectEvent(() => fetchTokens())
 
   useEffect(() => {
-    if (key === null) return
-    const target = `${sessionId}:${key}`
+    if (target === null) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     // The set this effect last got, and how many tries in a row have failed since.
     let latest: PlaybackTokens | null = null
     let failures = 0
-    const fetchTokens = async () => {
+    const run = async () => {
       try {
-        const value = await getToken({ sessionId })
+        const value = await fetchLatest()
         if (cancelled) return
         latest = value
         failures = 0
         setState({ for: target, value, error: null })
-        timer = setTimeout(() => void fetchTokens(), tokenRefreshDelay(value.expiresAt, Date.now()))
+        timer = setTimeout(() => void run(), tokenRefreshDelay(value.expiresAt, Date.now()))
       } catch (error) {
         if (cancelled) return
         // M1: try again on a backoff (5 s, 15 s, 60 s, then every 60 s). A refresh keeps the
@@ -50,16 +50,31 @@ export function usePlaybackTokens(sessionId: Id<'live_stream_sessions'>, key: st
         const wait = isPermanentTokenError(error) ? null : tokenRetryDelay(failures++, now, latest?.expiresAt ?? null)
         const stillValid = latest !== null && latest.expiresAt > now
         if (!stillValid) setState({ for: target, value: null, error: playbackErrorMessage(error) })
-        if (wait !== null) timer = setTimeout(() => void fetchTokens(), wait)
+        if (wait !== null) timer = setTimeout(() => void run(), wait)
       }
     }
-    void fetchTokens()
+    void run()
     return () => {
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [sessionId, key, getToken])
+  }, [target])
 
-  const current = key !== null && state?.for === `${sessionId}:${key}` ? state : null
+  const current = target !== null && state?.for === target ? state : null
   return { value: current?.value ?? null, error: current?.error ?? null }
+}
+
+/**
+ * Tokens for `sessionId` while `key` is set (the watch page passes what it is playing, so a
+ * switch from the live stream to its replay asks again); nothing while it is null.
+ */
+export function usePlaybackTokens(sessionId: Id<'live_stream_sessions'>, key: string | null): PlaybackTokenState {
+  const getToken = useAction(api.live.getPlaybackToken)
+  return usePlaybackTokensFor(key === null ? null : `session:${sessionId}:${key}`, () => getToken({ sessionId }))
+}
+
+/** Tokens for a video post while `enabled` (its card is near the viewport); nothing before. */
+export function useVideoPlaybackTokens(postId: Id<'posts'>, enabled: boolean): PlaybackTokenState {
+  const getPlayback = useAction(api.posts.getVideoPlayback)
+  return usePlaybackTokensFor(enabled ? `post:${postId}` : null, () => getPlayback({ postId }))
 }

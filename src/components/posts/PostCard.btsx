@@ -32,9 +32,10 @@ import { toast } from '@/lib/toast'
 import EditPostDialog from './EditPostDialog.btsx'
 import PostMediaGrid from './PostMediaGrid.btsx'
 import PostText from './PostText.btsx'
+import ReactionBar from './ReactionBar.btsx'
 
 // One post: who posted it and when, its text with linked #hashtags and @mentions, and
-// its images. Its author gets a ⋯ menu with Edit and Delete; nobody else gets a menu
+// its images, then the reaction bar (react, the live total, bookmark). Its author gets a ⋯ menu with Edit and Delete; nobody else gets a menu
 // yet (reporting comes with moderation). A deleted card folds away (LEAVING_ROW_CLASS)
 // while the delete goes through.
 props { post, expanded = false, onDeleted }: PostCardProps
@@ -74,7 +75,7 @@ setup
 
 div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
   div(className='min-h-0 overflow-hidden')
-    article(aria-label={`Post by ${author.displayName}`} className={['flex gap-3 px-4', expanded ? 'pt-4 pb-3' : 'border-b border-border py-3']})
+    article(aria-label={`Post by ${author.displayName}`} className={['flex gap-3 px-4', expanded ? 'pt-4 pb-2' : 'border-b border-border pt-3 pb-1.5']})
       Link(href={profileHref} className='h-fit shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background' aria-label={author.displayName})
         Avatar(src={author.avatarUrl} name={author.displayName} size='md' decorative={true})
       div(className='min-w-0 flex-1')
@@ -117,6 +118,7 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
               span(title={fullPostTime(post.editedAt)}) #{' · Edited'}
         elseif post.editedAt !== null
           p(className='mt-1 text-xs text-muted-foreground' title={fullPostTime(post.editedAt)}) Edited
+        ReactionBar(post={post} expanded={expanded})
   if author.isSelf
     fragment
       EditPostDialog(post={post} open={editing} onOpenChange={setEditing})

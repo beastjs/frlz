@@ -1,8 +1,10 @@
+/// <reference types="vite/client" />
 // Shared convex-test harness. The `.testing.ts` name (two dots) keeps this file
 // out of `convex dev`/`convex deploy` pushes, like `*.test.ts`.
 import r2Test from "@convex-dev/r2/test";
 import shardedCounterTest from "@convex-dev/sharded-counter/test";
 import workpoolTest from "@convex-dev/workpool/test";
+import muxSchema from "@mux/convex/schema";
 import { convexTest, type TestConvex } from "convex-test";
 import { ConvexError } from "convex/values";
 import { expect } from "vitest";
@@ -12,6 +14,9 @@ import type { ErrorData } from "../lib/errors";
 import schema from "../schema";
 
 export type Test = TestConvex<typeof schema>;
+
+/** The `mux` component's function modules (its folder holds `_generated/`, as convex-test needs). */
+const muxModules = import.meta.glob(["../../node_modules/@mux/convex/*.ts", "../../node_modules/@mux/convex/_generated/*.ts"]);
 /** A backend handle that calls functions as one signed-in user. */
 export type TestAs = ReturnType<Test["withIdentity"]>;
 
@@ -20,6 +25,8 @@ export type TestAs = ReturnType<Test["withIdentity"]>;
  * `convex/convex.config.ts` uses, through its `/test` helper.
  */
 function registerComponents(t: Test): void {
+  // @mux/convex ships no /test helper: register its schema and modules directly.
+  t.registerComponent("mux", muxSchema, muxModules);
   r2Test.register(t);
   shardedCounterTest.register(t);
   workpoolTest.register(t, "feedPool");

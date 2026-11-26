@@ -3,6 +3,7 @@ import { bookmarksTables } from "./bookmarks/schema";
 import { commentsTables } from "./comments/schema";
 import { feedTables } from "./feed/schema";
 import { graphTables } from "./graph/schema";
+import { liveTables } from "./live/schema";
 import { mediaTables } from "./media/schema";
 import { postsTables } from "./posts/schema";
 import { profilesTables } from "./profiles/schema";
@@ -20,4 +21,5 @@ export default defineSchema({
   ...reactionsTables,
   ...bookmarksTables,
   ...commentsTables,
+  ...liveTables,
 });

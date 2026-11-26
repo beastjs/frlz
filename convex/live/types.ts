@@ -1,0 +1,31 @@
+// What the live queries return. No stream key, ever (Review Focus 5).
+import type { Id } from "../_generated/dataModel";
+import type { LiveStatus, PostVisibility } from "../lib/validators";
+
+export type ChatMode = "open" | "followers" | "disabled";
+
+/** A broadcast as its creator sees it on the Go Live page. */
+export interface SessionView {
+  sessionId: Id<"live_stream_sessions">;
+  title: string;
+  description: string | null;
+  visibility: PostVisibility;
+  status: LiveStatus;
+  thumbnailAssetId: Id<"media_assets"> | null;
+  thumbnailUrl: string | null;
+  chatMode: ChatMode;
+  slowModeSeconds: number;
+  startedAt: number | null;
+  createdAt: number;
+}
+
+/** live.getBroadcastConfig: what OBS needs, minus the key (fetched by live.getStreamKey). */
+export interface BroadcastConfig {
+  rtmpUrl: string;
+  /** False when this deployment has no Mux credentials ("Streaming isn't set up yet"). */
+  streamingConfigured: boolean;
+  channelExists: boolean;
+  streamId: Id<"live_streams"> | null;
+  /** The creator's open (not ended or failed) session, if any. */
+  activeSession: SessionView | null;
+}

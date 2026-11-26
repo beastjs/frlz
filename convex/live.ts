@@ -1,0 +1,223 @@
+// Live: a creator's channel (one persistent Mux live stream, PLAN §18 Strategy B) and its
+// broadcasts (`live_stream_sessions`). Mux calls happen in the Node-runtime internal
+// actions of live/providers/mux/client.ts, after the checks here.
+//
+// Stream keys (Review Focus 5): never stored in Convex, never returned by a query. Only
+// getStreamKey and resetStreamKey return one, fetched from Mux inside the action, to the
+// channel's creator or an admin. They don't write it, schedule it or log it.
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { action, mutation, query, type MutationCtx } from "./_generated/server";
+import { getCurrentUser, requireUser } from "./lib/auth";
+import { fail } from "./lib/errors";
+import { vVisibility } from "./lib/validators";
+import { channelOf, openSessionOf, toSessionView } from "./live/channel";
+import { muxApiConfigured, requireMuxApi, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
+import { MUX_RTMP_URL } from "./live/providers/mux/types";
+import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
+import { isFinal } from "./live/status";
+import type { BroadcastConfig } from "./live/types";
+import { requireOwnReadyImage } from "./media/assets";
+
+export { isFinal };
+
+/**
+ * Creates the caller's channel on first use: a Mux live stream with public and signed
+ * playback, a 60 s reconnect window and low latency. Later calls return the same channel.
+ * Needs a claimed username. `VALIDATION` "Streaming isn't set up yet" without Mux
+ * credentials.
+ */
+export const ensureChannel = action({
+  args: {},
+  handler: async (ctx): Promise<{ streamId: Id<"live_streams">; rtmpUrl: string }> => {
+    const caller = await ctx.runQuery(internal.live.channel.channelForCaller, {});
+    if (caller.streamId !== null) return { streamId: caller.streamId, rtmpUrl: MUX_RTMP_URL };
+    if (!caller.hasProfile) return fail("VALIDATION", "Choose a username before you set up a channel.");
+    requireMuxApi();
+
+    const created = await ctx.runAction(internal.live.providers.mux.client.createStream, { passthrough: caller.userId });
+    const saved = await ctx.runMutation(internal.live.channel.saveChannel, {
+      liveStreamId: created.liveStreamId,
+      publicPlaybackId: created.publicPlaybackId,
+      signedPlaybackId: created.signedPlaybackId,
+      mirror: created.mirror,
+    });
+    if (!saved.created) {
+      // A concurrent call saved a channel first: drop the Mux stream this one made.
+      try {
+        await ctx.runAction(internal.live.providers.mux.client.deleteStream, { muxLiveStreamId: created.liveStreamId });
+      } catch {
+        console.error(`ensureChannel: could not delete duplicate Mux live stream ${created.liveStreamId}`);
+      }
+    }
+    return { streamId: saved.streamId, rtmpUrl: MUX_RTMP_URL };
+  },
+});
+
+/**
+ * What the Go Live page shows: the RTMP URL, whether the caller has a channel and their
+ * open session. Never a stream key. Null when signed out.
+ */
+export const getBroadcastConfig = query({
+  args: {},
+  handler: async (ctx): Promise<BroadcastConfig | null> => {
+    const user = await getCurrentUser(ctx);
+    if (user === null) return null;
+    const stream = await channelOf(ctx, user._id);
+    const open = stream === null ? null : await openSessionOf(ctx, user._id);
+    return {
+      rtmpUrl: MUX_RTMP_URL,
+      streamingConfigured: muxApiConfigured(),
+      channelExists: stream !== null,
+      streamId: stream?._id ?? null,
+      activeSession: open === null ? null : await toSessionView(ctx, open),
+    };
+  },
+});
+
+const vStreamTarget = { streamId: v.optional(v.id("live_streams")) };
+
+/**
+ * The stream key, fetched from Mux now. `streamId` defaults to the caller's own channel;
+ * another creator's needs an admin (`FORBIDDEN` otherwise).
+ */
+export const getStreamKey = action({
+  args: vStreamTarget,
+  handler: async (ctx, args): Promise<{ streamKey: string }> => {
+    const { muxLiveStreamId } = await ctx.runQuery(internal.live.channel.streamForKeyAccess, args);
+    requireMuxApi();
+    const streamKey = await ctx.runAction(internal.live.providers.mux.client.getStreamKey, { muxLiveStreamId });
+    return { streamKey };
+  },
+});
+
+/** Rotates the stream key on Mux (the old one stops working) and returns the new one. Owner or admin. */
+export const resetStreamKey = action({
+  args: vStreamTarget,
+  handler: async (ctx, args): Promise<{ streamKey: string }> => {
+    const { muxLiveStreamId } = await ctx.runQuery(internal.live.channel.streamForKeyAccess, args);
+    requireMuxApi();
+    const streamKey = await ctx.runAction(internal.live.providers.mux.client.resetStreamKey, { muxLiveStreamId });
+    return { streamKey };
+  },
+});
+
+function cleanTitle(title: string): string {
+  const trimmed = title.trim();
+  const problem = sessionTitleProblem(trimmed);
+  return problem === null ? trimmed : fail("VALIDATION", problem);
+}
+
+/** Trimmed; undefined when empty (no description). */
+function cleanDescription(description: string): string | undefined {
+  const trimmed = description.trim();
+  const problem = sessionDescriptionProblem(trimmed);
+  if (problem !== null) return fail("VALIDATION", problem);
+  return trimmed === "" ? undefined : trimmed;
+}
+
+async function checkThumbnail(ctx: MutationCtx, ownerId: Id<"users">, assetId: Id<"media_assets">): Promise<void> {
+  await requireOwnReadyImage(ctx, ownerId, assetId);
+}
+
+/**
+ * Prepares the next broadcast on the caller's channel (status `waiting`). `NOT_FOUND`
+ * without a channel, `SESSION_ACTIVE` while another session is open. If the last
+ * broadcast was ended from the app (ingest disabled), ingest is turned back on.
+ */
+export const prepareSession = mutation({
+  args: {
+    title: v.string(),
+    description: v.optional(v.string()),
+    visibility: vVisibility,
+    thumbnailAssetId: v.optional(v.id("media_assets")),
+  },
+  handler: async (ctx, args): Promise<{ sessionId: Id<"live_stream_sessions"> }> => {
+    const user = await requireUser(ctx);
+    const stream = await channelOf(ctx, user._id);
+    if (stream === null) return fail("NOT_FOUND", "Set up your channel first.");
+    if ((await openSessionOf(ctx, user._id)) !== null) return fail("SESSION_ACTIVE");
+    const title = cleanTitle(args.title);
+    const description = args.description === undefined ? undefined : cleanDescription(args.description);
+    if (args.thumbnailAssetId !== undefined) await checkThumbnail(ctx, user._id, args.thumbnailAssetId);
+
+    const now = Date.now();
+    const sessionId = await ctx.db.insert("live_stream_sessions", {
+      streamId: stream._id,
+      creatorId: user._id,
+      title,
+      ...(description === undefined ? {} : { description }),
+      ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId }),
+      status: "waiting",
+      visibility: args.visibility,
+      chatMode: "open",
+      slowModeSeconds: 0,
+      viewerCount: 0,
+      peakViewerCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (stream.ingestDisabled === true) {
+      await ctx.scheduler.runAfter(0, internal.live.channel.reenableIngest, { streamId: stream._id });
+    }
+    return { sessionId };
+  },
+});
+
+/**
+ * Edits an open session's details. An empty `description` clears it; `thumbnailAssetId:
+ * null` removes the thumbnail. Creator only; `VALIDATION` once the session has ended.
+ */
+export const updateSession = mutation({
+  args: {
+    sessionId: v.id("live_stream_sessions"),
+    title: v.optional(v.string()),
+    description: v.optional(v.string()),
+    visibility: v.optional(vVisibility),
+    thumbnailAssetId: v.optional(v.union(v.id("media_assets"), v.null())),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null) return fail("NOT_FOUND");
+    if (session.creatorId !== user._id) return fail("FORBIDDEN");
+    if (isFinal(session.status)) return fail("VALIDATION", "This broadcast has ended.");
+    if (args.thumbnailAssetId !== undefined && args.thumbnailAssetId !== null) {
+      await checkThumbnail(ctx, user._id, args.thumbnailAssetId);
+    }
+    await ctx.db.patch("live_stream_sessions", session._id, {
+      ...(args.title === undefined ? {} : { title: cleanTitle(args.title) }),
+      ...(args.description === undefined ? {} : { description: cleanDescription(args.description) }),
+      ...(args.visibility === undefined ? {} : { visibility: args.visibility }),
+      ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId ?? undefined }),
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+/**
+ * Ends a broadcast: disables ingest on Mux (the encoder is disconnected and can't rejoin
+ * this broadcast), then marks the session `ended`. Creator or admin. A no-op once ended.
+ * A `waiting` session ends even without Mux credentials (nothing is connected).
+ */
+export const endSession = action({
+  args: { sessionId: v.id("live_stream_sessions") },
+  handler: async (ctx, args): Promise<null> => {
+    const session = await ctx.runQuery(internal.live.channel.sessionForEnd, args);
+    if (session.final) return null;
+    let ingestDisabled = false;
+    if (muxApiConfigured()) {
+      await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, {
+        muxLiveStreamId: session.muxLiveStreamId,
+        enabled: false,
+      });
+      ingestDisabled = true;
+    } else if (session.broadcasting) {
+      return fail("VALIDATION", STREAMING_NOT_CONFIGURED);
+    }
+    await ctx.runMutation(internal.live.channel.markEnded, { sessionId: args.sessionId, ingestDisabled });
+    return null;
+  },
+});

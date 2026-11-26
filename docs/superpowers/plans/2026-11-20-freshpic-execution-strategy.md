@@ -489,12 +489,34 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `comments.create({ postId, text, parentId? })` (≤ 1,000 chars; replies are one level deep — replying to a reply attaches to its top-level parent), `comments.list({ postId, sort: "top" | "new", paginationOpts })` (pinned first), `comments.replies({ commentId, paginationOpts })`, `comments.remove` (author or post author), `comments.pin({ commentId })` (post author only; one pinned per post), `comments.like` / `unlike`.
 - `reposts.create({ postId })` creates a `posts` row with `repostOfId` and fans out; `reposts.remove`; only `public` posts can be reposted.
 
+**Pre-flight rulings (Task 12)**
+- **Repost rows (S11):** keep the posts-row design, which departs from PLAN §9's `reposts` table. A repost row has `type` = the original's type, no text and no media, `visibility: "public"`, `status: "published"`. Add indexes `by_repost_of` and `by_author_and_repost_of`.
+  - One repost per user per post: reposting again is a no-op. Reposting a repost targets its original. Reposting your own public post is allowed.
+  - A repost doesn't count toward the author's post counts and isn't parsed for hashtags or mentions.
+  - The repost count is the sharded counter `post:<id>:reposts`, and the comment count is `post:<id>:comments` (comments that aren't deleted). Both fill `PostView.counts`.
+- **Repost view:** a repost's `PostView` carries `repostOf: PostView | null`. It is `null` ("Post unavailable") when the original is deleted, removed, no longer public, or the viewer can't see it, for example because of a block. "Unavailable" never says why.
+  - The original's `PostView` gains `viewerReposted: boolean`, for the undo state.
+  - Reacting to or bookmarking a repost card acts on the original.
+  - Feeds, profile lists and the post page all render reposts this way. `feed.following` and `posts.listByAuthor` check both the repost row and its original with the memoised `authorAccess`.
+- **"Top" sort (S14):** a sharded counter can't back an index. So `comments` also carries a denormalized `likeCount` (changed in `like` / `unlike` in the same mutation) and an index `by_post_and_likes`.
+  - This is a recorded exception to "hot counts use sharded counters"; the cost is write contention on a viral comment.
+  - Pinned first: read the post's one pinned comment separately (index `by_post_and_pinned`), then paginate the rest without it. Pass `args.paginationOpts` unchanged.
+- **Permissions:** creating, liking or listing comments needs `canViewPost` on the post. Writes on an invisible post fail with `NOT_FOUND`; `comments.list` returns an empty page.
+  - Comments by authors blocked either way with the viewer are dropped at read time. So are comments by authors the viewer muted.
+  - `comments.like` on a comment the viewer can't see fails with `NOT_FOUND`. Liking twice is a no-op.
+- **Deleting a comment:** sets `deletedAt` and lowers the comment count. A deleted top-level comment that has replies shows as "Comment deleted"; one without replies disappears. Deleting the pinned comment unpins it.
+- **Mentions:** change `mentions.commentId` to `v.id("comments")` and record comment mentions with the existing parser, using the same rules as posts (Task 20 gates who is notified).
+- **Replies:** `comments.replies` lists oldest first.
+
 **Frontend**
 - `CommentThread` on the post page: sort toggle, reply, like, pin (post author), delete; comment count on PostCard.
 - Repost button with undo; reposts render as "<name> reposted" above the original card; deleted originals show "Post unavailable".
+- The PostCard comment count links to the post page's thread. Like, repost and comment actions answer at once and revert on error, as the reaction bar does. Signed-out users are sent to sign in. UI follows `emil-design-eng`; motion follows `animate` and respects `prefers-reduced-motion`.
+- The comment box has a live character count (1,000 max), Enter-to-send on desktop (Shift+Enter for a newline), and keeps a draft per post only while the page is open.
 
 **Tests** (`convex/comments/comments.test.ts`, `convex/reposts/reposts.test.ts`)
 - `reply to reply flattens to parent`; `only post author can pin`; `pinning a second comment unpins the first`; `post author can delete others' comments`; `cannot repost followers-only post` → `FORBIDDEN`; `repost of deleted post renders as unavailable`.
+- `cannot comment on invisible post` → `NOT_FOUND`; `blocked commenter's comments hidden both ways`; `top sort orders by likes with pinned first`; `like twice is a no-op`; `deleted comment with replies shows as deleted`; `repost twice keeps one`; `repost of a repost targets the original`; `repost becomes unavailable when the original goes followers-only or its author blocks the viewer`; `repost reaches the reposter's followers' feeds`; `reposts don't change post counts`; `comment and repost counts in PostView`.
 
 **You can test**
 - Comment and reply from two accounts; replies nest one level; pin one as the post author.
@@ -882,3 +904,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-20 — Ruling: the owner's uncommitted `@mux/convex`, `@mux/convex-mux-init`, `@mux/mux-node` dependencies in `package.json`/`bun.lock` are left in place; Task 1's commit will include them because the lockfile can't be split. Task 13 should evaluate `@mux/convex` (a Convex component for Mux) before hand-rolling the provider.
 - 2026-11-20 — Owner: added Task 2b (shell accessibility polish) from Task 2 review minors #1, #2, #3, #8.
 - 2026-11-26 — Owner: the Task 10 "new posts" pill fixes are folded into Task 11. Pre-flight rulings for Task 11: total-only counts in PostView, NOT_FOUND for invisible posts, idempotent no-ops, bookmarks keep muted authors.
+- 2026-11-26 — Pre-flight rulings for Task 12: reposts stay as `posts` rows (departs from PLAN §9's `reposts` table; S11); "top" comment sort uses a denormalized `likeCount` (S14, a recorded exception to the sharded-counter rule); repost views show "Post unavailable" without saying why.

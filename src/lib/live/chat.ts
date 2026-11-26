@@ -3,7 +3,7 @@
 // how a refusal reads (with its countdown), where your own messages sit while the server
 // catches up, and when the list follows new messages. Pure, so it is typechecked and tested.
 import type { ChatMessageView, ChatView } from '../../../convex/chat/types'
-import { CHAT_MESSAGE_MAX, chatContentLength, chatContentProblem, cleanChatContent } from '../../../convex/chat/rules'
+import { CHAT_MESSAGE_MAX, chatContentLength, chatContentProblem, cleanChatContent, hasVisibleText } from '../../../convex/chat/rules'
 import { ERROR_MESSAGES, errorCodeOf, errorMessage } from '../errors'
 import type { CounterLevel } from '../posts/composer'
 
@@ -41,9 +41,11 @@ export interface ChatBoxSummary {
 export function chatBoxSummary(text: string, blocked: boolean): ChatBoxSummary {
   const content = cleanChatContent(text)
   const length = chatContentLength(content)
-  const problem = content === '' ? null : chatContentProblem(content)
+  // Nothing visible yet (empty, or only blanks) is just not ready: no complaint.
+  const visible = hasVisibleText(content)
+  const problem = visible ? chatContentProblem(content) : null
   const level: CounterLevel = length > CHAT_MESSAGE_MAX ? 'over' : length >= CHAT_WARN_AT ? 'warn' : 'normal'
-  return { length, remaining: CHAT_MESSAGE_MAX - length, level, problem, canSend: !blocked && content !== '' && problem === null }
+  return { length, remaining: CHAT_MESSAGE_MAX - length, level, problem, canSend: !blocked && visible && problem === null }
 }
 
 /** What replaces the box, when you can't send at all: the chat ended, you're signed out, it's off, or for followers. */
@@ -120,7 +122,8 @@ export function secondsLeft(until: number, now: number): number {
 }
 
 export function cooldownCopy(reason: Cooldown['reason'], seconds: number): string {
-  return reason === 'slow' ? `Slow mode is on. You can send again in ${seconds}s.` : `You're sending messages quickly. Try again in ${seconds}s.`
+  const wait = seconds === 1 ? '1 second' : `${seconds} seconds`
+  return reason === 'slow' ? `Slow mode is on. You can send again in ${wait}.` : `You're sending messages quickly. Try again in ${wait}.`
 }
 
 /**
@@ -142,13 +145,34 @@ export interface ChatRow {
   pending: boolean
 }
 
-/** The list as shown: the server's messages (oldest first), then yours it hasn't shown yet. */
+/**
+ * The list as shown: the server's messages (oldest first), then yours it hasn't shown yet.
+ * A message you sent keeps its local key once the server has it, so its row never
+ * remounts. A stand-in still on its way gives way to your own server copy with the same
+ * text, sent at or after the stand-in (the list can update a frame before the send
+ * resolves): never the same message twice.
+ */
 export function chatRows(server: readonly ChatMessageView[], mine: readonly LocalMessage[]): ChatRow[] {
   const localKey = new Map<string, string>()
   for (const entry of mine) if (entry.status === 'posted') localKey.set(entry.message.messageId, entry.key)
+  const absorbed = new Set<string>()
+  for (const entry of mine) {
+    if (entry.status !== 'pending') continue
+    const copy = server.find(
+      (row) =>
+        row.isOwn &&
+        !localKey.has(row.messageId) &&
+        row.content === entry.message.content &&
+        row.createdAt >= entry.message.createdAt,
+    )
+    if (copy === undefined) continue
+    localKey.set(copy.messageId, entry.key)
+    absorbed.add(entry.key)
+  }
   const ids = new Set<string>(server.map((row) => row.messageId))
   const rows: ChatRow[] = server.map((row) => ({ key: localKey.get(row.messageId) ?? row.messageId, message: row, pending: false }))
   for (const entry of mine) {
+    if (absorbed.has(entry.key)) continue
     if (entry.status === 'posted' && ids.has(entry.message.messageId)) continue
     // A posted one the server has shown and then dropped (removed, or older than the
     // newest 50) is gone: settleLocal forgets it.
@@ -189,6 +213,25 @@ export function settleLocal(mine: LocalMessage[], server: readonly ChatMessageVi
 export function arrivedFromOthers(before: readonly string[], rows: readonly ChatRow[]): number {
   const known = new Set(before)
   return rows.filter((row) => !known.has(row.key) && !row.message.isOwn).length
+}
+
+/** Where a row sat (px from the top of the list's box) before the list changed. */
+export interface RowPosition {
+  key: string
+  top: number
+}
+
+/**
+ * How far to scroll so a reader who isn't at the end keeps their place: the first row
+ * recorded before the change that is still there moved by this much (rows above it left
+ * the newest-50 window, were removed or hidden). 0 when none of them is left.
+ */
+export function anchorCorrection(recorded: readonly RowPosition[], now: ReadonlyMap<string, number>): number {
+  for (const { key, top } of recorded) {
+    const current = now.get(key)
+    if (current !== undefined) return current - top
+  }
+  return 0
 }
 
 export function newMessagesLabel(count: number): string {

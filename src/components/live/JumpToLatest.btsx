@@ -24,6 +24,9 @@ props { count, onClick, onFocusLost }: JumpToLatestProps
 
 setup
   const shown = count > 0
+  // While it fades out (count 0), it keeps saying the last count rather than "1 new message".
+  const lastCount = useRef(1)
+  if (count > 0) lastCount.current = count
   const buttonRef = useRef<HTMLButtonElement | null>(null)
 
   // Hiding a focused button would drop focus on the page body.
@@ -42,4 +45,4 @@ div(className='pointer-events-none absolute inset-x-0 bottom-3 flex justify-cent
     ~ className={PILL_CLASS}
     ~ )
     Icon(name='arrow-down' size={15})
-    | #{newMessagesLabel(Math.max(count, 1))}
+    | #{newMessagesLabel(lastCount.current)}

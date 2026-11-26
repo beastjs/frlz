@@ -7,18 +7,24 @@ module
     message: ChatMessageView
     /** On its way: shown dimmed until the server has it. */
     pending: boolean
+    /** Arrived after the chat first showed: it fades in. Rows there from the start don't. */
+    entering: boolean
     /** Shows Remove (the creator and moderators). */
     canRemove: boolean
     onRemove: (message: ChatMessageView) => void
   }
 
-  // A new row fades up 4 px in 150 ms on the strong ease-out: messages arrive often, so
-  // it stays barely there (reduced motion: the fade only). A pending one sits at 60 %
-  // opacity and comes up to full when the server takes it.
-  const ROW_CLASS = 'group relative flex gap-2.5 rounded-sm px-2 py-1.5 outline-none transition-[opacity,translate] duration-150 ease-out starting:translate-y-1 starting:opacity-0 focus-visible:ring-2 focus-visible:ring-accent motion-reduce:starting:translate-y-0 [@media(hover:hover)]:hover:bg-surface'
+  // A row that arrives after the chat first showed fades up 4 px in 150 ms on the strong
+  // ease-out: messages arrive often, so it stays barely there (reduced motion: the fade
+  // only). The first rows simply appear. A pending one sits at 60 % opacity and comes up
+  // to full when the server takes it.
+  const ROW_CLASS = 'group relative flex gap-2.5 rounded-sm px-2 py-1.5 outline-none transition-[opacity,translate] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent [@media(hover:hover)]:hover:bg-surface'
+  const ENTERING_CLASS = 'starting:translate-y-1 starting:opacity-0 motion-reduce:starting:translate-y-0'
+  // A backstop for very tall messages (500 characters on a phone): 8 lines, then Show more.
   // Always visible on touch; on a mouse, on hover or focus.
   const REMOVE_CLASS = 'absolute right-1 top-1 grid size-7 place-items-center rounded-sm bg-background/80 text-muted-foreground outline-none transition-[opacity,color] duration-150 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100'
 
+import { useLayoutEffect, useRef, useState } from 'octane'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
@@ -26,17 +32,31 @@ import { profilePath } from '@/lib/profile/paths'
 
 // One chat message: avatar, name (a Creator badge on the broadcaster's), and the text as
 // typed: plain text, line breaks kept, no markdown or link previews.
-props { rowKey, message, pending, canRemove, onRemove }: ChatMessageProps
+props { rowKey, message, pending, entering, canRemove, onRemove }: ChatMessageProps
 
-li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} className={[ROW_CLASS, pending ? 'opacity-60' : 'opacity-100']})
+setup
+  const [expanded, setExpanded] = useState(false)
+  const [overflows, setOverflows] = useState(false)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  // Measured before paint: Show more only when the clamp actually cut something.
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    if (body === null || expanded) return
+    setOverflows(body.scrollHeight > body.clientHeight + 1)
+  }, [message.content, expanded])
+
+li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} className={[ROW_CLASS, entering && ENTERING_CLASS, pending ? 'opacity-60' : 'opacity-100']})
   Avatar(src={message.avatarUrl} name={message.username} size='xs' decorative={true} className='mt-0.5')
   div(className='min-w-0 flex-1 pr-6 text-sm leading-5')
-    Link(href={profilePath(message.username)} className='mr-1.5 rounded-sm font-semibold text-foreground/90 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') #{message.username}
-    if message.byCreator
-      span(className='mr-1.5 inline-flex h-4 items-center rounded-sm bg-accent/15 px-1 align-[1px] text-[10px] font-semibold uppercase tracking-wide text-accent') Creator
-    span(className='whitespace-pre-line break-words text-foreground') #{message.content}
-    if pending
-      span(className='sr-only') (sending)
+    div(ref={bodyRef} className={expanded ? undefined : 'line-clamp-[8]'})
+      Link(href={profilePath(message.username)} className='mr-1.5 rounded-sm font-semibold text-foreground/90 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') #{message.username}
+      if message.byCreator
+        span(className='mr-1.5 inline-flex h-4 items-center rounded-sm bg-accent/15 px-1 align-[1px] text-[10px] font-semibold uppercase tracking-wide text-accent') Creator
+      span(className='whitespace-pre-line break-words text-foreground') #{message.content}
+      if pending
+        span(className='sr-only') (sending)
+    if overflows || expanded
+      button(type='button' onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className='mt-0.5 rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent') #{expanded ? 'Show less' : 'Show more'}
   if canRemove && !pending
     button(type='button' onClick={() => onRemove(message)} aria-label={`Remove message from @${message.username}`} title='Remove' className={REMOVE_CLASS})
       Icon(name='trash' size={14})

@@ -3,6 +3,7 @@ import { ConvexError } from 'convex/values'
 import type { ChatMessageView } from '../../../convex/chat/types'
 import {
   CHAT_MESSAGE_MAX,
+  anchorCorrection,
   arrivedFromOthers,
   chatBoxSummary,
   chatNotice,
@@ -56,6 +57,12 @@ describe('chatBoxSummary', () => {
     const over = chatBoxSummary('a'.repeat(501), false)
     expect(over).toMatchObject({ length: 501, remaining: -1, level: 'over', canSend: false })
     expect(over.problem).toMatch(/500/)
+  })
+  test('invisible-only text cannot be sent and says nothing', () => {
+    expect(chatBoxSummary('\u2800\u200B\u3164', false)).toMatchObject({ canSend: false, problem: null })
+  })
+  test('counts what will be stored: a newline flood collapses before counting', () => {
+    expect(chatBoxSummary(`a${'\n'.repeat(300)}b`, false)).toMatchObject({ length: 4, canSend: true })
   })
   test('blocked (cooling down, or a notice) cannot send', () => {
     expect(chatBoxSummary('hi', true).canSend).toBe(false)
@@ -128,8 +135,10 @@ describe('countdown', () => {
     expect(secondsLeft(10_000, 12_000)).toBe(0)
   })
   test('copy per reason', () => {
-    expect(cooldownCopy('slow', 6)).toBe('Slow mode is on. You can send again in 6s.')
-    expect(cooldownCopy('fast', 2)).toBe("You're sending messages quickly. Try again in 2s.")
+    expect(cooldownCopy('slow', 6)).toBe('Slow mode is on. You can send again in 6 seconds.')
+    expect(cooldownCopy('fast', 2)).toBe("You're sending messages quickly. Try again in 2 seconds.")
+    expect(cooldownCopy('fast', 1)).toBe("You're sending messages quickly. Try again in 1 second.")
+    expect(cooldownCopy('slow', 1)).toBe('Slow mode is on. You can send again in 1 second.')
   })
 })
 
@@ -156,6 +165,35 @@ describe('local messages', () => {
       ['l1', false],
     ])
   })
+  test('a pending stand-in gives way to your own server copy (same text, sent since), keeping its key', () => {
+    const standIn: LocalMessage = { key: 'l1', status: 'pending', message: message('tmp-l1', { content: 'hi', isOwn: true, createdAt: 1000 }) }
+    const rows = chatRows([message('a'), message('m1', { content: 'hi', isOwn: true, createdAt: 1005 })], [standIn])
+    expect(rows.map((row) => [row.key, row.pending, row.message.messageId])).toEqual([
+      ['a', false, 'a'],
+      ['l1', false, 'm1'],
+    ])
+  })
+  test('an older own message with the same text is not mistaken for it', () => {
+    const standIn: LocalMessage = { key: 'l2', status: 'pending', message: message('tmp-l2', { content: 'hi', isOwn: true, createdAt: 2000 }) }
+    const rows = chatRows([message('m1', { content: 'hi', isOwn: true, createdAt: 1500 })], [standIn])
+    expect(rows.map((row) => row.key)).toEqual(['m1', 'l2'])
+  })
+  test('someone else saying the same thing is not yours', () => {
+    const standIn: LocalMessage = { key: 'l3', status: 'pending', message: message('tmp-l3', { content: 'hi', isOwn: true, createdAt: 1000 }) }
+    const rows = chatRows([message('m9', { content: 'hi', isOwn: false, createdAt: 1001 })], [standIn])
+    expect(rows.map((row) => row.key)).toEqual(['m9', 'l3'])
+  })
+  test('one server copy absorbs one stand-in; a posted one keeps its own', () => {
+    const mine: LocalMessage[] = [
+      { key: 'l1', status: 'posted', message: message('m1', { content: 'hi', isOwn: true, createdAt: 1000 }) },
+      { key: 'l2', status: 'pending', message: message('tmp-l2', { content: 'hi', isOwn: true, createdAt: 1000 }) },
+    ]
+    const rows = chatRows([message('m1', { content: 'hi', isOwn: true, createdAt: 1001 })], mine)
+    expect(rows.map((row) => [row.key, row.pending])).toEqual([
+      ['l1', false],
+      ['l2', true],
+    ])
+  })
   test('settleLocal marks seen, then forgets one that left the server list', () => {
     const mine = [posted('l1', 'm1'), pending('l2', 'x')]
     const seen = settleLocal(mine, [message('m1')])
@@ -176,5 +214,21 @@ describe('jump to latest', () => {
     expect(newMessagesLabel(1)).toBe('1 new message')
     expect(newMessagesLabel(7)).toBe('7 new messages')
     expect(newMessagesLabel(120)).toBe('99+ new messages')
+  })
+})
+
+describe('anchorCorrection', () => {
+  test('moves by however far the first recorded row still on screen moved', () => {
+    const recorded = [
+      { key: 'a', top: -10 },
+      { key: 'b', top: 30 },
+    ]
+    // Rows above left: b moved up by 120 px.
+    expect(anchorCorrection(recorded, new Map([['b', -90]]))).toBe(-120)
+    expect(anchorCorrection(recorded, new Map([['a', -10], ['b', 30]]))).toBe(0)
+  })
+  test('nothing recorded still there: no correction', () => {
+    expect(anchorCorrection([{ key: 'a', top: 0 }], new Map())).toBe(0)
+    expect(anchorCorrection([], new Map([['a', 5]]))).toBe(0)
   })
 })

@@ -34,7 +34,8 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQueryState } from '@/lib/convex/hooks'
 import { errorCodeOf, errorMessage } from '@/lib/errors'
-import { NOTICE_COPY, arrivedFromOthers, chatNotice, chatRows, cleanChatContent, cooldownCopy, isAtBottom, newMessagesLabel, secondsLeft, sendFailure, settleLocal } from '@/lib/live/chat'
+import { NOTICE_COPY, anchorCorrection, arrivedFromOthers, chatNotice, chatRows, cleanChatContent, cooldownCopy, isAtBottom, newMessagesLabel, secondsLeft, sendFailure, settleLocal, type RowPosition } from '@/lib/live/chat'
+import { useEnteringRows } from '@/lib/enteringRows'
 import { useCooldown } from '@/lib/live/useCooldown'
 import { useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
@@ -90,10 +91,37 @@ setup
   const [unseen, setUnseen] = useState(0)
   const [spoken, setSpoken] = useState('')
   const speakFrame = useRef(0)
+  // Where the rows you're reading sat, for keeping your place when rows above them go.
+  const positions = useRef<RowPosition[]>([])
+  // Only rows that arrive after the chat first showed animate in (never the first 50).
+  const isEntering = useEnteringRows(rows.map((row) => row.key), view != null, sessionId)
 
   const toBottom = () => {
     const list = listRef.current
     if (list !== null) list.scrollTop = list.scrollHeight
+  }
+
+  const rowTops = (list: HTMLElement): Map<string, number> => {
+    const top = list.getBoundingClientRect().top
+    const tops = new Map<string, number>()
+    for (const row of list.querySelectorAll<HTMLElement>('[data-chat-key]')) {
+      tops.set(row.dataset.chatKey ?? '', row.getBoundingClientRect().top - top)
+    }
+    return tops
+  }
+
+  // The rows in view (and just below), top first: what a scrolled-up reader is reading.
+  const recordPositions = () => {
+    const list = listRef.current
+    if (list === null) return
+    const recorded: RowPosition[] = []
+    for (const [key, top] of rowTops(list)) {
+      // From the row at the top of the box (partly hidden rows included) down.
+      if (top < -64) continue
+      recorded.push({ key, top })
+      if (recorded.length === 12) break
+    }
+    positions.current = recorded
   }
 
   // Cleared, then set next frame, so the same words twice are said twice.
@@ -104,15 +132,24 @@ setup
   }
   useEffect(() => () => cancelAnimationFrame(speakFrame.current), [])
 
-  // Before paint: at the end, new rows are followed with no visible jump; scrolled up,
-  // they only add to the pill.
+  // Before paint: at the end, new rows are followed with no visible jump. Scrolled up,
+  // your place is held (the browser's own scroll anchoring is off: Safari has none, and
+  // two corrections would double up) when rows above leave the newest-50 window, are
+  // removed or hidden, and new ones only add to the pill.
   useLayoutEffect(() => {
     const keys = rows.map((row) => row.key)
     const before = previousKeys.current
     previousKeys.current = keys
     if (before === null || stuck.current) {
       toBottom()
+      recordPositions()
       return
+    }
+    const list = listRef.current
+    if (list !== null) {
+      const correction = anchorCorrection(positions.current, rowTops(list))
+      if (correction !== 0) list.scrollTop += correction
+      recordPositions()
     }
     const arrived = arrivedFromOthers(before, rows)
     if (arrived === 0) return
@@ -130,14 +167,17 @@ setup
     if (list === null || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       if (stuck.current) toBottom()
+      recordPositions()
     })
     observer.observe(list)
     return () => observer.disconnect()
-  }, [view === undefined])
+    // The list exists exactly while there is a chat to show.
+  }, [view != null])
 
   const handleScroll = () => {
     const list = listRef.current
     if (list === null) return
+    recordPositions()
     const atBottom = isAtBottom(list)
     if (!atBottom && performance.now() < jumpingUntil.current) return
     stuck.current = atBottom
@@ -193,7 +233,7 @@ setup
       if (failure.kind === 'cooldown') {
         setCooldown(failure.cooldown)
         // Said once; the line under the box counts down without being read each second.
-        say(cooldownCopy(failure.cooldown.reason, secondsLeft(failure.cooldown.until, Date.now())).replace(/(\d+)s\./, '$1 seconds.'))
+        say(cooldownCopy(failure.cooldown.reason, secondsLeft(failure.cooldown.until, Date.now())))
       } else {
         setSendError(failure.text)
       }
@@ -255,7 +295,7 @@ section(aria-labelledby='live-chat-heading' className='flex flex-col gap-3')
               // The first row takes the free space, so a short chat sits at the bottom, by the box.
               li(aria-hidden={true} className='flex-1')
               each row in rows key row.key
-                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} canRemove={view.canRemove} onRemove={remove})
+                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} entering={isEntering(row.key)} canRemove={view.canRemove} onRemove={remove})
         JumpToLatest(count={unseen} onClick={jumpToLatest} onFocusLost={() => listRef.current?.focus({ preventScroll: true })})
       if notice !== null
         div(className={[NOTICE_CLASS, ENTER_CLASS]})
@@ -270,7 +310,9 @@ section(aria-labelledby='live-chat-heading' className='flex flex-col gap-3')
               CreatorFollow(creator={creator} signedIn={signedIn})
       elseif me === null
         div(className={NOTICE_CLASS})
-          p(className='text-muted-foreground') Choose a username to chat.
+          p(className='text-muted-foreground')
+            Link(href='/onboarding' className='font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') Choose a username
+            | #{' to chat.'}
       else
         div(className='flex flex-col gap-1.5')
           ChatBox(onSend={send} blocked={coolingDown || !canSend} placeholder='Send a message' describedBy={hint ? hintId : undefined})

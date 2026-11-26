@@ -93,7 +93,7 @@ Copied from `docs/PLAN.md`; every task inherits them.
 - **Backend tests:** `convex/<domain>/<domain>.test.ts`. Helpers in `convex/test/helpers.testing.ts` (two dots so the Convex CLI does not push it): `setup(): TestConvex`, `signUp(t, username, opts?: { isPrivate?: boolean; role?: "user" | "moderator" | "admin" }): Promise<{ as: TestConvexForIdentity; userId: Id<"users"> }>`. Identity: `t.withIdentity({ tokenIdentifier: "firebase|<uid>", subject: "<uid>" })`.
 - **Frontend data access:** only through `src/lib/convex/hooks.ts` (Task 3): `useQuery`, `usePaginatedQuery`, `useMutation`, `useAction`.
 - **Routing:** only through `src/lib/router.ts` (Task 2).
-- **Env vars** — Convex: `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `R2_*` (per the R2 component), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `FIREBASE_SERVICE_ACCOUNT`. Frontend `.env`: `PUBLIC_CONVEX_URL`, `PUBLIC_FIREBASE_*`, `PUBLIC_VAPID_PUBLIC_KEY`. `.env.example` lists every name with an empty value.
+- **Env vars** — Convex: `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `APP_ORIGINS` (comma-separated browser origins allowed to upload videos; Task 16), `R2_*` (per the R2 component), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `FIREBASE_SERVICE_ACCOUNT`. Frontend `.env`: `PUBLIC_CONVEX_URL`, `PUBLIC_FIREBASE_*`, `PUBLIC_VAPID_PUBLIC_KEY`. `.env.example` lists every name with an empty value.
 
 ## Review Focus
 

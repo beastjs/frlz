@@ -10,6 +10,17 @@ export type PostMediaView = {
 };
 
 /**
+ * A video post's video, as far as its card needs: its shape and length once Mux has
+ * processed it (null until then). Never a playback ID: posts.getVideoPlayback checks who
+ * may play it and hands out the ID with its tokens.
+ */
+export type PostVideoView = {
+  /** Width / height. */
+  aspectRatio: number | null;
+  durationSeconds: number | null;
+};
+
+/**
  * The broadcast behind a `live_announcement` or `replay` post, as far as its card needs:
  * no playback ID (watching is Task 15, which checks who may play it).
  */
@@ -59,4 +70,6 @@ export type PostView = {
   repostOf?: PostView | null;
   /** Present on a live announcement or replay: its broadcast, or null if that is gone. */
   live?: LivePostInfo | null;
+  /** Present on a video post (`media` is empty): its video, or null if that is gone. */
+  video?: PostVideoView | null;
 };

@@ -89,6 +89,30 @@ export const resetStreamKey = internalAction({
   },
 });
 
+/**
+ * A Mux direct upload for one video (Task 16's media.createVideoUpload, after it checked the
+ * caller, the file and the origin): signed-only playback, `passthrough` = the media_assets
+ * row, CORS for `corsOrigin`. The URL goes back to that caller only; nothing here stores,
+ * schedules or logs it, and `mirror` has it stripped.
+ */
+export const createDirectUpload = internalAction({
+  args: { corsOrigin: v.string(), passthrough: v.string() },
+  returns: v.object({ uploadId: v.string(), uploadUrl: v.string(), mirror: v.record(v.string(), v.any()) }),
+  handler: async (_ctx, args): Promise<{ uploadId: string; uploadUrl: string; mirror: Record<string, unknown> }> => {
+    return await muxProvider().createDirectUpload({ corsOrigin: args.corsOrigin, passthrough: args.passthrough });
+  },
+});
+
+/** Cancels a direct upload (media.cancelVideoUpload, after it checked the owner). */
+export const cancelDirectUpload = internalAction({
+  args: { uploadId: v.string() },
+  returns: v.null(),
+  handler: async (_ctx, args): Promise<null> => {
+    await muxProvider().cancelDirectUpload(args.uploadId);
+    return null;
+  },
+});
+
 /** A signed playback token for a restricted session (Task 15's live.getPlaybackToken). */
 export const createPlaybackToken = internalAction({
   args: {

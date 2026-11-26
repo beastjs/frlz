@@ -108,7 +108,7 @@ describe("posts.create", () => {
     expect(await errorCode(create("carousel", images.slice(0, 1)))).toBe("VALIDATION");
     expect(await errorCode(create("carousel", images.slice(0, 11)))).toBe("VALIDATION");
     expect(await errorCode(create("carousel", [images[0], images[0]]))).toBe("VALIDATION");
-    // Video, live announcements and replays come from their own flows.
+    // A video needs its upload (media/video.test.ts); live announcements and replays come from their own flow.
     for (const type of ["video", "live_announcement", "replay"] as const) {
       expect(await errorCode(as.mutation(api.posts.create, { type, text: "hi", visibility: "public" }))).toBe("VALIDATION");
     }

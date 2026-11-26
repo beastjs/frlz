@@ -14,6 +14,11 @@
 // live/providers/mux/sanitize.ts. It never moves a session backwards, never reopens an
 // ended one, and writes each session's announcement and replay post at most once
 // (Review Focus 1). Unknown streams and event types are stored and logged by event ID only.
+//
+// Video posts (Task 16) come through here too, with no second route: `video.upload.*`
+// events, and asset events that aren't a live stream's (no `live_stream_id`) and whose
+// `passthrough` names a video asset, go to media/video.ts. An asset event that matches
+// neither a broadcast nor a video is `unknown_asset`.
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
@@ -23,6 +28,7 @@ import { profileForUser } from "../profiles/view";
 import { openSessionOf } from "./channel";
 import { liveHooks } from "./hooks";
 import { ensureLivePost, maybePublishReplay } from "./livePosts";
+import { processVideoAssetEvent, processVideoUploadEvent, videoForAssetEvent } from "../media/video";
 import { muxWebhookSecret } from "./providers/mux/config";
 import { mirrorAsset, mirrorLiveStream, stripSecrets } from "./providers/mux/sanitize";
 import { verifyMuxWebhook, WebhookPayloadError, WebhookSignatureError } from "./providers/mux/webhooks";
@@ -109,6 +115,7 @@ export const process = internalMutation({
     let outcome: Outcome;
     if (row.type.startsWith("video.live_stream.")) outcome = await processLiveStreamEvent(ctx, row, data);
     else if (row.type.startsWith("video.asset.")) outcome = await processAssetEvent(ctx, row, data);
+    else if (row.type.startsWith("video.upload.")) outcome = await processVideoUploadEvent(ctx, row.type, data);
     else outcome = "unhandled_type";
     if (outcome !== "applied" && outcome !== "mirrored") console.log(`${LOG} ${outcome} ${row.eventId} (${row.type})`);
     await ctx.db.patch("webhook_events", row._id, { processedAt: Date.now(), outcome });
@@ -350,6 +357,11 @@ async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<s
  * (maybePublishReplay). Other asset events only update the mirror.
  */
 async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, data: Record<string, unknown>): Promise<Outcome> {
+  if (stringField(data, "live_stream_id") === undefined) {
+    // An uploaded video's asset (Task 16), when its passthrough (or upload) is ours.
+    const video = await videoForAssetEvent(ctx, data);
+    if (video !== null) return await processVideoAssetEvent(ctx, row.type, data, video);
+  }
   const assetId = stringField(data, "id") ?? row.objectId;
   const session = assetId === undefined ? null : await sessionForAsset(ctx, assetId, data);
   if (session === null) return "unknown_asset";

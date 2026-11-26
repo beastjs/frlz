@@ -1,13 +1,15 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalQuery, mutation } from "./_generated/server";
+import { action, internalQuery, mutation } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
 import { thumbnailNeedsToken } from "./live/thumbnails";
 import { isPostImageToken } from "./media/tokens";
-import { isImageContentType, validateImageFile } from "./media/rules";
+import { requireMuxApi } from "./live/providers/mux/config";
+import { isAllowedOrigin, isImageContentType, parseAppOrigins, validateImageFile, validateVideoFile } from "./media/rules";
 
 /**
  * Step 1 of an image upload: checks the type and size, records a `pending` asset, and
@@ -86,5 +88,65 @@ export const servableImage = internalQuery({
     if (post === null || post.deletedAt !== undefined || post.status === "removed") return null;
     if (!(await isPostImageToken(assetId, args.token))) return null;
     return { key, cache: "private" };
+  },
+});
+
+/** The message an origin outside APP_ORIGINS gets (or every origin, when it is unset). */
+export const VIDEO_ORIGIN_REFUSED = "Video uploads aren't allowed from this site.";
+
+/**
+ * Step 1 of a video upload (Task 16): checks the file (a `video/*` type, up to 2 GB) and
+ * that `origin`, the page's `window.location.origin`, is on the APP_ORIGINS allowlist, then
+ * records a `pending` video asset and has Mux make a direct upload for it (signed-only
+ * playback, CORS for that origin, `passthrough` = the asset). Returns the asset and the
+ * URL the browser sends the file to (in chunks, with @mux/upchunk). The URL is a
+ * capability to upload into the Mux account: it goes back to this caller only and is
+ * never stored. Then post it with `posts.create({ type: "video", mediaIds: [assetId] })`;
+ * Mux's webhooks take it from there (media/video.ts). If Mux can't make the upload, the
+ * asset is `failed` and the error goes back.
+ */
+export const createVideoUpload = action({
+  args: { contentType: v.string(), size: v.number(), origin: v.string() },
+  handler: async (ctx, args): Promise<{ assetId: Id<"media_assets">; uploadUrl: string }> => {
+    const problem = validateVideoFile(args);
+    if (problem !== null) return fail("VALIDATION", problem);
+    if (!isAllowedOrigin(args.origin, parseAppOrigins(process.env.APP_ORIGINS))) return fail("VALIDATION", VIDEO_ORIGIN_REFUSED);
+    requireMuxApi();
+    // Checks the caller (requireUser) and the file again, inside a transaction.
+    const assetId: Id<"media_assets"> = await ctx.runMutation(internal.media.video.reserveVideoAsset, {
+      contentType: args.contentType,
+      size: args.size,
+    });
+    let upload: { uploadId: string; uploadUrl: string; mirror: Record<string, unknown> };
+    try {
+      upload = await ctx.runAction(internal.live.providers.mux.client.createDirectUpload, { corsOrigin: args.origin, passthrough: assetId });
+    } catch (error) {
+      await ctx.runMutation(internal.media.video.abandonVideoAsset, { assetId });
+      throw error;
+    }
+    await ctx.runMutation(internal.media.video.recordVideoUpload, { assetId, uploadId: upload.uploadId, mirror: upload.mirror });
+    return { assetId, uploadUrl: upload.uploadUrl };
+  },
+});
+
+/**
+ * Cancels your video upload before it is posted (the Composer's Cancel or Remove): the
+ * asset is `failed` at once, then Mux is asked to cancel the upload. If Mux refuses (the
+ * file had already arrived), the asset stays failed, so it is never published. Repeating it
+ * is harmless. `NOT_FOUND` for an upload that isn't yours; `VALIDATION` once it is on a
+ * post (delete the post instead).
+ */
+export const cancelVideoUpload = action({
+  args: { assetId: v.id("media_assets") },
+  handler: async (ctx, args): Promise<null> => {
+    const uploadId: string | null = await ctx.runMutation(internal.media.video.beginCancelVideoUpload, args);
+    if (uploadId === null) return null;
+    try {
+      await ctx.runAction(internal.live.providers.mux.client.cancelDirectUpload, { uploadId });
+    } catch {
+      // Mux cancels only uploads still waiting; the asset is failed either way.
+      console.warn(`media: Mux didn't cancel upload ${uploadId}; asset ${args.assetId} stays failed`);
+    }
+    return null;
   },
 });

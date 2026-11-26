@@ -110,6 +110,25 @@ describe("stripSecrets", () => {
   });
 });
 
+describe("stripSecrets on direct uploads (Task 16)", () => {
+  const url = "https://storage.example.test/up-1?sig=capability";
+  test("removes an upload's url, alone or as a webhook's data, and keeps other urls", () => {
+    const upload = { id: "up-1", status: "waiting", timeout: 3600, cors_origin: "http://localhost:3000", url, new_asset_settings: { passthrough: "a" } };
+    expect(stripSecrets(upload)).toEqual({ id: "up-1", status: "waiting", timeout: 3600, cors_origin: "http://localhost:3000", new_asset_settings: { passthrough: "a" } });
+    // Without cors_origin it is still an upload (timeout + new_asset_settings).
+    const { cors_origin: _drop, ...noOrigin } = upload;
+    expect(JSON.stringify(stripSecrets(noOrigin))).not.toContain("capability");
+    // As a webhook event's data, whatever fields it has.
+    const event = { id: "evt-1", type: "video.upload.created", data: { id: "up-1", url } };
+    expect(JSON.stringify(stripSecrets(event))).not.toContain("capability");
+    expect(stripSecrets(event)).toEqual({ id: "evt-1", type: "video.upload.created", data: { id: "up-1" } });
+    // A simulcast target's url isn't an upload's.
+    const stream = { id: "ls-1", new_asset_settings: {}, simulcast_targets: [{ id: "st-1", url: "rtmp://x" }] };
+    expect(stripSecrets(stream)).toEqual(stream);
+    expect(upload.url).toBe(url);
+  });
+});
+
 type Captured = { method: string; url: string; body: unknown };
 
 function mockFetch(respond: (req: Captured) => unknown) {
@@ -205,6 +224,31 @@ describe("createStream", () => {
 
   test("the RTMP URL is Mux's global RTMPS ingest", () => {
     expect(MUX_RTMP_URL).toBe("rtmps://global-live.mux.com:443/app");
+  });
+});
+
+describe("direct uploads (Task 16)", () => {
+  test("createDirectUpload is signed-only with the origin and passthrough, never retried, and its mirror has no url", async () => {
+    const upload = { id: "up-1", status: "waiting", timeout: 21600, cors_origin: "http://localhost:3000", url: "https://storage.example.test/up-1?sig=capability" };
+    const { fetch, calls } = mockFetch(() => ({ data: upload }));
+    const provider = createMuxProvider(new Mux({ tokenId: "id", tokenSecret: "secret", fetch, maxRetries: 2, logLevel: "off" }));
+    const result = await provider.createDirectUpload({ corsOrigin: "http://localhost:3000", passthrough: "asset-1" });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST https://api.mux.com/video/v1/uploads"]);
+    expect(calls[0]?.body).toEqual({
+      cors_origin: "http://localhost:3000",
+      timeout: 21600,
+      new_asset_settings: { playback_policies: ["signed"], passthrough: "asset-1" },
+    });
+    expect(result.uploadId).toBe("up-1");
+    expect(result.uploadUrl).toBe(upload.url);
+    expect(JSON.stringify(result.mirror)).not.toContain("capability");
+  });
+
+  test("cancelDirectUpload PUTs the cancel", async () => {
+    const { fetch, calls } = mockFetch(() => ({ data: { id: "up-1", status: "cancelled" } }));
+    const provider = createMuxProvider(new Mux({ tokenId: "id", tokenSecret: "secret", fetch, maxRetries: 0, logLevel: "off" }));
+    await provider.cancelDirectUpload("up-1");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["PUT https://api.mux.com/video/v1/uploads/up-1/cancel"]);
   });
 });
 

@@ -22,6 +22,8 @@ import { verifyMuxWebhook } from "./webhooks";
 // restricted, for anyone who once had it. Assets (replays, uploads) are signed-only too.
 const SIGNED_ONLY: MuxPlaybackPolicy[] = ["signed"];
 const DEFAULT_TOKEN_SECONDS = 3600;
+/** How long a direct upload's URL lasts: a 2 GB file on a slow connection takes a while. */
+const DIRECT_UPLOAD_TIMEOUT_SECONDS = 6 * 3600;
 
 type PlaybackIds = ReadonlyArray<{ id: string; policy: string }> | undefined;
 
@@ -105,15 +107,24 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
     },
 
     async createDirectUpload(input: DirectUploadInput): Promise<DirectUploadResult> {
-      const upload = await mux.video.uploads.create({
-        cors_origin: input.corsOrigin,
-        new_asset_settings: {
-          playback_policies: SIGNED_ONLY,
-          ...(input.passthrough !== undefined ? { passthrough: input.passthrough } : {}),
+      // No SDK retries, as for createStream: a timed-out POST may still have made one.
+      const upload = await mux.video.uploads.create(
+        {
+          cors_origin: input.corsOrigin,
+          timeout: DIRECT_UPLOAD_TIMEOUT_SECONDS,
+          new_asset_settings: {
+            playback_policies: SIGNED_ONLY,
+            ...(input.passthrough !== undefined ? { passthrough: input.passthrough } : {}),
+          },
         },
-      });
+        { maxRetries: 0 },
+      );
       if (upload.url === undefined) throw new Error(`Mux upload ${upload.id} has no URL`);
-      return { uploadId: upload.id, uploadUrl: upload.url };
+      return { uploadId: upload.id, uploadUrl: upload.url, mirror: stripSecrets(upload as unknown as Record<string, unknown>) };
+    },
+
+    async cancelDirectUpload(uploadId: string): Promise<void> {
+      await mux.video.uploads.cancel(uploadId, { maxRetries: 0 });
     },
 
     async getAsset(assetId: string): Promise<AssetResult> {

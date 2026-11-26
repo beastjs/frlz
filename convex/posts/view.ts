@@ -12,6 +12,7 @@ import { repostCount } from "../reposts/counters";
 import { repostOf } from "../reposts/read";
 import { POST_MEDIA_MAX } from "./rules";
 import type { LivePostInfo, PostMediaView, PostView } from "./types";
+import { videoViewOf } from "./video";
 
 async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaView[]> {
   const rows = await ctx.db
@@ -98,6 +99,8 @@ export async function toPostView(
     viewerId === null ? null : repostOf(ctx, viewerId, post._id),
     post.liveSessionId === undefined ? undefined : liveFor(ctx, post.liveSessionId),
   ]);
+  // A video post's one asset is its video, not an image: it has no image URL.
+  const video = post.type === "video" ? await videoViewOf(ctx, post._id) : undefined;
   if (author === null) return null;
   return {
     postId: post._id,
@@ -108,11 +111,12 @@ export async function toPostView(
     createdAt: post.createdAt,
     editedAt: post.editedAt ?? null,
     author,
-    media,
+    media: post.type === "video" ? [] : media,
     counts: { reactions, comments, reposts },
     ...(own === null ? {} : { viewerReaction: own.type }),
     bookmarked: bookmark !== null,
     viewerReposted: reposted !== null,
     ...(live === undefined ? {} : { live }),
+    ...(video === undefined ? {} : { video }),
   };
 }

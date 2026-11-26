@@ -35,7 +35,13 @@ export interface DirectUploadInput {
 
 export interface DirectUploadResult {
   uploadId: string;
+  /**
+   * Where the browser sends the file: a capability to upload into the Mux account. It goes
+   * back to the uploader only; it is never stored, logged or mirrored.
+   */
   uploadUrl: string;
+  /** The upload with its URL and every secret removed (sanitize.ts), for the mirror. */
+  mirror: Record<string, unknown>;
 }
 
 export interface AssetResult {
@@ -73,6 +79,8 @@ export interface StreamingProvider {
   resetStreamKey(streamId: string): Promise<string>;
   createPlaybackToken(playbackId: string, options: PlaybackTokenOptions): Promise<string>;
   createDirectUpload(input: DirectUploadInput): Promise<DirectUploadResult>;
+  /** Cancels a direct upload that hasn't finished (Mux refuses once it has). */
+  cancelDirectUpload(uploadId: string): Promise<void>;
   getAsset(assetId: string): Promise<AssetResult>;
   verifyWebhook(headers: Headers, body: string): Promise<WebhookEvent>;
 }

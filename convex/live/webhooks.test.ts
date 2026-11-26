@@ -263,7 +263,8 @@ describe("POST /webhooks/mux", () => {
   test("unknown event types are stored, answered 200 and logged", async () => {
     const t = setup();
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const event = { ...liveEvent("connected", T0), type: "video.upload.created" };
+    // video.upload.* is handled since Task 16; delivery notices are not.
+    const event = { ...liveEvent("connected", T0), type: "video.delivery.high_traffic" };
     expect((await deliver(t, event)).status).toBe(200);
     const rows = await webhookRows(t);
     expect(rows).toHaveLength(1);

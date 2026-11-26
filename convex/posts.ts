@@ -1,21 +1,26 @@
-// Posts: write text and image posts, read them one at a time or by author. Who may see
-// a post is decided by lib/visibility.ts alone; every read goes through it before a
-// PostView (and with it, the post's image URLs) is built.
+// Posts: write text, image and video posts, read them one at a time or by author. Who may
+// see a post is decided by lib/visibility.ts alone; every read goes through it before a
+// PostView (and with it, the post's image URLs) is built, and video playback
+// (getVideoPlayback) asks it again.
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { enqueueFanOut, enqueuePostCleanup, widensFeedAudience } from "./feed/pool";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vPostType, vVisibility } from "./lib/validators";
 import { authorAccess, authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
+import { requireMuxSigning } from "./live/providers/mux/config";
 import { isSessionThumbnail } from "./live/thumbnails";
+import type { PlaybackTokens } from "./live/types";
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { postContentProblem, postTextProblem } from "./posts/rules";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
+import { onPublished } from "./posts/video";
 import { syncHashtags, syncMentions } from "./posts/write";
 import { profileForUser } from "./profiles/view";
 import { deleteRepost } from "./reposts/write";
@@ -48,12 +53,36 @@ async function requirePostImages(
 }
 
 /**
- * Publishes a post now. `text` is trimmed: required for a `text` post, an optional
- * caption otherwise, at most 2,000 characters. `mediaIds` are the caller's confirmed
- * uploads in display order: none for `text`, exactly one for `image`, 2 to 10 for
- * `carousel`. Video, live announcements and replays have their own flows (`VALIDATION`
- * here). Hashtags and the mentioned accounts are recorded with it, and it is fanned out
- * to the author's and their followers' Following feeds.
+ * The video for a new video post: the caller's own (`FORBIDDEN` for someone else's) video
+ * upload, not failed or cancelled, and on no other post. Returns whether Mux has already
+ * finished it (`ready`).
+ */
+async function requirePostVideo(ctx: MutationCtx, user: Doc<"users">, assetId: Id<"media_assets">): Promise<boolean> {
+  const asset = await ctx.db.get("media_assets", assetId);
+  if (asset === null) return fail("NOT_FOUND");
+  if (asset.ownerId !== user._id) return fail("FORBIDDEN");
+  if (asset.kind !== "video") return fail("VALIDATION", "A video post has one video and no images.");
+  if (asset.status === "failed" || asset.muxUploadId === undefined) return fail("VALIDATION", "That video didn't upload. Try again.");
+  const attached = await ctx.db
+    .query("post_media")
+    .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+    .first();
+  if (attached !== null) return fail("VALIDATION", "Upload the video again to post it.");
+  return asset.status === "ready";
+}
+
+/**
+ * Posts now. `text` is trimmed: required for a `text` post, an optional caption otherwise,
+ * at most 2,000 characters. `mediaIds` are the caller's uploads in display order: none for
+ * `text`, exactly one confirmed image for `image`, 2 to 10 for `carousel`, and one video
+ * (media.createVideoUpload) and no images for `video`. Live announcements and replays
+ * have their own flow (`VALIDATION` here).
+ *
+ * A post is `published` at once: its hashtags and the mentioned accounts are recorded, it
+ * counts on the profile, and it is fanned out to the author's and their followers'
+ * Following feeds. A video Mux hasn't finished is `processing` instead: only its author
+ * sees it (in their own feed and profile), and all of that happens when it is published
+ * (posts/video.ts).
  */
 export const create = mutation({
   args: {
@@ -70,22 +99,23 @@ export const create = mutation({
     const mediaIds = args.mediaIds ?? [];
     const problem = postContentProblem(args.type, text, mediaIds.length);
     if (problem !== null) return fail("VALIDATION", problem);
-    await requirePostImages(ctx, user, profile, mediaIds);
+    const isVideo = args.type === "video";
+    const ready = isVideo ? await requirePostVideo(ctx, user, mediaIds[0]!) : true;
+    if (!isVideo) await requirePostImages(ctx, user, profile, mediaIds);
 
     const postId = await ctx.db.insert("posts", {
       authorId: user._id,
       type: args.type,
       ...(text === "" ? {} : { text }),
       visibility: args.visibility,
-      status: "published",
+      status: ready ? "published" : "processing",
       createdAt: Date.now(),
     });
     for (const [order, assetId] of mediaIds.entries()) await ctx.db.insert("post_media", { postId, assetId, order });
     const post = (await ctx.db.get("posts", postId))!;
-    await syncHashtags(ctx, post, text);
-    await syncMentions(ctx, post, text);
-    await postCounter.inc(ctx, postsKey(user._id, args.visibility));
-    await enqueueFanOut(ctx, postId);
+    if (ready) await onPublished(ctx, post);
+    // Processing: the author's own feed only (fanOutPost stops there until it's published).
+    else await enqueueFanOut(ctx, postId);
     return postId;
   },
 });
@@ -128,6 +158,8 @@ async function requireOwnLivePost(ctx: MutationCtx, user: Doc<"users">, postId: 
  * (trimmed; a text post can't lose its text; an empty caption clears it) and marks the
  * post edited; its hashtags and mentions follow the new text. A post leaving `private`
  * is fanned out to followers' feeds; a narrower audience is enforced when feeds are read.
+ * A video still `processing` (or `failed`) keeps the changes for when it is published:
+ * it counts nowhere and goes to nobody's feed until then.
  */
 export const update = mutation({
   args: { postId: v.id("posts"), text: v.optional(v.string()), visibility: v.optional(vVisibility) },
@@ -146,12 +178,13 @@ export const update = mutation({
     }
     if (Object.keys(patch).length === 0) return null;
     await ctx.db.patch("posts", post._id, patch);
-    if (patch.visibility !== undefined) {
+    const published = post.status === "published";
+    if (patch.visibility !== undefined && published) {
       await postCounter.dec(ctx, postsKey(user._id, post.visibility));
       await postCounter.inc(ctx, postsKey(user._id, patch.visibility));
       if (widensFeedAudience(post.visibility, patch.visibility)) await enqueueFanOut(ctx, post._id);
     }
-    if (patch.editedAt !== undefined) {
+    if (patch.editedAt !== undefined && published) {
       await syncHashtags(ctx, post, text ?? "");
       await syncMentions(ctx, post, text ?? "");
     }
@@ -181,8 +214,9 @@ export const remove = mutation({
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now() });
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");
-    // A post a moderator removed was already taken off the count (Task 25).
-    if (post.status !== "removed") await postCounter.dec(ctx, postsKey(user._id, post.visibility));
+    // Only a published post counts: a processing or failed video never did, and a post a
+    // moderator removed was already taken off the count (Task 25).
+    if (post.status === "published") await postCounter.dec(ctx, postsKey(user._id, post.visibility));
     await enqueuePostCleanup(ctx, post._id);
     return null;
   },
@@ -237,5 +271,24 @@ export const listByAuthor = query({
       ),
     );
     return { ...result, page: views.filter((view) => view !== null) };
+  },
+});
+
+/**
+ * Plays a video post (playback is signed-only): who may see the post is checked again on
+ * the server (`canViewPost`, signed out included), then its signed playback ID with
+ * playback, thumbnail and storyboard tokens, lasting the video's length plus an hour
+ * (capped at 12 hours, as replays). `NOT_FOUND` for a post the caller may not see, however
+ * it is hidden; `VALIDATION` when it isn't a video or its video isn't ready, and "Private
+ * playback isn't set up yet" without signing keys. Tokens are never stored or logged.
+ */
+export const getVideoPlayback = action({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, args): Promise<PlaybackTokens> => {
+    const { playbackId, expiresInSeconds } = await ctx.runQuery(internal.posts.video.videoPlaybackTarget, args);
+    requireMuxSigning();
+    const expiresAt = Date.now() + expiresInSeconds * 1000;
+    const tokens = await ctx.runAction(internal.live.providers.mux.client.createPlaybackTokens, { playbackId, expiresInSeconds });
+    return { playbackId, tokens, expiresAt };
   },
 });

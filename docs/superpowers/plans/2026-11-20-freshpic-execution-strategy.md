@@ -584,12 +584,36 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - First move to `live`: set `startedAt`, create a `live_announcement` post (fans out via Task 10), call `onLiveStarted(ctx, sessionId)` hook (no-op until Task 20).
 - `video.asset.ready` for a live asset → set `muxAssetId`, `replayPlaybackId`, create a `replay` post. `video.asset.errored` → mark replay failed.
 
+**Pre-flight rulings (Task 14)**
+- **Raw body (Task 13 carry):** `POST /webhooks/mux` passes `await req.text()` to `verifyWebhook` (from `providers/mux/webhooks.ts`, which has no node imports) and parses JSON only after verification.
+- **What gets stored:** `webhook_events` also stores `payload`, after `stripSecrets`. Live-stream webhook payloads contain `stream_key`, so nothing unstripped is ever written. The scheduled processor's args are `{ eventId }` only. The processor sets `processedAt` only on success.
+  - Unknown event types and unknown streams are stored, return 200 and are logged by ID only.
+  - Don't write to the `mux` component's `events` table; `webhook_events` is the log.
+- **Mirror:** the processor keeps the `mux` component's mirror current. `video.live_stream.*` events call the live-stream upsert, and `video.asset.*` events call the asset upsert. Both go through the existing `stripSecrets` helper; nothing else writes into the component.
+- **`MuxLiveEvent` (M19):** defined in `stateMachine.ts`: `"connected" | "active" | "disconnected" | "idle"`, mapped from `video.live_stream.{connected,active,disconnected,idle}`. Other live-stream events (`created`, `enabled`, `disabled`, `deleted`, `recording`, …) update the mirror only.
+- **Reconnects (S21):** `nextStatus("reconnecting", "connected")` is `null`, so the session stays `reconnecting`. `nextStatus("live", "connected")` is also `null`.
+  - Timestamp ordering lives in the processor. It drops an event whose Mux `created_at` is older than the session's `lastEventAt`, and sets `lastEventAt` on every applied event.
+  - The reconnect test sequence is `active, disconnected, connected, active`.
+- **Opening a session:** "newest non-final session for that stream" uses `openSessionOf` (Task 13), so auto-create and `prepareSession` are OCC-safe against each other.
+  - A `waiting` session moves to `connecting` on `connected`.
+  - A session the creator already ended in the app stays ended. Later `idle` and `disconnected` events never reopen it, and after an app End a reconnecting OBS does not create a new session until ingest reopens.
+- **The replay asset:** at `active`, store `data.active_asset_id` as the session's `muxAssetId` (the index `by_mux_asset` exists).
+  - Create the `replay` post once per session, when the session is ended **and** the asset has finished recording. That happens on `video.asset.live_stream_completed`, or on `video.asset.ready` if the session has already ended.
+  - Store `replayPublicPlaybackId` and `replaySignedPlaybackId` (S19) from the asset's playback IDs.
+  - `video.asset.errored` for a session's asset marks the replay failed. Add a `replayStatus?: "processing" | "ready" | "failed"` field.
+- **Posts:** change `posts.liveSessionId` from `v.string()` to `v.id("live_stream_sessions")`, after checking that no dev row has a `liveSessionId` (Task 13 carry).
+  - The announcement and replay posts take the session's visibility, `status: "published"`, and the creator as author.
+  - They fan out through `enqueueFanOut`, so a private session's post reaches only the creator.
+  - At most one announcement post and one replay post per session, even under repeated events (look them up by `by_live_session`).
+- **`onLiveStarted(ctx, sessionId)`:** lives in `convex/live/hooks.ts` and is a no-op until Task 20. It is called exactly once per session, on the first move to `live`.
+
 **Frontend**
 - `StatusPill` (waiting / connecting / live / reconnecting / ended / failed, `--live` color for live) on Go Live page, updating in real time; "End broadcast" button.
 - `live_announcement` and `replay` post cards in feeds (placeholder player link until Task 15).
 
 **Tests** (`convex/live/stateMachine.test.ts`, `convex/live/webhooks.test.ts`)
 - State machine table test for every (status, event) pair.
+- `stored payload has no stream key` (a webhook body containing `stream_key: "sk-test-123"`; dump `webhook_events` and the component tables); `reconnecting stays on connected`; `older event is ignored`; `app-ended session is not reopened by later events`; `replay post created once, after the session ends and the asset completes`; `asset errored marks replay failed`; `announcement for a followers-only session reaches followers only`; `auto-created session is OCC-safe against prepareSession`.
 - `dedupes by event id` → posting the same `active` twice creates one announcement post (Review Focus 1); `ignores active after ended` (Review Focus 1); `reconnect within window keeps session` → `active, disconnected, active` leaves one session in `live` with the original `startedAt` (Review Focus 4); `idle sets endedAt`; `asset.ready creates replay post`; `bad signature returns 401 and stores nothing`; `unknown stream returns 200 and is logged`.
 
 **You can test**
@@ -924,3 +948,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Owner: the Task 10 "new posts" pill fixes are folded into Task 11. Pre-flight rulings for Task 11: total-only counts in PostView, NOT_FOUND for invisible posts, idempotent no-ops, bookmarks keep muted authors.
 - 2026-11-26 — Pre-flight rulings for Task 12: reposts stay as `posts` rows (departs from PLAN §9's `reposts` table; S11); "top" comment sort uses a denormalized `likeCount` (S14, a recorded exception to the sharded-counter rule); repost views show "Post unavailable" without saying why.
 - 2026-11-26 — Owner: Task 13 uses the `@mux/convex` component (with its `@mux/ts` SDK; `@mux/mux-node` removed). Ruling: the component's webhook route isn't registered (Task 14 owns the only Mux webhook), and every payload written to the component goes through `stripSecrets`, because its `raw` fields would otherwise store stream keys.
+- 2026-11-26 — Pre-flight rulings for Task 14: `webhook_events` stores the payload with secrets stripped; reconnect `connected` keeps `reconnecting` (S21); replay post is created when the session has ended and the asset has completed; `posts.liveSessionId` becomes an ID.

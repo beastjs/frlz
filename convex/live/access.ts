@@ -14,8 +14,8 @@
 //   `expiresAt` or one later than now.
 // - `denied` `followers_only`: a followers session, or any session of a private account,
 //   when the viewer doesn't follow the creator.
-// - Otherwise `granted`. Public playback (no token) only for a public session on a public
-//   account; everything else plays signed.
+// - Otherwise `granted`. Every grant plays signed (playback is signed-only, Task 15
+//   review C1), through live.getPlaybackToken.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { authorAccess, canViewPostWith, type AuthorAccess } from "../lib/visibility";
@@ -25,10 +25,14 @@ import { isFinal } from "./status";
 export type SessionAccess =
   | { kind: "hidden" }
   | { kind: "denied"; reason: "followers_only" | "banned" }
-  | { kind: "granted"; isCreator: boolean; publicPlayback: boolean };
+  | { kind: "granted"; isCreator: boolean };
 
-/** How many ban rows one creator–viewer pair is read for (a ban plus a few timeouts). */
-const BAN_ROWS = 50;
+/**
+ * How many of a pair's newest rows each ban read looks at: a channel ban is found among
+ * the newest channel-wide rows, a timeout among this session's newest, so old expired
+ * timeouts can't hide either (Task 15 review M2).
+ */
+const BAN_ROWS = 20;
 
 /**
  * Whether `viewerId` is banned from `session` now. `now` is server time: a query reads
@@ -41,13 +45,14 @@ export async function isBannedFrom(
   session: Doc<"live_stream_sessions">,
   now: number,
 ): Promise<boolean> {
-  const bans = await ctx.db
-    .query("live_stream_bans")
-    .withIndex("by_creator_and_user", (q) => q.eq("creatorId", session.creatorId).eq("userId", viewerId))
-    .take(BAN_ROWS);
-  return bans.some(
-    (ban) => (ban.sessionId === undefined || ban.sessionId === session._id) && (ban.expiresAt === undefined || ban.expiresAt > now),
-  );
+  const newest = (sessionId: Id<"live_stream_sessions"> | undefined) =>
+    ctx.db
+      .query("live_stream_bans")
+      .withIndex("by_creator_user_session", (q) => q.eq("creatorId", session.creatorId).eq("userId", viewerId).eq("sessionId", sessionId))
+      .order("desc")
+      .take(BAN_ROWS);
+  const [channelBans, sessionBans] = await Promise.all([newest(undefined), newest(session._id)]);
+  return [...channelBans, ...sessionBans].some((ban) => ban.expiresAt === undefined || ban.expiresAt > now);
 }
 
 /** True for a broadcast that ended without ever going live: nothing to watch, and nobody else's business. */
@@ -75,15 +80,17 @@ export async function sessionAccess(
     profileForUser(ctx, session.creatorId),
     opts.access ?? authorAccess(ctx, viewerId, session.creatorId),
   ]);
-  const publicPlayback = session.visibility === "public" && profile !== null && !profile.isPrivate;
-  if (viewerId === session.creatorId) return { kind: "granted", isCreator: true, publicPlayback };
+  if (viewerId === session.creatorId) return { kind: "granted", isCreator: true };
   if (creator === null || creator.status === "deleted" || profile === null) return { kind: "hidden" };
-  if (viewer?.role === "admin") return { kind: "granted", isCreator: false, publicPlayback };
+  // Admins come before the block and private checks on purpose (Task 15 review M6: an
+  // accepted moderation exception). A creator who blocked an admin, or a private
+  // broadcast, must still be reviewable. Making posts follow the same rule is Task 25's.
+  if (viewer?.role === "admin") return { kind: "granted", isCreator: false };
   if (access.blocked || session.visibility === "private" || neverWentLive(session)) return { kind: "hidden" };
   if (viewerId !== null && (await isBannedFrom(ctx, viewerId, session, opts.now ?? Date.now()))) {
     return { kind: "denied", reason: "banned" };
   }
   const asPost = { authorId: session.creatorId, visibility: session.visibility, status: "published" as const };
   if (!canViewPostWith(access, viewerId, asPost)) return { kind: "denied", reason: "followers_only" };
-  return { kind: "granted", isCreator: false, publicPlayback };
+  return { kind: "granted", isCreator: false };
 }

@@ -12,6 +12,7 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
 import { PLAYBACK_SIGNING_NOT_CONFIGURED } from "./providers/mux/config";
+import { playbackTokenSeconds } from "./rules";
 import { isListed } from "./status";
 
 const MUX_STREAM = "mux-ls-1";
@@ -191,19 +192,53 @@ describe("getForViewer: who may watch", () => {
     expect((error as { data: { message: string } }).data.message).toBe(PLAYBACK_SIGNING_NOT_CONFIGURED);
   });
 
-  test("public session never returns a token", async () => {
+  test("no query result contains a playback ID", async () => {
+    const t = setup();
+    // A channel from before the signed-only ruling still has its public ID on the row.
+    const c = await creator(t);
+    const ended = { status: "ended" as const, endedAt: Date.now(), replayStatus: "ready" as const };
+    const sessions = [
+      await seedSession(t, c, { visibility: "public", status: "live" }),
+      await seedSession(t, c, { visibility: "followers", status: "ended", endedAt: Date.now() }),
+      await seedSession(t, c, { ...ended, visibility: "public", replayPublicPlaybackId: REPLAY_PUBLIC, replaySignedPlaybackId: REPLAY_SIGNED }),
+    ];
+    const fan = await signUp(t, "fan");
+    await follow(fan.as, c.userId);
+    const stranger = await signUp(t, "stranger");
+    await drain(t);
+
+    const page = { paginationOpts: { numItems: 20, cursor: null } };
+    for (const as of [t, stranger.as, fan.as, c.as]) {
+      const results = [
+        ...(await Promise.all(sessions.map((sessionId) => as.query(api.live.getForViewer, { sessionId })))),
+        await as.query(api.live.listLive, page),
+        await as.query(api.live.liveNow, { userId: c.userId }),
+        await as.query(api.live.listReplays, { userId: c.userId, ...page }),
+        await as.query(api.live.getBroadcastConfig, {}),
+      ];
+      const json = JSON.stringify(results);
+      for (const id of [PUBLIC_ID, SIGNED_ID, REPLAY_PUBLIC, REPLAY_SIGNED]) expect(json).not.toContain(id);
+      expect(json).not.toContain("playbackId");
+    }
+  });
+
+  test("a public session is playable only via getPlaybackToken", async () => {
     const t = setup();
     const c = await creator(t);
     const sessionId = await seedSession(t, c, { visibility: "public" });
     const stranger = await signUp(t, "stranger");
 
     for (const as of [stranger.as, t, c.as]) {
-      const view = await as.query(api.live.getForViewer, { sessionId });
-      expect(view).toMatchObject({ access: "granted", playback: { kind: "public", playbackId: PUBLIC_ID, streamType: "live" } });
-      expect(JSON.stringify(view)).not.toContain(SIGNED_ID);
+      expect(await as.query(api.live.getForViewer, { sessionId })).toMatchObject({
+        access: "granted",
+        playback: { kind: "signed", streamType: "live" },
+      });
+      // Signed out too: the signed ID and its tokens, never the public ID.
+      const result = await as.action(api.live.getPlaybackToken, { sessionId });
+      expect(result.playbackId).toBe(SIGNED_ID);
+      expect(decode(result.tokens.playback)).toMatchObject({ valid: true, payload: { sub: SIGNED_ID, aud: "v" } });
+      expect(JSON.stringify(result)).not.toContain(PUBLIC_ID);
     }
-    expect(await errorCode(stranger.as.action(api.live.getPlaybackToken, { sessionId }))).toBe("VALIDATION");
-    expect(await errorCode(c.as.action(api.live.getPlaybackToken, { sessionId }))).toBe("VALIDATION");
   });
 
   test("private session is null for everyone but the creator", async () => {
@@ -288,7 +323,7 @@ describe("getForViewer: who may watch", () => {
   test("session-scoped timeout only blocks that session", async () => {
     const t = setup();
     const c = await creator(t);
-    const earlier = await seedSession(t, c, { status: "ended", endedAt: Date.now(), replayStatus: "ready", replayPublicPlaybackId: REPLAY_PUBLIC });
+    const earlier = await seedSession(t, c, { status: "ended", endedAt: Date.now(), replayStatus: "ready", replaySignedPlaybackId: REPLAY_SIGNED });
     const current = await seedSession(t, c);
     const viewer = await signUp(t, "viewer_one");
     await t.run((ctx) =>
@@ -296,6 +331,27 @@ describe("getForViewer: who may watch", () => {
     );
     expect(await viewer.as.query(api.live.getForViewer, { sessionId: current })).toMatchObject({ access: "denied", reason: "banned" });
     expect(await viewer.as.query(api.live.getForViewer, { sessionId: earlier })).toMatchObject({ access: "granted" });
+  });
+
+  test("a ban is found behind more than 50 expired timeouts", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const sessionId = await seedSession(t, c);
+    const viewer = await signUp(t, "viewer_one");
+    const ban = (fields: { sessionId?: Id<"live_stream_sessions">; expiresAt?: number }) =>
+      t.run((ctx) => ctx.db.insert("live_stream_bans", { creatorId: c.userId, userId: viewer.userId, createdAt: Date.now(), ...fields }));
+    for (let i = 0; i < 60; i++) await ban({ sessionId, expiresAt: Date.now() - 1000 });
+    expect(await viewer.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "granted" });
+
+    // A channel ban made after them all.
+    const channelBan = await ban({});
+    expect(await viewer.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "denied", reason: "banned" });
+    expect(await errorCode(viewer.as.action(api.live.getPlaybackToken, { sessionId }))).toBe("BANNED");
+
+    // And a fresh timeout on this session, with the channel ban lifted.
+    await t.run((ctx) => ctx.db.delete("live_stream_bans", channelBan));
+    await ban({ sessionId, expiresAt: Date.now() + 60_000 });
+    expect(await viewer.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "denied", reason: "banned" });
   });
 
   test("public session on a private account needs a follow", async () => {
@@ -358,31 +414,70 @@ describe("getForViewer: who may watch", () => {
   });
 });
 
+describe("playbackTokenSeconds", () => {
+  test("live: an hour; a replay: its length plus an hour, capped at 12 hours; unknown length: an hour", () => {
+    expect(playbackTokenSeconds("live", 7200)).toBe(3600);
+    expect(playbackTokenSeconds("on-demand", 1800.4)).toBe(5401);
+    expect(playbackTokenSeconds("on-demand", 11 * 3600)).toBe(12 * 3600);
+    expect(playbackTokenSeconds("on-demand", 30 * 3600)).toBe(12 * 3600);
+    expect(playbackTokenSeconds("on-demand", undefined)).toBe(3600);
+  });
+});
+
 describe("replays", () => {
   test("ended session returns replay playback", async () => {
     const t = setup();
     const c = await creator(t);
     const ended = { status: "ended" as const, endedAt: Date.now(), replayPublicPlaybackId: REPLAY_PUBLIC, replaySignedPlaybackId: REPLAY_SIGNED };
-    const ready = await seedSession(t, c, { ...ended, replayStatus: "ready" });
+    const ready = await seedSession(t, c, { ...ended, replayStatus: "ready", replayDurationSeconds: 1800 });
     const processing = await seedSession(t, c, { ...ended, replayStatus: "processing" });
     const failed = await seedSession(t, c, { ...ended, replayStatus: "failed" });
     const missing = await seedSession(t, c, { status: "ended", endedAt: Date.now() });
+    const publicOnly = await seedSession(t, c, { status: "ended", endedAt: Date.now(), replayStatus: "ready", replayPublicPlaybackId: REPLAY_PUBLIC });
 
     const view = await t.query(api.live.getForViewer, { sessionId: ready });
-    expect(view).toMatchObject({
-      access: "granted",
-      phase: "replay",
-      playback: { kind: "public", playbackId: REPLAY_PUBLIC, streamType: "on-demand" },
-    });
-    expect(JSON.stringify(view)).not.toContain(PUBLIC_ID);
-    expect(JSON.stringify(view)).not.toContain(REPLAY_SIGNED);
+    expect(view).toMatchObject({ access: "granted", phase: "replay", playback: { kind: "signed", streamType: "on-demand" } });
     expect(await t.query(api.live.getForViewer, { sessionId: processing })).toMatchObject({ phase: "replay_processing", playback: null });
     expect(await t.query(api.live.getForViewer, { sessionId: failed })).toMatchObject({ phase: "replay_unavailable", playback: null });
     expect(await t.query(api.live.getForViewer, { sessionId: missing })).toMatchObject({ phase: "replay_unavailable", playback: null });
-    expect(await errorCode(t.action(api.live.getPlaybackToken, { sessionId: ready }))).toBe("VALIDATION");
+    // Only a signed ID ever plays: a replay with just a public one has nothing to play.
+    expect(await t.query(api.live.getForViewer, { sessionId: publicOnly })).toMatchObject({ phase: "replay_unavailable", playback: null });
+    expect(await errorCode(t.action(api.live.getPlaybackToken, { sessionId: publicOnly }))).toBe("VALIDATION");
+
+    const result = await t.action(api.live.getPlaybackToken, { sessionId: ready });
+    expect(result.playbackId).toBe(REPLAY_SIGNED);
+    expect(JSON.stringify(result)).not.toContain(REPLAY_PUBLIC);
   });
 
-  test("restricted replay uses the signed ID", async () => {
+  test("replay tokens last the replay plus an hour, capped at 12 hours; live tokens an hour", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const replay = (replayDurationSeconds?: number) =>
+      seedSession(t, c, {
+        status: "ended",
+        endedAt: Date.now(),
+        replayStatus: "ready",
+        replaySignedPlaybackId: REPLAY_SIGNED,
+        ...(replayDurationSeconds === undefined ? {} : { replayDurationSeconds }),
+      });
+    const cases: [Promise<Id<"live_stream_sessions">>, number][] = [
+      [replay(1800.4), 1801 + 3600],
+      [replay(20 * 3600), 12 * 3600],
+      [replay(), 3600],
+      [seedSession(t, c, { status: "live" }), 3600],
+    ];
+    for (const [pending, seconds] of cases) {
+      const sessionId = await pending;
+      const before = Math.floor(Date.now() / 1000);
+      const result = await t.action(api.live.getPlaybackToken, { sessionId });
+      expect(result.expiresAt).toBe(Date.now() + seconds * 1000);
+      const { payload } = decode(result.tokens.playback);
+      expect(payload.exp).toBeGreaterThanOrEqual(before + seconds);
+      expect(payload.exp).toBeLessThanOrEqual(before + seconds + 5);
+    }
+  });
+
+  test("a replay plays its signed ID whatever its visibility, and follows access", async () => {
     const t = setup();
     const c = await creator(t);
     const sessionId = await seedSession(t, c, {
@@ -396,15 +491,19 @@ describe("replays", () => {
     const fan = await signUp(t, "fan");
     await follow(fan.as, c.userId);
     await drain(t);
-    expect(await fan.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ playback: { kind: "public", playbackId: REPLAY_PUBLIC } });
+    expect(await t.query(api.live.getForViewer, { sessionId })).toMatchObject({ playback: { kind: "signed" } });
+    expect((await t.action(api.live.getPlaybackToken, { sessionId })).playbackId).toBe(REPLAY_SIGNED);
 
-    // The session went followers-only afterwards: the public ID stops being served.
+    // The session went followers-only afterwards: signed out loses it, a follower keeps it.
     await t.run((ctx) => ctx.db.patch("live_stream_sessions", sessionId, { visibility: "followers" }));
-    const view = await fan.as.query(api.live.getForViewer, { sessionId });
-    expect(view).toMatchObject({ access: "granted", phase: "replay", playback: { kind: "signed", streamType: "on-demand" } });
-    expect(JSON.stringify(view)).not.toContain(REPLAY_PUBLIC);
-    expect((await fan.as.action(api.live.getPlaybackToken, { sessionId })).playbackId).toBe(REPLAY_SIGNED);
     expect(await t.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "denied", reason: "followers_only" });
+    expect(await errorCode(t.action(api.live.getPlaybackToken, { sessionId }))).toBe("FORBIDDEN");
+    expect(await fan.as.query(api.live.getForViewer, { sessionId })).toMatchObject({
+      access: "granted",
+      phase: "replay",
+      playback: { kind: "signed", streamType: "on-demand" },
+    });
+    expect((await fan.as.action(api.live.getPlaybackToken, { sessionId })).playbackId).toBe(REPLAY_SIGNED);
   });
 });
 
@@ -563,5 +662,45 @@ describe("profiles", () => {
 
     await c.as.mutation(api.blocks.block, { userId: stranger.userId });
     expect(await ids(stranger.as)).toEqual([]);
+  });
+});
+
+describe("thumbnails can't share an image with an avatar, a cover or a post (M3)", () => {
+  async function attachToPost(t: Test, authorId: Id<"users">, assetId: Id<"media_assets">) {
+    await t.run(async (ctx) => {
+      const postId = await ctx.db.insert("posts", { authorId, type: "image", text: "", visibility: "public", status: "published", createdAt: Date.now() });
+      await ctx.db.insert("post_media", { postId, assetId, order: 0 });
+    });
+  }
+
+  test("a session's thumbnail can't be the creator's avatar or cover, or a post's image", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const avatar = await readyImage(t, c.userId);
+    const cover = await readyImage(t, c.userId);
+    const postImage = await readyImage(t, c.userId);
+    const fresh = await readyImage(t, c.userId);
+    await c.as.mutation(api.users.updateMe, { avatarAssetId: avatar, coverAssetId: cover });
+    await attachToPost(t, c.userId, postImage);
+    const args = { title: "Hello", visibility: "followers" as const };
+
+    for (const thumbnailAssetId of [avatar, cover, postImage]) {
+      expect(await errorCode(c.as.mutation(api.live.prepareSession, { ...args, thumbnailAssetId }))).toBe("VALIDATION");
+    }
+    const { sessionId } = await c.as.mutation(api.live.prepareSession, { ...args, thumbnailAssetId: fresh });
+    for (const thumbnailAssetId of [avatar, cover, postImage]) {
+      expect(await errorCode(c.as.mutation(api.live.updateSession, { sessionId, thumbnailAssetId }))).toBe("VALIDATION");
+    }
+    // The avatar still serves publicly.
+    expect((await t.fetch(`/img/${avatar}`, { method: "GET" })).status).toBe(302);
+  });
+
+  test("a session's thumbnail can't become the avatar or cover", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const thumbnail = await readyImage(t, c.userId);
+    await c.as.mutation(api.live.prepareSession, { title: "Hello", visibility: "followers", thumbnailAssetId: thumbnail });
+    expect(await errorCode(c.as.mutation(api.users.updateMe, { avatarAssetId: thumbnail }))).toBe("VALIDATION");
+    expect(await errorCode(c.as.mutation(api.users.updateMe, { coverAssetId: thumbnail }))).toBe("VALIDATION");
   });
 });

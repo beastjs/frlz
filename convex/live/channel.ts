@@ -101,7 +101,6 @@ export const channelForCaller = internalQuery({
 export const saveChannel = internalMutation({
   args: {
     liveStreamId: v.string(),
-    publicPlaybackId: v.string(),
     signedPlaybackId: v.string(),
     mirror: v.record(v.string(), v.any()),
   },
@@ -114,13 +113,43 @@ export const saveChannel = internalMutation({
     const streamId = await ctx.db.insert("live_streams", {
       creatorId: user._id,
       muxLiveStreamId: args.liveStreamId,
-      muxPlaybackId: args.publicPlaybackId,
       muxSignedPlaybackId: args.signedPlaybackId,
       createdAt: now,
       updatedAt: now,
     });
     await mirrorLiveStream(ctx, args.mirror);
     return { streamId, created: true };
+  },
+});
+
+/** For removePublicPlaybackIds: a page of channels, IDs only. */
+export const channelsPage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: v.object({
+    page: v.array(v.object({ streamId: v.id("live_streams"), muxLiveStreamId: v.string() })),
+    isDone: v.boolean(),
+    continueCursor: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    const result = await ctx.db.query("live_streams").paginate({ numItems: 50, cursor: args.cursor });
+    return {
+      page: result.page.map((stream) => ({ streamId: stream._id, muxLiveStreamId: stream.muxLiveStreamId })),
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
+    };
+  },
+});
+
+/** Drops a channel's public playback ID from its row once Mux no longer has it. */
+export const forgetPublicPlaybackId = internalMutation({
+  args: { streamId: v.id("live_streams") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const stream = await ctx.db.get("live_streams", args.streamId);
+    if (stream !== null && stream.muxPlaybackId !== undefined) {
+      await ctx.db.patch("live_streams", stream._id, { muxPlaybackId: undefined, updatedAt: Date.now() });
+    }
+    return null;
   },
 });
 

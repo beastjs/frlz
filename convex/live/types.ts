@@ -61,11 +61,11 @@ export type ViewerPhase = "upcoming" | "live" | "replay" | "replay_processing" |
 export type StreamType = "live" | "on-demand";
 
 /**
- * How to play it. `public` carries the public playback ID (a public session on a public
- * account, and never a token); `signed` carries nothing: the page asks
- * live.getPlaybackToken, which checks access again, for the signed ID and its tokens.
+ * How to play it. Always `signed` (playback is signed-only, Task 15 review C1) and it
+ * carries no ID: the page asks live.getPlaybackToken, which checks access again, for the
+ * signed ID and its tokens. Every viewer does, signed out included.
  */
-export type ViewerPlayback = { kind: "public"; playbackId: string; streamType: StreamType } | { kind: "signed"; streamType: StreamType };
+export type ViewerPlayback = { kind: "signed"; streamType: StreamType };
 
 /** A session as a viewer who may watch it sees it. */
 export interface ViewerSessionView {

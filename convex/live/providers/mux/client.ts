@@ -5,6 +5,8 @@
 // logs a stream key: only getStreamKey / resetStreamKey return one, to their caller.
 import Mux from "@mux/ts";
 import { v } from "convex/values";
+import { internal } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
 import { internalAction } from "../../../_generated/server";
 import type { StreamingProvider, StreamResult } from "../types";
 import { requireMuxApi, requireMuxSigning } from "./config";
@@ -35,7 +37,6 @@ export function muxProvider(): StreamingProvider {
 
 const vStreamResult = v.object({
   liveStreamId: v.string(),
-  publicPlaybackId: v.string(),
   signedPlaybackId: v.string(),
   status: v.optional(v.string()),
   mirror: v.record(v.string(), v.any()),
@@ -120,6 +121,39 @@ export const createPlaybackTokens = internalAction({
       provider.createPlaybackToken(args.playbackId, { type, expiresInSeconds: args.expiresInSeconds });
     const [playback, thumbnail, storyboard] = await Promise.all([sign("video"), sign("thumbnail"), sign("storyboard")]);
     return { playback, thumbnail, storyboard };
+  },
+});
+
+/**
+ * One-off cleanup for the signed-only ruling (Task 15 review C1): deletes the public
+ * playback ID from every existing channel's Mux stream and forgets it on the row, so an ID
+ * someone kept from an earlier public broadcast stops playing. Safe to run again. It
+ * changes the owner's Mux account, so it is run by hand, only with the owner's OK:
+ * `bunx convex run live/providers/mux/client:removePublicPlaybackIds`.
+ * Returns how many channels it looked at and how many public IDs it deleted.
+ */
+export const removePublicPlaybackIds = internalAction({
+  args: {},
+  returns: v.object({ channels: v.number(), removed: v.number() }),
+  handler: async (ctx): Promise<{ channels: number; removed: number }> => {
+    requireMuxApi();
+    const provider = muxProvider();
+    let cursor: string | null = null;
+    let channels = 0;
+    let removed = 0;
+    for (;;) {
+      const page: { page: { streamId: Id<"live_streams">; muxLiveStreamId: string }[]; isDone: boolean; continueCursor: string } =
+        await ctx.runQuery(internal.live.channel.channelsPage, { cursor });
+      for (const channel of page.page) {
+        channels++;
+        removed += (await provider.removePublicPlaybackIds(channel.muxLiveStreamId)).length;
+        await ctx.runMutation(internal.live.channel.forgetPublicPlaybackId, { streamId: channel.streamId });
+      }
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    console.log(`removePublicPlaybackIds: ${removed} public playback IDs removed from ${channels} channels`);
+    return { channels, removed };
   },
 });
 

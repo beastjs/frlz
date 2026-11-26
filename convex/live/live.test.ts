@@ -2,7 +2,7 @@
 // Channels, stream keys and sessions. The Node-runtime Mux client runs in-process against a
 // fake Mux API on a stubbed global fetch, so no test reaches Mux.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, components } from "../_generated/api";
+import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test } from "../test/helpers.testing";
 import { INGEST_COOLDOWN_MS } from "./channel";
@@ -18,11 +18,14 @@ type Call = { method: string; path: string; body: unknown };
 function fakeMux() {
   const calls: Call[] = [];
   const keys = new Map<string, string>();
+  /** Each stream's playback IDs. New streams are signed-only (C1); `legacyCreate` makes one the old way. */
+  const playbackIds = new Map<string, { id: string; policy: string }[]>();
   let next = 0;
   let resets = 0;
   const state = {
     failEnables: 0,
     enabled: new Map<string, boolean>(),
+    legacyCreate: false,
     onCreate: null as null | (() => Promise<void>),
     /** Runs while an enable call is in flight (before Mux answers). */
     onEnable: null as null | (() => Promise<void>),
@@ -35,11 +38,8 @@ function fakeMux() {
     reconnect_window: 60,
     latency_mode: "low",
     passthrough: "p",
-    playback_ids: [
-      { id: `${id}-public`, policy: "public" },
-      { id: `${id}-signed`, policy: "signed" },
-    ],
-    new_asset_settings: { playback_policies: ["public", "signed"] },
+    playback_ids: playbackIds.get(id) ?? [],
+    new_asset_settings: { playback_policies: (playbackIds.get(id) ?? []).map((entry) => entry.policy) },
     simulcast_targets: [{ id: "st-1", url: "rtmp://example.test/app", stream_key: keys.get(id), status: "idle" }],
   });
   const json = (body: unknown, status = 200) =>
@@ -50,13 +50,17 @@ function fakeMux() {
     const raw = init?.body;
     calls.push({ method, path: url.pathname, body: typeof raw === "string" && raw !== "" ? JSON.parse(raw) : undefined });
     if (url.hostname !== "api.mux.com") throw new Error(`unexpected host ${url.hostname}`);
-    const match = /^\/video\/v1\/live-streams(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url.pathname);
+    const match = /^\/video\/v1\/live-streams(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url.pathname);
     if (match === null) return json({ error: { type: "not_found" } }, 404);
-    const [, id, verb] = match;
+    const [, id, verb, playbackId] = match;
     if (id === undefined && method === "POST") {
       const newId = `ls-${++next}`;
       keys.set(newId, KEY);
       state.enabled.set(newId, true);
+      playbackIds.set(newId, [
+        ...(state.legacyCreate ? [{ id: `${newId}-public`, policy: "public" }] : []),
+        { id: `${newId}-signed`, policy: "signed" },
+      ]);
       if (state.onCreate !== null) await state.onCreate();
       return json({ data: streamJson(newId) }, 201);
     }
@@ -64,6 +68,10 @@ function fakeMux() {
     if (verb === undefined && method === "GET") return json({ data: streamJson(id) });
     if (verb === undefined && method === "DELETE") {
       keys.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    if (verb === "playback-ids" && playbackId !== undefined && method === "DELETE") {
+      playbackIds.set(id, (playbackIds.get(id) ?? []).filter((entry) => entry.id !== playbackId));
       return new Response(null, { status: 204 });
     }
     if (verb === "reset-stream-key" && method === "POST") {
@@ -85,7 +93,7 @@ function fakeMux() {
     }
     return json({ error: { type: "not_found" } }, 404);
   };
-  return { fetch, calls, keys, state, paths: () => calls.map((c) => `${c.method} ${c.path}`) };
+  return { fetch, calls, keys, playbackIds, state, paths: () => calls.map((c) => `${c.method} ${c.path}`) };
 }
 
 let mux: ReturnType<typeof fakeMux>;
@@ -129,7 +137,7 @@ async function dumpEverything(t: Test): Promise<string> {
 }
 
 describe("ensureChannel", () => {
-  test("creates one Mux stream with both playback policies and returns the RTMP URL", async () => {
+  test("creates one Mux stream with signed-only playback and returns the RTMP URL", async () => {
     const t = setup();
     const { as, userId } = await signUp(t, "creator_one");
     const first = await as.action(api.live.ensureChannel, {});
@@ -137,13 +145,19 @@ describe("ensureChannel", () => {
     const again = await as.action(api.live.ensureChannel, {});
     expect(again.streamId).toBe(first.streamId);
     expect(mux.paths().filter((p) => p === "POST /video/v1/live-streams")).toHaveLength(1);
-    expect(mux.calls[0]?.body).toMatchObject({ playback_policies: ["public", "signed"], reconnect_window: 60, latency_mode: "low" });
+    expect(mux.calls[0]?.body).toMatchObject({
+      playback_policies: ["signed"],
+      new_asset_settings: { playback_policies: ["signed"] },
+      reconnect_window: 60,
+      latency_mode: "low",
+    });
 
     const stream = await t.run((ctx) => ctx.db.get("live_streams", first.streamId));
-    expect(stream).toMatchObject({ creatorId: userId, muxLiveStreamId: "ls-1", muxPlaybackId: "ls-1-public", muxSignedPlaybackId: "ls-1-signed" });
+    expect(stream).toMatchObject({ creatorId: userId, muxLiveStreamId: "ls-1", muxSignedPlaybackId: "ls-1-signed" });
+    expect(stream?.muxPlaybackId).toBeUndefined();
 
     const mirrored = await t.query(components.mux.catalog.getLiveStreamByMuxId, { muxLiveStreamId: "ls-1" });
-    expect(mirrored?.playbackIds).toHaveLength(2);
+    expect(mirrored?.playbackIds).toHaveLength(1);
     expect(JSON.stringify(mirrored)).not.toContain(KEY);
   });
 
@@ -174,6 +188,40 @@ describe("ensureChannel", () => {
     const { as } = await signUp(t, "no_name_yet", { claim: false });
     expect(await errorCode(as.action(api.live.ensureChannel, {}))).toBe("VALIDATION");
     expect(mux.calls).toHaveLength(0);
+  });
+});
+
+describe("removePublicPlaybackIds (C1 cleanup, run only with the owner's OK)", () => {
+  test("deletes older channels' public playback IDs at Mux and forgets them here", async () => {
+    const t = setup();
+    mux.state.legacyCreate = true;
+    const legacy = await creator(t, "creator_one");
+    // A channel saved before the signed-only ruling kept its public ID.
+    await t.run((ctx) => ctx.db.patch("live_streams", legacy.streamId, { muxPlaybackId: "ls-1-public" }));
+    mux.state.legacyCreate = false;
+    const current = await creator(t, "creator_two");
+
+    const result = await t.action(internal.live.providers.mux.client.removePublicPlaybackIds, {});
+    expect(result).toEqual({ channels: 2, removed: 1 });
+    expect(mux.paths().filter((p) => p.startsWith("DELETE"))).toEqual(["DELETE /video/v1/live-streams/ls-1/playback-ids/ls-1-public"]);
+    expect(mux.playbackIds.get("ls-1")).toEqual([{ id: "ls-1-signed", policy: "signed" }]);
+    const rows = await t.run((ctx) => ctx.db.query("live_streams").collect());
+    expect(rows.map((row) => row.muxPlaybackId)).toEqual([undefined, undefined]);
+    expect(rows.map((row) => row.muxSignedPlaybackId)).toEqual(["ls-1-signed", "ls-2-signed"]);
+    expect(current.streamId).toBeDefined();
+
+    // Again: nothing left to remove.
+    expect(await t.action(internal.live.providers.mux.client.removePublicPlaybackIds, {})).toEqual({ channels: 2, removed: 0 });
+    expect(mux.paths().filter((p) => p.startsWith("DELETE"))).toHaveLength(1);
+  });
+
+  test("without Mux credentials it fails clearly and calls nothing", async () => {
+    const t = setup();
+    await creator(t);
+    const before = mux.calls.length;
+    vi.stubEnv("MUX_TOKEN_ID", "");
+    expect(await errorCode(t.action(internal.live.providers.mux.client.removePublicPlaybackIds, {}))).toBe("VALIDATION");
+    expect(mux.calls).toHaveLength(before);
   });
 });
 

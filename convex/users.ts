@@ -1,9 +1,10 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { hasBlocked } from "./lib/visibility";
+import { isSessionThumbnail } from "./live/thumbnails";
 import { requireOwnReadyImage } from "./media/assets";
 import { validateBio, validateDisplayName, validateWebsite } from "./profiles/fields";
 import type { ProfileView } from "./profiles/types";
@@ -48,6 +49,17 @@ export const getByUsername = query({
  * it. Images arrive as `media_assets` ids (never URLs): the caller's own, confirmed
  * uploads (`media.createImageUploadUrl` → PUT → `media.confirmImageUpload`).
  */
+/**
+ * The caller's own ready image for an avatar or cover. A broadcast's thumbnail can't be
+ * one: an avatar is served publicly, which would override a restricted thumbnail's token
+ * (Task 15 review M3).
+ */
+async function requireProfileImage(ctx: QueryCtx, ownerId: Id<"users">, assetId: Id<"media_assets">): Promise<Doc<"media_assets">> {
+  const asset = await requireOwnReadyImage(ctx, ownerId, assetId);
+  if (await isSessionThumbnail(ctx, asset._id)) return fail("VALIDATION", "That image is a broadcast thumbnail. Upload a separate one.");
+  return asset;
+}
+
 export const updateMe = mutation({
   args: {
     displayName: v.optional(v.string()),
@@ -82,10 +94,10 @@ export const updateMe = mutation({
       patch.website = website === "" ? undefined : website;
     }
     if (args.avatarAssetId !== undefined) {
-      patch.avatarAssetId = (await requireOwnReadyImage(ctx, user._id, args.avatarAssetId))._id;
+      patch.avatarAssetId = (await requireProfileImage(ctx, user._id, args.avatarAssetId))._id;
     }
     if (args.coverAssetId !== undefined) {
-      patch.coverAssetId = (await requireOwnReadyImage(ctx, user._id, args.coverAssetId))._id;
+      patch.coverAssetId = (await requireProfileImage(ctx, user._id, args.coverAssetId))._id;
     }
     await ctx.db.patch("profiles", profile._id, patch);
     return null;

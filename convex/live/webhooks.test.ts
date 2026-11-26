@@ -551,9 +551,12 @@ describe("replay", () => {
     expect(session).toMatchObject({
       replayStatus: "ready",
       muxAssetId: ASSET,
-      replayPublicPlaybackId: `${ASSET}-public`,
       replaySignedPlaybackId: `${ASSET}-signed`,
+      // I1: the replay's length, for how long its playback tokens last.
+      replayDurationSeconds: 120.5,
     });
+    // C1: signed-only. A public replay ID (an older channel's asset may have one) is never kept.
+    expect(session.replayPublicPlaybackId).toBeUndefined();
     const replays = (await livePosts(t, sessionId)).filter((p) => p.type === "replay");
     expect(replays).toHaveLength(1);
     expect(replays[0]).toMatchObject({ authorId: userId, visibility: "public", status: "published" });

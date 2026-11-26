@@ -18,9 +18,12 @@ export const liveTables = {
   live_streams: defineTable({
     creatorId: v.id("users"),
     muxLiveStreamId: v.string(),
-    /** Public playback ID (public sessions). */
-    muxPlaybackId: v.string(),
-    /** Signed playback ID, for followers-only and private sessions. */
+    /**
+     * A public playback ID, from channels made before playback became signed-only (Task 15
+     * review C1). Never written now, never read; removePublicPlaybackIds clears it.
+     */
+    muxPlaybackId: v.optional(v.string()),
+    /** The playback ID every session plays, with tokens from live.getPlaybackToken. */
     muxSignedPlaybackId: v.string(),
     /**
      * When live.endSession paused ingest (ms). Written before the Mux `disable` call, so a
@@ -60,9 +63,15 @@ export const liveTables = {
      * ended), `failed` on `video.asset.errored` (final). Absent before any asset.
      */
     replayStatus: v.optional(vReplayStatus),
-    /** S19: the replay asset's two playback IDs (Tasks 14 and 15). */
+    /**
+     * Never written since playback became signed-only (C1); kept optional so older rows
+     * still validate. Nothing reads it.
+     */
     replayPublicPlaybackId: v.optional(v.string()),
+    /** The replay asset's signed playback ID: the only one a replay plays (S19, C1). */
     replaySignedPlaybackId: v.optional(v.string()),
+    /** The replay's length (Mux asset `duration`, seconds): how long its playback tokens last. */
+    replayDurationSeconds: v.optional(v.number()),
     startedAt: v.optional(v.number()),
     endedAt: v.optional(v.number()),
     /** `never_live`: closed because the encoder dropped before Mux went live (live/webhooks.ts). */
@@ -109,5 +118,8 @@ export const liveTables = {
     expiresAt: v.optional(v.number()),
     reason: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_creator_and_user", ["creatorId", "userId"]),
+  })
+    .index("by_creator_and_user", ["creatorId", "userId"])
+    // Channel bans (`sessionId` absent) and one session's timeouts, each newest first.
+    .index("by_creator_user_session", ["creatorId", "userId", "sessionId"]),
 };

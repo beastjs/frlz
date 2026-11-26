@@ -17,7 +17,10 @@ import { stripSecrets } from "./sanitize";
 import { MUX_RECONNECT_WINDOW_SECONDS, type MuxPlaybackPolicy } from "./types";
 import { verifyMuxWebhook } from "./webhooks";
 
-const BOTH_POLICIES: MuxPlaybackPolicy[] = ["public", "signed"];
+// Playback is signed-only (plan ruling, Task 15 review C1): a creator's stream is
+// persistent, so a public playback ID would keep playing every later broadcast, however
+// restricted, for anyone who once had it. Assets (replays, uploads) are signed-only too.
+const SIGNED_ONLY: MuxPlaybackPolicy[] = ["signed"];
 const DEFAULT_TOKEN_SECONDS = 3600;
 
 type PlaybackIds = ReadonlyArray<{ id: string; policy: string }> | undefined;
@@ -27,14 +30,12 @@ function playbackIdFor(ids: PlaybackIds, policy: MuxPlaybackPolicy): string | un
 }
 
 function toStreamResult(stream: Mux.Video.LiveStream): StreamResult {
-  const publicPlaybackId = playbackIdFor(stream.playback_ids, "public");
   const signedPlaybackId = playbackIdFor(stream.playback_ids, "signed");
-  if (publicPlaybackId === undefined || signedPlaybackId === undefined) {
-    throw new Error(`Mux live stream ${stream.id} is missing a public or signed playback ID`);
+  if (signedPlaybackId === undefined) {
+    throw new Error(`Mux live stream ${stream.id} is missing a signed playback ID`);
   }
   return {
     liveStreamId: stream.id,
-    publicPlaybackId,
     signedPlaybackId,
     status: stream.status,
     mirror: stripSecrets(stream as unknown as Record<string, unknown>),
@@ -53,10 +54,10 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
       // would make a second one.
       const stream = await mux.video.liveStreams.create(
         {
-          playback_policies: BOTH_POLICIES,
+          playback_policies: SIGNED_ONLY,
           reconnect_window: MUX_RECONNECT_WINDOW_SECONDS,
           latency_mode: "low",
-          new_asset_settings: { playback_policies: BOTH_POLICIES },
+          new_asset_settings: { playback_policies: SIGNED_ONLY },
           ...(input.passthrough !== undefined ? { passthrough: input.passthrough } : {}),
         },
         { maxRetries: 0 },
@@ -66,6 +67,15 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
 
     async getStream(streamId: string): Promise<StreamResult> {
       return toStreamResult(await mux.video.liveStreams.retrieve(streamId));
+    },
+
+    async removePublicPlaybackIds(streamId: string): Promise<string[]> {
+      // Mux can't change an existing stream's new-asset policies, so only the stream's own
+      // public IDs go; its future recordings may still get one, which nothing here reads.
+      const stream = await mux.video.liveStreams.retrieve(streamId);
+      const publicIds = (stream.playback_ids ?? []).filter((entry) => entry.policy === "public").map((entry) => entry.id);
+      for (const playbackId of publicIds) await mux.video.liveStreams.deletePlaybackId(streamId, playbackId);
+      return publicIds;
     },
 
     async deleteStream(streamId: string): Promise<void> {
@@ -98,7 +108,7 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
       const upload = await mux.video.uploads.create({
         cors_origin: input.corsOrigin,
         new_asset_settings: {
-          playback_policies: BOTH_POLICIES,
+          playback_policies: SIGNED_ONLY,
           ...(input.passthrough !== undefined ? { passthrough: input.passthrough } : {}),
         },
       });
@@ -112,7 +122,6 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
         assetId: asset.id,
         status: asset.status,
         liveStreamId: asset.live_stream_id,
-        publicPlaybackId: playbackIdFor(asset.playback_ids, "public"),
         signedPlaybackId: playbackIdFor(asset.playback_ids, "signed"),
         durationSeconds: asset.duration,
         mirror: stripSecrets(asset as unknown as Record<string, unknown>),

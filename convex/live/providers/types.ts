@@ -10,7 +10,7 @@ export interface CreateStreamInput {
 /** A stream as the app keeps it: IDs only, never the key. */
 export interface StreamResult {
   liveStreamId: string;
-  publicPlaybackId: string;
+  /** Signed-only playback (C1): the stream's one playback ID, played with tokens. */
   signedPlaybackId: string;
   status?: string;
   /**
@@ -42,7 +42,6 @@ export interface AssetResult {
   assetId: string;
   status?: string;
   liveStreamId?: string;
-  publicPlaybackId?: string;
   signedPlaybackId?: string;
   durationSeconds?: number;
   mirror: Record<string, unknown>;
@@ -63,6 +62,8 @@ export interface StreamingProvider {
   createStream(input: CreateStreamInput): Promise<StreamResult>;
   getStream(streamId: string): Promise<StreamResult>;
   deleteStream(streamId: string): Promise<void>;
+  /** Deletes every public playback ID of a stream made before signed-only playback; returns their IDs. */
+  removePublicPlaybackIds(streamId: string): Promise<string[]>;
   /**
    * Turns ingest off (the encoder is disconnected and can't reconnect) or back on. An
    * addition to PLAN §21's list, for live.endSession and live.prepareSession.

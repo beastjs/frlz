@@ -138,7 +138,7 @@ const liveStream = {
 };
 
 describe("createStream", () => {
-  test("createStream sends reconnect_window 60 and both playback policies", async () => {
+  test("createStream sends reconnect_window 60 and signed-only playback (C1)", async () => {
     const { fetch, calls } = mockFetch(() => ({ data: liveStream }));
     const provider = createMuxProvider(new Mux({ tokenId: "id", tokenSecret: "secret", fetch, maxRetries: 0, logLevel: "off" }));
 
@@ -147,13 +147,14 @@ describe("createStream", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ method: "POST", url: "https://api.mux.com/video/v1/live-streams" });
     expect(calls[0]?.body).toEqual({
-      playback_policies: ["public", "signed"],
+      playback_policies: ["signed"],
       reconnect_window: 60,
       latency_mode: "low",
-      new_asset_settings: { playback_policies: ["public", "signed"] },
+      new_asset_settings: { playback_policies: ["signed"] },
       passthrough: "user-1",
     });
-    expect(result).toMatchObject({ liveStreamId: "ls-1", publicPlaybackId: "pb-public", signedPlaybackId: "pb-signed" });
+    expect(result).toMatchObject({ liveStreamId: "ls-1", signedPlaybackId: "pb-signed" });
+    expect(result).not.toHaveProperty("publicPlaybackId");
     // The result (mirror copy included) never carries the key.
     expect(JSON.stringify(result)).not.toContain("sk-test-123");
     expect(JSON.stringify(result)).not.toMatch(/stream_?key/i);
@@ -171,10 +172,22 @@ describe("createStream", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("a stream without both playback IDs is an error", async () => {
+  test("a stream without a signed playback ID is an error", async () => {
     const { fetch } = mockFetch(() => ({ data: { ...liveStream, playback_ids: [{ id: "pb-public", policy: "public" }] } }));
     const provider = createMuxProvider(new Mux({ tokenId: "id", tokenSecret: "secret", fetch, maxRetries: 0, logLevel: "off" }));
     await expect(provider.createStream({})).rejects.toThrow(/playback ID/);
+  });
+
+  test("removePublicPlaybackIds deletes every public playback ID of a stream and keeps the signed one", async () => {
+    const twoPublic = { ...liveStream, playback_ids: [...liveStream.playback_ids, { id: "pb-public-2", policy: "public" }] };
+    const { fetch, calls } = mockFetch(() => ({ data: twoPublic }));
+    const provider = createMuxProvider(new Mux({ tokenId: "id", tokenSecret: "secret", fetch, maxRetries: 0, logLevel: "off" }));
+    expect(await provider.removePublicPlaybackIds("ls-1")).toEqual(["pb-public", "pb-public-2"]);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET https://api.mux.com/video/v1/live-streams/ls-1",
+      "DELETE https://api.mux.com/video/v1/live-streams/ls-1/playback-ids/pb-public",
+      "DELETE https://api.mux.com/video/v1/live-streams/ls-1/playback-ids/pb-public-2",
+    ]);
   });
 
   test("getStreamKey reads the key and resetStreamKey rotates it", async () => {

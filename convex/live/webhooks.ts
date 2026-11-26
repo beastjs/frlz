@@ -282,15 +282,17 @@ export const expireDroppedConnection = internalMutation({
   },
 });
 
-/** The asset's public and signed playback IDs (S19). */
-function playbackIdsOf(data: Record<string, unknown>): { replayPublicPlaybackId?: string; replaySignedPlaybackId?: string } {
+/**
+ * What a replay keeps from its asset: the signed playback ID (playback is signed-only, C1:
+ * a public ID, which an older channel's asset may still have, is never kept) and its length.
+ */
+function replayFieldsOf(data: Record<string, unknown>): { replaySignedPlaybackId?: string; replayDurationSeconds?: number } {
   const ids = Array.isArray(data.playback_ids) ? data.playback_ids.filter(isRecord) : [];
-  const find = (policy: string) => ids.find((entry) => entry.policy === policy && typeof entry.id === "string")?.id as string | undefined;
-  const publicId = find("public");
-  const signedId = find("signed");
+  const signedId = ids.find((entry) => entry.policy === "signed" && typeof entry.id === "string")?.id as string | undefined;
+  const duration = typeof data.duration === "number" && Number.isFinite(data.duration) && data.duration > 0 ? data.duration : undefined;
   return {
-    ...(publicId === undefined ? {} : { replayPublicPlaybackId: publicId }),
     ...(signedId === undefined ? {} : { replaySignedPlaybackId: signedId }),
+    ...(duration === undefined ? {} : { replayDurationSeconds: duration }),
   };
 }
 
@@ -365,7 +367,7 @@ async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, d
   // playable, even after an app End: only a finalised asset is a replay.
   const recorded = completed || (session.status === "ended" && data.is_live !== true);
   await ctx.db.patch("live_stream_sessions", session._id, {
-    ...playbackIdsOf(data),
+    ...replayFieldsOf(data),
     replayStatus: recorded ? "ready" : (session.replayStatus ?? "processing"),
     updatedAt: Date.now(),
   });

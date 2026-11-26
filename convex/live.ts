@@ -21,6 +21,7 @@ import { followSessionVisibility } from "./live/livePosts";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
 import { isFinal, isListed, isOnAir } from "./live/status";
+import { thumbnailImageProblem } from "./live/thumbnails";
 import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
 import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
 import { requireOwnReadyImage } from "./media/assets";
@@ -55,7 +56,6 @@ export const ensureChannel = action({
     try {
       saved = await ctx.runMutation(internal.live.channel.saveChannel, {
         liveStreamId: created.liveStreamId,
-        publicPlaybackId: created.publicPlaybackId,
         signedPlaybackId: created.signedPlaybackId,
         mirror: created.mirror,
       });
@@ -135,8 +135,11 @@ function cleanDescription(description: string): string | undefined {
   return trimmed === "" ? undefined : trimmed;
 }
 
+/** The caller's own ready image, and not their avatar, cover or a post's image (M3). */
 async function checkThumbnail(ctx: MutationCtx, ownerId: Id<"users">, assetId: Id<"media_assets">): Promise<void> {
   await requireOwnReadyImage(ctx, ownerId, assetId);
+  const problem = await thumbnailImageProblem(ctx, ownerId, assetId);
+  if (problem !== null) fail("VALIDATION", problem);
 }
 
 /**
@@ -273,25 +276,20 @@ export const getForViewer = query({
   },
 });
 
-/** How long playback tokens last; the page asks for a fresh set before they run out. */
-export const PLAYBACK_TOKEN_SECONDS = 3600;
-
 /**
- * Signed playback for a restricted session or replay: access is checked again (as for
- * getForViewer), then the signed playback ID and its playback, thumbnail and storyboard
- * tokens, valid for an hour. A public session never gets a token (`VALIDATION`). Tokens are
- * never stored or logged. `VALIDATION` "Private playback isn't set up yet" without signing keys.
+ * The only way to play anything (playback is signed-only, Task 15 review C1): access is
+ * checked again (as for getForViewer, signed out included), then the signed playback ID
+ * and its playback, thumbnail and storyboard tokens. Live tokens last an hour; a replay's
+ * last its length plus an hour, capped at 12 (`playbackTokenSeconds`). Tokens are never
+ * stored or logged. `VALIDATION` "Private playback isn't set up yet" without signing keys.
  */
 export const getPlaybackToken = action({
   args: { sessionId: v.id("live_stream_sessions") },
   handler: async (ctx, args): Promise<PlaybackTokens> => {
-    const { playbackId } = await ctx.runQuery(internal.live.viewer.playbackTarget, args);
+    const { playbackId, expiresInSeconds } = await ctx.runQuery(internal.live.viewer.playbackTarget, args);
     requireMuxSigning();
-    const expiresAt = Date.now() + PLAYBACK_TOKEN_SECONDS * 1000;
-    const tokens = await ctx.runAction(internal.live.providers.mux.client.createPlaybackTokens, {
-      playbackId,
-      expiresInSeconds: PLAYBACK_TOKEN_SECONDS,
-    });
+    const expiresAt = Date.now() + expiresInSeconds * 1000;
+    const tokens = await ctx.runAction(internal.live.providers.mux.client.createPlaybackTokens, { playbackId, expiresInSeconds });
     return { playbackId, tokens, expiresAt };
   },
 });

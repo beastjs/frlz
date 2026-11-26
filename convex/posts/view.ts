@@ -1,8 +1,11 @@
 // Turning a posts row into the PostView every query returns.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { bookmarkOf } from "../bookmarks/read";
 import { profileCard } from "../graph/people";
 import { postImageUrl } from "../media/assets";
+import { reactionTotal } from "../reactions/counters";
+import { reactionOf } from "../reactions/read";
 import { POST_MEDIA_MAX } from "./rules";
 import type { PostMediaView, PostView } from "./types";
 
@@ -21,7 +24,15 @@ async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaVi
  * URLs it builds are the permission to load the images.
  */
 export async function toPostView(ctx: QueryCtx, post: Doc<"posts">, viewerId: Id<"users"> | null): Promise<PostView | null> {
-  const [author, media] = await Promise.all([profileCard(ctx, post.authorId, viewerId), mediaFor(ctx, post._id)]);
+  // The reaction total only (the per-type split is reactions.summary's); the viewer's own
+  // reaction and bookmark are one indexed lookup each, and only when signed in.
+  const [author, media, reactions, own, bookmark] = await Promise.all([
+    profileCard(ctx, post.authorId, viewerId),
+    mediaFor(ctx, post._id),
+    reactionTotal(ctx, post._id),
+    viewerId === null ? null : reactionOf(ctx, post._id, viewerId),
+    viewerId === null ? null : bookmarkOf(ctx, viewerId, post._id),
+  ]);
   if (author === null) return null;
   return {
     postId: post._id,
@@ -33,7 +44,8 @@ export async function toPostView(ctx: QueryCtx, post: Doc<"posts">, viewerId: Id
     editedAt: post.editedAt ?? null,
     author,
     media,
-    counts: { reactions: 0, comments: 0, reposts: 0 },
-    bookmarked: false,
+    counts: { reactions, comments: 0, reposts: 0 },
+    ...(own === null ? {} : { viewerReaction: own.type }),
+    bookmarked: bookmark !== null,
   };
 }

@@ -24,10 +24,10 @@ export type PostView = {
   author: ProfileView;
   /** In display order. */
   media: PostMediaView[];
-  /** Zeros until reactions, comments and reposts land (Tasks 11, 12). */
+  /** `reactions` is the total of every type (reactions.summary splits it). Comments and reposts are zeros until Task 12. */
   counts: { reactions: number; comments: number; reposts: number };
-  /** The viewer's reaction, when they have one (Task 11). */
+  /** The viewer's reaction, when they have one (absent signed out). */
   viewerReaction?: ReactionType;
-  /** Whether the viewer saved it (Task 11). */
+  /** Whether the viewer saved it (false signed out). */
   bookmarked: boolean;
 };

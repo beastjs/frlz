@@ -1,9 +1,11 @@
 import { defineSchema } from "convex/server";
+import { bookmarksTables } from "./bookmarks/schema";
 import { feedTables } from "./feed/schema";
 import { graphTables } from "./graph/schema";
 import { mediaTables } from "./media/schema";
 import { postsTables } from "./posts/schema";
 import { profilesTables } from "./profiles/schema";
+import { reactionsTables } from "./reactions/schema";
 import { usersTables } from "./users/schema";
 
 // Each domain folder exports a `<domain>Tables` object; spread it in here.
@@ -14,4 +16,6 @@ export default defineSchema({
   ...graphTables,
   ...postsTables,
   ...feedTables,
+  ...reactionsTables,
+  ...bookmarksTables,
 });

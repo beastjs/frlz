@@ -9,6 +9,8 @@
  */
 
 import type * as blocks from "../blocks.js";
+import type * as bookmarks from "../bookmarks.js";
+import type * as bookmarks_read from "../bookmarks/read.js";
 import type * as feed from "../feed.js";
 import type * as feed_fanout from "../feed/fanout.js";
 import type * as feed_migrations from "../feed/migrations.js";
@@ -32,6 +34,7 @@ import type * as media_serve from "../media/serve.js";
 import type * as media_tokens from "../media/tokens.js";
 import type * as mutes from "../mutes.js";
 import type * as posts from "../posts.js";
+import type * as posts_access from "../posts/access.js";
 import type * as posts_counters from "../posts/counters.js";
 import type * as posts_parse from "../posts/parse.js";
 import type * as posts_rules from "../posts/rules.js";
@@ -44,6 +47,9 @@ import type * as profiles_migrations from "../profiles/migrations.js";
 import type * as profiles_types from "../profiles/types.js";
 import type * as profiles_username from "../profiles/username.js";
 import type * as profiles_view from "../profiles/view.js";
+import type * as reactions from "../reactions.js";
+import type * as reactions_counters from "../reactions/counters.js";
+import type * as reactions_read from "../reactions/read.js";
 import type * as search from "../search.js";
 import type * as search_people from "../search/people.js";
 import type * as search_query from "../search/query.js";
@@ -59,6 +65,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   blocks: typeof blocks;
+  bookmarks: typeof bookmarks;
+  "bookmarks/read": typeof bookmarks_read;
   feed: typeof feed;
   "feed/fanout": typeof feed_fanout;
   "feed/migrations": typeof feed_migrations;
@@ -82,6 +90,7 @@ declare const fullApi: ApiFromModules<{
   "media/tokens": typeof media_tokens;
   mutes: typeof mutes;
   posts: typeof posts;
+  "posts/access": typeof posts_access;
   "posts/counters": typeof posts_counters;
   "posts/parse": typeof posts_parse;
   "posts/rules": typeof posts_rules;
@@ -94,6 +103,9 @@ declare const fullApi: ApiFromModules<{
   "profiles/types": typeof profiles_types;
   "profiles/username": typeof profiles_username;
   "profiles/view": typeof profiles_view;
+  reactions: typeof reactions;
+  "reactions/counters": typeof reactions_counters;
+  "reactions/read": typeof reactions_read;
   search: typeof search;
   "search/people": typeof search_people;
   "search/query": typeof search_query;

@@ -14,7 +14,8 @@ import Button from '@/components/ui/Button.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
 import { useAction, useQueryState } from '@/lib/convex/hooks'
 import { errorMessage, errorCodeOf } from '@/lib/errors'
-import { isStreamingNotConfigured, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
+import { useNow } from '@/lib/clock'
+import { isStreamingNotConfigured, pausedNotice, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
 import { toast } from '@/lib/toast'
 
 // /creator/go-live: set up your channel once (live.ensureChannel), then the RTMP server
@@ -27,6 +28,11 @@ setup
   const [setupError, setSetupError] = useState<string | null>(null)
   const [notConfigured, setNotConfigured] = useState(false)
   const unavailable = notConfigured || config?.streamingConfigured === false
+  const now = useNow()
+  // After a broadcast is ended from here, ingest is paused for a cool-down (Mux refuses OBS).
+  const paused = config?.ingestPaused === true
+    ? pausedNotice({ reopensAt: config.reopensAt, now, hasSession: config.activeSession !== null })
+    : null
 
   const setUp = async () => {
     if (settingUp) return
@@ -57,6 +63,10 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
   elseif config.channelExists && config.streamId
     div(className={['flex flex-col gap-4', ENTER_CLASS]})
       StreamSettings(rtmpUrl={config.rtmpUrl} streamId={config.streamId})
+      if paused
+        p(role='status' className={['flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-[13px] leading-5 text-muted-foreground', ENTER_CLASS]})
+          Icon(name='circle-alert' size={16} className='mt-0.5 shrink-0')
+          span #{paused}
       if config.activeSession
         ActiveSessionCard(session={config.activeSession})
       else

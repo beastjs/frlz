@@ -88,3 +88,26 @@ export function liveErrorCopy(error: unknown): { title: string; description?: st
   const message = validationMessage(error)
   return message === null ? null : { title: message }
 }
+
+/**
+ * True when the clipboard refused or doesn't exist: a NotAllowedError (permission, or the
+ * write fell outside the click), or a TypeError (`navigator.clipboard` is undefined, as
+ * over plain HTTP). Those get "select it and copy it instead" rather than a generic error.
+ */
+export function isClipboardUnavailable(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'NotAllowedError'
+}
+
+/**
+ * What the Go Live page says while ingest is paused after a broadcast ended (`ingestPaused`
+ * with `reopensAt`), or null when it isn't paused. Minutes round up, so "about 1 minute"
+ * is the least it says before reopening.
+ */
+export function pausedNotice({ reopensAt, now, hasSession }: { reopensAt: number | null; now: number; hasSession: boolean }): string | null {
+  if (reopensAt === null) return null
+  if (hasSession) return 'Reopening your channel for this broadcast. If OBS can’t connect yet, wait a moment and try again.'
+  if (reopensAt <= now) return 'Reopening your channel is taking longer than usual. Prepare a broadcast to try again now.'
+  const minutes = Math.max(1, Math.ceil((reopensAt - now) / 60_000))
+  return `Your channel reopens in about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, or prepare a broadcast to reopen it now.`
+}

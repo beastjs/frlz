@@ -10,7 +10,7 @@ module
   const LABEL_CLASS = 'text-sm font-medium'
   const VALUE_CLASS = 'flex min-h-10 min-w-0 flex-1 items-center rounded-sm border border-border bg-background px-3 py-2 font-mono text-[13px] leading-5'
 
-import { useEffect, useId, useState } from 'octane'
+import { useEffect, useId, useRef, useState } from 'octane'
 import { api } from '../../../convex/_generated/api'
 import CopyButton from './CopyButton.btsx'
 import Button from '@/components/ui/Button.btsx'
@@ -36,7 +36,11 @@ setup
   const getStreamKey = useAction(api.live.getStreamKey)
   const resetStreamKey = useAction(api.live.resetStreamKey)
 
+  // Bumped by every forget, so a key that arrives after one is dropped.
+  const forgets = useRef(0)
+
   const forget = () => {
+    forgets.current += 1
     setKey(null)
     setRevealed(false)
   }
@@ -67,8 +71,12 @@ setup
       return
     }
     setBusy('reveal')
+    const before = forgets.current
     try {
-      setKey(await fetchKey())
+      const fetched = await fetchKey()
+      // Never reveal into a tab you've left, or after Hide was pressed meanwhile.
+      if (document.hidden || forgets.current !== before) return
+      setKey(fetched)
       setRevealed(true)
     } catch (error) {
       report(error)
@@ -91,8 +99,9 @@ setup
   const confirmReset = async () => {
     setBusy('reset')
     try {
+      const before = forgets.current
       const { streamKey } = await resetStreamKey({ streamId })
-      setKey(revealed ? streamKey : null)
+      setKey(revealed && !document.hidden && forgets.current === before ? streamKey : null)
       setConfirmOpen(false)
       toast.success('Stream key reset', 'Paste the new key into OBS before you go live.')
     } catch (error) {

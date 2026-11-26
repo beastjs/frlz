@@ -70,3 +70,18 @@ export function viewerTitle(title: string, displayName: string): string {
 export function playbackErrorMessage(error: unknown): string {
   return validationMessage(error) ?? errorMessage(errorCodeOf(error))
 }
+
+/** Waits between tries when live.getPlaybackToken fails; after the last, every 60 s. */
+export const TOKEN_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000]
+
+/**
+ * How long to wait before trying again after `attempt` (0-based) failures, or null to
+ * stop. A first fetch (`expiresAt` null) keeps trying; a refresh keeps trying until the
+ * tokens in use run out (the last try lands at that moment).
+ */
+export function tokenRetryDelay(attempt: number, now: number, expiresAt: number | null): number | null {
+  const wait = TOKEN_RETRY_MS[attempt] ?? TOKEN_RETRY_MS[TOKEN_RETRY_MS.length - 1]!
+  if (expiresAt === null) return wait
+  const left = expiresAt - now
+  return left <= 0 ? null : Math.min(wait, left)
+}

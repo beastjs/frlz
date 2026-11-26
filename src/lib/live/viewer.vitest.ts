@@ -111,3 +111,33 @@ describe('playbackErrorMessage', () => {
     expect(playbackErrorMessage({ data: { code: 'FORBIDDEN' } })).toBe("You don't have permission to do that.")
   })
 })
+
+describe('tokenRetryDelay (M1)', () => {
+  test('backs off 5 s, 15 s, 60 s, then every 60 s', async () => {
+    const { tokenRetryDelay } = await import('./viewer')
+    expect([0, 1, 2, 3, 9].map((attempt) => tokenRetryDelay(attempt, NOW, null))).toEqual([5_000, 15_000, 60_000, 60_000, 60_000])
+  })
+
+  test('a refresh keeps trying until the current tokens run out, then stops', async () => {
+    const { tokenRetryDelay } = await import('./viewer')
+    expect(tokenRetryDelay(3, NOW, NOW + 10 * 60_000)).toBe(60_000)
+    expect(tokenRetryDelay(3, NOW, NOW + 20_000)).toBe(20_000)
+    expect(tokenRetryDelay(0, NOW, NOW)).toBeNull()
+    expect(tokenRetryDelay(0, NOW, NOW - 1)).toBeNull()
+  })
+})
+
+describe('resumeAfterTokenSwap (I1)', () => {
+  test('a replay goes back to where it was, playing only if it was', async () => {
+    const { resumeAfterTokenSwap } = await import('./muxPlayer')
+    expect(resumeAfterTokenSwap({ currentTime: 754.2, paused: false }, 'on-demand')).toEqual({ seekTo: 754.2, play: true })
+    expect(resumeAfterTokenSwap({ currentTime: 754.2, paused: true }, 'on-demand')).toEqual({ seekTo: 754.2, play: false })
+    expect(resumeAfterTokenSwap({ currentTime: 0, paused: true }, 'on-demand')).toEqual({ seekTo: null, play: false })
+  })
+
+  test('live rejoins the live edge (no seek), playing if it was', async () => {
+    const { resumeAfterTokenSwap } = await import('./muxPlayer')
+    expect(resumeAfterTokenSwap({ currentTime: 3600, paused: false }, 'live')).toEqual({ seekTo: null, play: true })
+    expect(resumeAfterTokenSwap({ currentTime: 3600, paused: true }, 'live')).toEqual({ seekTo: null, play: false })
+  })
+})

@@ -39,8 +39,9 @@ import { useSession } from '@/stores/session'
 // the title and status, then chat (Task 17). live.getForViewer is live, so the page follows
 // the broadcast from Starting soon to live to its replay, and an unfollow, a ban or a
 // visibility change takes the player away at once.
-// - Public playback plays the public ID; anything else plays signed, with tokens from
-//   live.getPlaybackToken (usePlaybackTokens), refreshed before they run out.
+// - Playback is signed-only: anything playable plays with tokens from
+//   live.getPlaybackToken (usePlaybackTokens), refreshed before they run out and retried
+//   on a backoff; a refresh resumes where the video was (MuxPlayer).
 // - Denied: the creator's card and why, with Follow for a followers-only broadcast.
 // - Null (missing, private, a block): one neutral "isn't available", whatever the cause.
 setup
@@ -53,7 +54,8 @@ setup
   const result = query.error !== null ? null : query.value
   const granted = result?.access === 'granted' ? result : null
   const playback = granted?.playback ?? null
-  const signedKey = playback?.kind === 'signed' ? `${granted?.phase}` : null
+  // Playback is signed-only: anything playable is played with tokens, signed out included.
+  const signedKey = playback !== null ? `${granted?.phase}` : null
   const tokens = usePlaybackTokens(sessionId, signedKey)
   const now = useNow()
   const notice = granted ? phaseNotice(granted.phase) : null
@@ -80,8 +82,9 @@ fragment
   if result === undefined
     fragment
       PageHeader(title='Live')
-      div(aria-hidden={true})
-        div(className='aspect-video w-full animate-pulse bg-surface motion-reduce:animate-none')
+      // Shown only after 300 ms, as on /live, so a fast load never flashes it.
+      div(aria-busy={true} aria-label='Loading the broadcast' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+        div(className='aspect-video w-full bg-surface motion-safe:animate-pulse')
         div(className='flex items-center gap-3 px-4 py-4')
           div(className='size-10 rounded-full bg-surface')
           div(className='flex flex-col gap-2')
@@ -117,13 +120,13 @@ fragment
         if result.isCreator
           Link(href='/creator/go-live' className={buttonClass('secondary', 'sm')}) Manage
       section(aria-label='Video' className='relative aspect-video w-full overflow-hidden bg-black')
-        if playback !== null && (playback.kind === 'public' || tokens.value !== null)
+        if playback !== null && tokens.value !== null
           div(className={`size-full ${ENTER_CLASS}`})
             MuxPlayer(
-              ~ playbackId={playback.kind === 'public' ? playback.playbackId : tokens.value!.playbackId}
+              ~ playbackId={tokens.value.playbackId}
               ~ streamType={playback.streamType}
               ~ title={result.session.title}
-              ~ tokens={playback.kind === 'public' ? null : tokens.value!.tokens}
+              ~ tokens={tokens.value.tokens}
               ~ )
         elseif playback !== null && tokens.error !== null
           div(className='grid size-full place-items-center p-6 text-center')
@@ -153,7 +156,8 @@ fragment
               span(className='truncate text-sm font-semibold') #{result.creator.displayName}
               span(className='truncate text-xs text-muted-foreground') #{`@${result.creator.username}`}
           CreatorFollow(creator={result.creator} signedIn={signedIn})
-        h2(className='mt-3 break-words text-base font-semibold leading-6') #{result.session.title}
+        // The page's h1 (PageHeader) already carries the title: this one is not another heading.
+        p(className='mt-3 break-words text-base font-semibold leading-6') #{result.session.title}
         div(className='mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground')
           if result.phase !== 'live'
             StatusPill(status={result.phase === 'replay' ? 'replay' : result.session.status})

@@ -7,19 +7,19 @@ module
     streamType: StreamType
     /** For Mux Data and assistive tech; the page shows the title itself. */
     title: string
-    /** Signed playback: the three tokens from live.getPlaybackToken. Null for public playback. */
-    tokens: MuxPlayerTokens | null
+    /** The three tokens from live.getPlaybackToken (playback is signed-only). */
+    tokens: MuxPlayerTokens
   }
 
 import { useEffect, useEffectEvent, useRef, useState } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
-import { loadMuxPlayer, playerAttributes } from '@/lib/live/muxPlayer'
+import { loadMuxPlayer, playerAttributes, resumeAfterTokenSwap } from '@/lib/live/muxPlayer'
 
 // <mux-player> (adaptive playback, PiP, fullscreen, the quality menu), loaded on demand
 // as its own chunk. The element is made here rather than in the template: it exists only
 // once its script has loaded, and its attributes are set in order (tokens before the
 // playback ID). A new playback ID or stream type makes a fresh player; fresh tokens are
-// set on the running one. Leaving the page (or losing access, which unmounts this)
+// set on the running one, which then resumes where it was. Leaving the page (or losing access, which unmounts this)
 // removes it, so playback stops at once.
 props { playbackId, streamType, title, tokens }: MuxPlayerProps
 
@@ -63,8 +63,24 @@ setup
     }
   }, [playbackId, streamType])
 
+  // Fresh tokens (a refresh) reload the media, so a replay would jump to the start and
+  // stop (I1): note where it was, swap, and once the new media is ready go back there and
+  // play again if it was playing. Live rejoins the live edge.
   useEffect(() => {
-    if (playerRef.current !== null) apply(playerRef.current)
+    const element = playerRef.current as (HTMLElement & Partial<Pick<HTMLMediaElement, 'currentTime' | 'paused' | 'play'>>) | null
+    if (element === null) return
+    if (element.getAttribute('playback-token') === tokens.playback) {
+      apply(element)
+      return
+    }
+    const plan = resumeAfterTokenSwap({ currentTime: element.currentTime ?? 0, paused: element.paused ?? true }, streamType)
+    const resume = () => {
+      if (plan.seekTo !== null) element.currentTime = plan.seekTo
+      if (plan.play) void element.play?.()?.catch(() => {})
+    }
+    element.addEventListener('loadedmetadata', resume, { once: true })
+    apply(element)
+    return () => element.removeEventListener('loadedmetadata', resume)
   }, [tokens, title])
 
 div(className='relative size-full')

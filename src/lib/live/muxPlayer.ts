@@ -48,3 +48,19 @@ export function playerAttributes(opts: {
     'playback-id': opts.playbackId,
   }
 }
+
+/** Where the video was when its tokens were swapped. */
+export interface PlaybackSnapshot {
+  currentTime: number
+  paused: boolean
+}
+
+/**
+ * What to do once the reloaded media is ready (`loadedmetadata`) after a token swap, which
+ * reloads it (I1): a replay goes back to where it was; live rejoins the live edge. Either
+ * plays again only if it was playing.
+ */
+export function resumeAfterTokenSwap(snapshot: PlaybackSnapshot, streamType: 'live' | 'on-demand'): { seekTo: number | null; play: boolean } {
+  const seekTo = streamType === 'on-demand' && snapshot.currentTime > 0 ? snapshot.currentTime : null
+  return { seekTo, play: !snapshot.paused }
+}

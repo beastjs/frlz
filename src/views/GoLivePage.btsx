@@ -1,3 +1,82 @@
-import PlaceholderPage from './PlaceholderPage.btsx'
+module
+  const CARD_CLASS = 'rounded-md border border-border bg-surface p-4'
+  // Sections that replace another state (set up → settings) fade in: 200 ms, opacity only.
+  const ENTER_CLASS = 'transition-opacity duration-200 ease-out starting:opacity-0'
 
-PlaceholderPage(title='Go Live' icon='video' message='Your stream key and live controls will show up here.')
+import { useState } from 'octane'
+import { api } from '../../convex/_generated/api'
+import ActiveSessionCard from '@/components/live/ActiveSessionCard.btsx'
+import ObsHelp from '@/components/live/ObsHelp.btsx'
+import PrepareBroadcastForm from '@/components/live/PrepareBroadcastForm.btsx'
+import StreamSettings from '@/components/live/StreamSettings.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useAction, useQueryState } from '@/lib/convex/hooks'
+import { errorMessage, errorCodeOf } from '@/lib/errors'
+import { isStreamingNotConfigured, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
+import { toast } from '@/lib/toast'
+
+// /creator/go-live: set up your channel once (live.ensureChannel), then the RTMP server
+// and masked stream key for OBS, the next broadcast's details, and how to set OBS up.
+// Without Mux credentials on the deployment it says streaming isn't set up yet.
+setup
+  const { value: config, error } = useQueryState(api.live.getBroadcastConfig, {})
+  const ensureChannel = useAction(api.live.ensureChannel)
+  const [settingUp, setSettingUp] = useState(false)
+  const [setupError, setSetupError] = useState<string | null>(null)
+  const [notConfigured, setNotConfigured] = useState(false)
+  const unavailable = notConfigured || config?.streamingConfigured === false
+
+  const setUp = async () => {
+    if (settingUp) return
+    setSettingUp(true)
+    setSetupError(null)
+    try {
+      await ensureChannel({})
+      toast.success('Channel ready', 'Copy your server and stream key into OBS.')
+    } catch (err) {
+      if (isStreamingNotConfigured(err)) setNotConfigured(true)
+      else setSetupError(validationMessage(err) ?? errorMessage(errorCodeOf(err)))
+    } finally {
+      setSettingUp(false)
+    }
+  }
+
+PageHeader(title='Go Live')
+div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
+  if error && config === undefined
+    div(role='alert' className={CARD_CLASS})
+      p(className='text-sm') #{errorMessage(errorCodeOf(error))}
+  elseif config === undefined
+    div(aria-busy={true} aria-label='Loading' className='flex flex-col gap-4')
+      div(className='h-40 rounded-md bg-surface-2 motion-safe:animate-pulse')
+      div(className='h-64 rounded-md bg-surface-2 motion-safe:animate-pulse')
+  elseif config === null
+    p(className='text-sm text-muted-foreground') Sign in to set up your channel.
+  elseif config.channelExists && config.streamId
+    div(className={['flex flex-col gap-4', ENTER_CLASS]})
+      StreamSettings(rtmpUrl={config.rtmpUrl} streamId={config.streamId})
+      if config.activeSession
+        ActiveSessionCard(session={config.activeSession})
+      else
+        PrepareBroadcastForm
+      ObsHelp(rtmpUrl={config.rtmpUrl})
+  elseif unavailable
+    section(aria-labelledby='go-live-unavailable' className={[CARD_CLASS, 'flex gap-3', ENTER_CLASS]})
+      span(className='mt-0.5 text-muted-foreground')
+        Icon(name='circle-alert' size={18})
+      div(className='min-w-0')
+        h2#go-live-unavailable(className='text-base font-semibold') #{STREAMING_NOT_CONFIGURED}
+        p(className='mt-1 text-sm leading-6 text-muted-foreground') Live streaming needs a Mux account connected to this site. Once it is, you can set up your channel here.
+  else
+    section(aria-labelledby='go-live-setup' className={[CARD_CLASS, 'flex flex-col gap-4 p-5']})
+      span(className='grid size-10 place-items-center rounded-full bg-accent/15 text-accent')
+        Icon(name='broadcast' size={20})
+      div
+        h2#go-live-setup(className='text-base font-semibold') Set up your channel
+        p(className='mt-1 text-sm leading-6 text-muted-foreground') You get a server address and a private stream key for OBS or any RTMP encoder. You set them up once; every broadcast after that uses the same ones.
+      if setupError
+        p(role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{setupError}
+      div
+        Button(pending={settingUp} onClick={setUp}) Set up channel

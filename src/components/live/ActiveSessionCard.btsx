@@ -1,0 +1,72 @@
+module
+  import type { SessionView } from '../../../convex/live/types'
+
+  export interface ActiveSessionCardProps {
+    session: SessionView
+  }
+
+import { useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import Badge from '@/components/ui/Badge.btsx'
+import Button from '@/components/ui/Button.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useAction } from '@/lib/convex/hooks'
+import { liveErrorCopy, sessionStatusLabel } from '@/lib/live/goLive'
+import { VISIBILITY_OPTIONS } from '@/lib/posts/visibility'
+import { toast } from '@/lib/toast'
+
+// The prepared (or running) broadcast. Its status comes from the server; Task 14's
+// webhooks move it past `waiting`. Ending needs a confirm: it disconnects the encoder.
+props { session }: ActiveSessionCardProps
+
+setup
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [pending, setPending] = useState(false)
+  const endSession = useAction(api.live.endSession)
+  const audience = VISIBILITY_OPTIONS.find((option) => option.value === session.visibility)
+  const waiting = session.status === 'waiting'
+
+  const confirmEnd = async () => {
+    setPending(true)
+    try {
+      await endSession({ sessionId: session.sessionId })
+      setConfirmOpen(false)
+      toast.success(waiting ? 'Broadcast discarded' : 'Broadcast ended')
+    } catch (error) {
+      setConfirmOpen(false)
+      const copy = liveErrorCopy(error)
+      if (copy !== null) toast.failure(copy.title, copy.description)
+      else toast.error(error)
+    } finally {
+      setPending(false)
+    }
+  }
+
+section(aria-labelledby='active-session-title' className='overflow-hidden rounded-md border border-border bg-surface transition-opacity duration-200 ease-out starting:opacity-0')
+  if session.thumbnailUrl
+    img(src={session.thumbnailUrl} alt='' className='aspect-video w-full border-b border-border object-cover')
+  div(className='flex flex-col gap-3 p-4')
+    div(className='flex flex-wrap items-center gap-2')
+      Badge(variant={session.status === 'live' ? 'live' : 'neutral'}) #{sessionStatusLabel(session.status)}
+      if audience
+        span(className='inline-flex items-center gap-1 text-xs text-muted-foreground')
+          Icon(name={audience.icon} size={12})
+          | #{audience.label}
+    h2#active-session-title(className='text-base font-semibold [overflow-wrap:anywhere]') #{session.title}
+    if session.description
+      p(className='whitespace-pre-line text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]') #{session.description}
+    if waiting
+      p(className='text-[13px] leading-5 text-muted-foreground') Start streaming from OBS and this broadcast goes live.
+    div(className='flex justify-end')
+      Button(variant='secondary' size='sm' onClick={() => setConfirmOpen(true)}) #{waiting ? 'Discard' : 'End broadcast'}
+ConfirmDialog(
+  ~ open={confirmOpen}
+  ~ onOpenChange={setConfirmOpen}
+  ~ title={waiting ? 'Discard this broadcast?' : 'End this broadcast?'}
+  ~ description={waiting ? 'Its details go away, and you can prepare a new one.' : 'Your encoder is disconnected and viewers see that the broadcast is over.'}
+  ~ confirmLabel={waiting ? 'Discard' : 'End broadcast'}
+  ~ tone='danger'
+  ~ pending={pending}
+  ~ onConfirm={confirmEnd}
+  ~ )

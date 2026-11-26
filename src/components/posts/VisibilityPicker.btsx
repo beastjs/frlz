@@ -5,6 +5,8 @@ module
     value: PostVisibility
     onValueChange: (value: PostVisibility) => void
     disabled?: boolean
+    /** For screen readers; defaults to "Who can see this post". */
+    legend?: string
   }
 
   // A segmented control over native radios: arrow keys move between audiences, and the
@@ -15,13 +17,13 @@ import { useId } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
 import { VISIBILITY_OPTIONS } from '@/lib/posts/visibility'
 
-props { value, onValueChange, disabled = false }: VisibilityPickerProps
+props { value, onValueChange, disabled = false, legend = 'Who can see this post' }: VisibilityPickerProps
 
 setup
   const name = useId()
 
 fieldset(className='min-w-0')
-  legend(className='sr-only') Who can see this post
+  legend(className='sr-only') #{legend}
   div(className='inline-flex rounded-sm border border-border bg-surface-2 p-0.5')
     each option in VISIBILITY_OPTIONS key option.value
       label(className={OPTION_CLASS})

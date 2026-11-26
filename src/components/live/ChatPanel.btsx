@@ -1,0 +1,283 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { ChatMessageView } from '../../../convex/chat/types'
+  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { Cooldown, LocalMessage } from '@/lib/live/chat'
+
+  export interface ChatPanelProps {
+    sessionId: Id<'live_stream_sessions'>
+    /** The broadcaster, for the followers-only notice's Follow button. */
+    creator: ProfileView
+    /** You, when signed in with a username: your messages show at once with your name. */
+    me: ProfileView | null
+    signedIn: boolean
+    /** The list's height: the watch page and Go Live differ. */
+    listClassName?: string
+  }
+
+  const EMPTY: readonly ChatMessageView[] = []
+  const NOTICE_CLASS = 'flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-3 text-sm'
+  // A line that changes in place (a notice, the cooldown, an error) fades in: 150 ms, opacity only.
+  const ENTER_CLASS = 'transition-opacity duration-150 ease-out starting:opacity-0'
+  /** After pressing the pill, scroll events this long are the smooth scroll itself, not you. */
+  const JUMP_MS = 700
+
+  let localSeq = 0
+
+  const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { signInPath } from '@/lib/auth/guard'
+import { useMutation, useQueryState } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { NOTICE_COPY, arrivedFromOthers, chatNotice, chatRows, cleanChatContent, cooldownCopy, isAtBottom, newMessagesLabel, secondsLeft, sendFailure, settleLocal } from '@/lib/live/chat'
+import { useCooldown } from '@/lib/live/useCooldown'
+import { useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
+import ChatBox from './ChatBox.btsx'
+import ChatMessage from './ChatMessage.btsx'
+import CreatorFollow from './CreatorFollow.btsx'
+import JumpToLatest from './JumpToLatest.btsx'
+
+// A broadcast's live chat (chat.listRecent is live): the newest 50 messages, the box to
+// send one, and in its place a notice when you can't (ended, signed out, turned off,
+// followers only, with Follow).
+// - The list follows new messages only while you're at its end. Scrolled up, it stays
+//   put and a "N new messages" pill offers the way down; a polite live region says when
+//   messages start arriving below.
+// - Your message shows at once (dimmed until the server has it) and goes away again if
+//   the server refuses it; your text comes back into the box with why. The limits come
+//   with a live countdown.
+// - The creator and moderators can remove a message (hidden at once, back if it fails).
+props { sessionId, creator, me, signedIn, listClassName = 'h-80 md:h-96' }: ChatPanelProps
+
+setup
+  const { path, search } = useRoute()
+  const query = useQueryState(api.chat.listRecent, { sessionId })
+  // Errors (a malformed ID) read as no chat, like a missing broadcast.
+  const view = query.error !== null ? null : query.value
+  const sendMessage = useMutation(api.chat.send)
+  const removeMessage = useMutation(api.chat.remove)
+
+  const [mine, setMine] = useState<LocalMessage[]>([])
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set())
+  const [cooldown, setCooldown] = useState<Cooldown | null>(null)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const seconds = useCooldown(cooldown)
+  const coolingDown = seconds > 0
+
+  const server = view?.messages ?? EMPTY
+  useEffect(() => {
+    setMine((current) => settleLocal(current, server))
+  }, [server])
+  const rows = useMemo(
+    () => chatRows(server, mine).filter((row) => !removing.has(row.message.messageId)),
+    [server, mine, removing],
+  )
+  const notice = view ? chatNotice(view) : null
+  const canSend = view != null && notice === null && me !== null
+
+  // --- Following the latest ---------------------------------------------------------
+  const listRef = useRef<HTMLOListElement | null>(null)
+  const stuck = useRef(true)
+  const jumpingUntil = useRef(0)
+  const previousKeys = useRef<string[] | null>(null)
+  const firstUnseen = useRef<string | null>(null)
+  const [unseen, setUnseen] = useState(0)
+  const [spoken, setSpoken] = useState('')
+  const speakFrame = useRef(0)
+
+  const toBottom = () => {
+    const list = listRef.current
+    if (list !== null) list.scrollTop = list.scrollHeight
+  }
+
+  // Cleared, then set next frame, so the same words twice are said twice.
+  const say = (text: string) => {
+    cancelAnimationFrame(speakFrame.current)
+    setSpoken('')
+    speakFrame.current = requestAnimationFrame(() => setSpoken(text))
+  }
+  useEffect(() => () => cancelAnimationFrame(speakFrame.current), [])
+
+  // Before paint: at the end, new rows are followed with no visible jump; scrolled up,
+  // they only add to the pill.
+  useLayoutEffect(() => {
+    const keys = rows.map((row) => row.key)
+    const before = previousKeys.current
+    previousKeys.current = keys
+    if (before === null || stuck.current) {
+      toBottom()
+      return
+    }
+    const arrived = arrivedFromOthers(before, rows)
+    if (arrived === 0) return
+    if (unseen === 0) {
+      firstUnseen.current = rows.find((row) => !before.includes(row.key) && !row.message.isOwn)?.key ?? null
+      say(`${newMessagesLabel(arrived)} below`)
+    }
+    setUnseen((count) => count + arrived)
+  }, [rows])
+
+  // The list's box can change size (the phone keyboard, the notice swapping for the
+  // box): stay at the end if you were there.
+  useEffect(() => {
+    const list = listRef.current
+    if (list === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (stuck.current) toBottom()
+    })
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [view === undefined])
+
+  const handleScroll = () => {
+    const list = listRef.current
+    if (list === null) return
+    const atBottom = isAtBottom(list)
+    if (!atBottom && performance.now() < jumpingUntil.current) return
+    stuck.current = atBottom
+    if (atBottom && unseen > 0) setUnseen(0)
+  }
+
+  const rowElement = (key: string | null) =>
+    key === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-chat-key="${CSS.escape(key)}"]`) ?? null
+
+  const jumpToLatest = () => {
+    const list = listRef.current
+    if (list === null) return
+    // Focus the first message you missed (screen readers read on from there), before the
+    // pill hides, then go down.
+    const target = rowElement(firstUnseen.current) ?? list
+    target.focus({ preventScroll: true })
+    stuck.current = true
+    setUnseen(0)
+    const reduce = prefersReducedMotion()
+    jumpingUntil.current = reduce ? 0 : performance.now() + JUMP_MS
+    list.scrollTo({ top: list.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+  }
+
+  // --- Sending -----------------------------------------------------------------------
+  const send = async (text: string): Promise<boolean> => {
+    if (view == null || me === null) return false
+    const key = `local-${++localSeq}`
+    const standIn: ChatMessageView = {
+      messageId: key as Id<'live_stream_chat_messages'>,
+      userId: me.userId,
+      username: me.username,
+      avatarUrl: me.avatarUrl,
+      content: cleanChatContent(text),
+      createdAt: Date.now(),
+      byCreator: view.role === 'creator',
+      isOwn: true,
+    }
+    // You sent it: follow it to the end whatever you were reading.
+    stuck.current = true
+    setUnseen(0)
+    setSendError(null)
+    setMine((current) => [...current, { key, status: 'pending', message: standIn }])
+    try {
+      const posted = await sendMessage({ sessionId, content: text })
+      setMine((current) => current.map((entry) => (entry.key === key ? { key, status: 'posted', message: posted } : entry)))
+      if (view.slowModeSeconds > 0 && view.role === 'viewer') {
+        setCooldown({ until: Date.now() + view.slowModeSeconds * 1000, reason: 'slow' })
+      }
+      return true
+    } catch (error) {
+      setMine((current) => current.filter((entry) => entry.key !== key))
+      const failure = sendFailure(error, Date.now())
+      if (failure.kind === 'cooldown') {
+        setCooldown(failure.cooldown)
+        // Said once; the line under the box counts down without being read each second.
+        say(cooldownCopy(failure.cooldown.reason, secondsLeft(failure.cooldown.until, Date.now())).replace(/(\d+)s\./, '$1 seconds.'))
+      } else {
+        setSendError(failure.text)
+      }
+      return false
+    }
+  }
+
+  const remove = async (message: ChatMessageView) => {
+    const id = message.messageId as string
+    setRemoving((current) => new Set(current).add(id))
+    try {
+      await removeMessage({ messageId: message.messageId })
+    } catch (error) {
+      setRemoving((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+      toast.failure("Couldn't remove that message", errorMessage(errorCodeOf(error)))
+    }
+  }
+
+  const hintId = `chat-hint-${sessionId}`
+  const hint = coolingDown && cooldown
+    ? cooldownCopy(cooldown.reason, seconds)
+    : view && view.slowModeSeconds > 0 && view.role === 'viewer'
+      ? `Slow mode: one message every ${view.slowModeSeconds}s.`
+      : view && view.mode === 'disabled' && view.role === 'creator'
+        ? 'Chat is off for viewers. Only you can send.'
+        : null
+
+section(aria-labelledby='live-chat-heading' className='flex flex-col gap-3')
+  h2#live-chat-heading(className='text-sm font-semibold') Chat
+  p(role='status' aria-live='polite' aria-atomic={true} className='sr-only') #{spoken}
+  if view === undefined
+    div(aria-busy={true} aria-label='Loading chat' className={['flex flex-col gap-3 rounded-md border border-border p-3', listClassName]})
+      each width in ['w-40', 'w-56', 'w-32', 'w-48'] key width
+        div(className='flex items-center gap-2.5 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+          div(className='size-6 rounded-full bg-surface')
+          div(className={['h-3 rounded-sm bg-surface motion-safe:animate-pulse', width]})
+  elseif view === null
+    div(className={NOTICE_CLASS})
+      Icon(name='message-circle' size={18} className='mt-0.5 shrink-0 text-muted-foreground')
+      p(className='text-muted-foreground') Chat isn't available.
+  else
+    fragment
+      div(className='relative')
+        ol(
+          ~ ref={listRef}
+          ~ onScroll={handleScroll}
+          ~ tabIndex={-1}
+          ~ aria-label='Chat messages'
+          ~ className={['flex flex-col overflow-y-auto overscroll-contain rounded-md border border-border px-1 py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent [overflow-anchor:none]', listClassName]}
+          ~ )
+          if rows.length === 0
+            li(className='m-auto px-6 text-center text-sm text-muted-foreground') #{notice === 'ended' ? 'No one chatted during this broadcast.' : canSend ? 'No messages yet. Say hello.' : 'No messages yet.'}
+          else
+            fragment
+              // The first row takes the free space, so a short chat sits at the bottom, by the box.
+              li(aria-hidden={true} className='flex-1')
+              each row in rows key row.key
+                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} canRemove={view.canRemove} onRemove={remove})
+        JumpToLatest(count={unseen} onClick={jumpToLatest} onFocusLost={() => listRef.current?.focus({ preventScroll: true })})
+      if notice !== null
+        div(className={[NOTICE_CLASS, ENTER_CLASS]})
+          Icon(name={notice === 'followers' ? 'users' : notice === 'signed_out' ? 'user' : 'message-circle'} size={18} className='mt-0.5 shrink-0 text-muted-foreground')
+          div(className='flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2')
+            div(className='min-w-0')
+              p(className='font-medium') #{NOTICE_COPY[notice].title}
+              p(className='text-muted-foreground') #{NOTICE_COPY[notice].body}
+            if notice === 'signed_out'
+              Link(href={signInPath(path + search)} className={buttonClass('primary', 'sm')}) Sign in
+            elseif notice === 'followers'
+              CreatorFollow(creator={creator} signedIn={signedIn})
+      elseif me === null
+        div(className={NOTICE_CLASS})
+          p(className='text-muted-foreground') Choose a username to chat.
+      else
+        div(className='flex flex-col gap-1.5')
+          ChatBox(onSend={send} blocked={coolingDown || !canSend} placeholder='Send a message' describedBy={hint ? hintId : undefined})
+          if hint
+            p(id={hintId} className={['flex items-center gap-1.5 text-xs text-muted-foreground', ENTER_CLASS]})
+              if coolingDown
+                Icon(name='circle-alert' size={13} className='shrink-0')
+              span(className='tabular-nums') #{hint}
+          if sendError
+            p(role='alert' className={['text-xs text-destructive', ENTER_CLASS]}) #{sendError}

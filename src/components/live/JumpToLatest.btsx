@@ -1,0 +1,45 @@
+module
+  export interface JumpToLatestProps {
+    /** Messages that arrived below while you were scrolled up; the pill shows while above 0. */
+    count: number
+    onClick: () => void
+    /** The pill hid while it had focus (you scrolled down another way): put focus somewhere useful. */
+    onFocusLost: () => void
+  }
+
+  // Always mounted, so showing and hiding are transitions that retarget mid-way (messages
+  // keep arriving while it enters). It rises from just below its spot: in 200 ms on the
+  // strong ease-out, out faster (150 ms). Reduced motion keeps the fade, drops the slide
+  // and scale. Pressing it scales down a little.
+  const PILL_CLASS = 'pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[13px] font-semibold text-accent-foreground shadow-lg shadow-black/25 outline-none transition-[opacity,translate,scale] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.97] data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-2 data-[shown=false]:scale-95 data-[shown=false]:opacity-0 data-[shown=false]:duration-150 motion-reduce:translate-none motion-reduce:scale-100'
+
+import { useLayoutEffect, useRef } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import { newMessagesLabel } from '@/lib/live/chat'
+
+// "N new messages" over the bottom of the chat while you read older ones. Pressing it
+// goes to the latest. Hidden from screen readers while hidden; ChatPanel's polite live
+// region says when new messages arrive below.
+props { count, onClick, onFocusLost }: JumpToLatestProps
+
+setup
+  const shown = count > 0
+  const buttonRef = useRef<HTMLButtonElement | null>(null)
+
+  // Hiding a focused button would drop focus on the page body.
+  useLayoutEffect(() => {
+    if (!shown && buttonRef.current !== null && document.activeElement === buttonRef.current) onFocusLost()
+  }, [shown])
+
+div(className='pointer-events-none absolute inset-x-0 bottom-3 flex justify-center')
+  button(
+    ~ ref={buttonRef}
+    ~ type='button'
+    ~ onClick={onClick}
+    ~ data-shown={shown}
+    ~ aria-hidden={!shown}
+    ~ tabIndex={shown ? 0 : -1}
+    ~ className={PILL_CLASS}
+    ~ )
+    Icon(name='arrow-down' size={15})
+    | #{newMessagesLabel(Math.max(count, 1))}

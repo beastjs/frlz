@@ -1,0 +1,83 @@
+module
+  export interface ChatBoxProps {
+    /** Sends the text as typed (the server cleans it); resolves true when it was taken. */
+    onSend: (text: string) => Promise<boolean>
+    /** Cooling down: you can type, not send. */
+    blocked: boolean
+    placeholder: string
+    /** Describes the box: the cooldown or slow-mode line under it. */
+    describedBy?: string
+  }
+
+  // One line that grows to ~4, then scrolls. Same field treatment as the comment box.
+  const TEXTAREA_CLASS = 'block max-h-28 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground'
+  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md border border-border bg-surface transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
+
+import { useLayoutEffect, useRef, useState } from 'octane'
+import Button from '@/components/ui/Button.btsx'
+import CharacterCount from '@/components/posts/CharacterCount.btsx'
+import { sendsOnEnter } from '@/lib/comments/comments'
+import { CHAT_MESSAGE_MAX, chatBoxSummary } from '@/lib/live/chat'
+
+// The chat's input: Enter sends and Shift+Enter starts a new line on a desktop (on touch,
+// Enter is a new line and Send sends), never mid-IME composition (the comment box's
+// guard). A live count (500 max) once you start. The box empties as you send, since the
+// message shows at once; if the server refuses it, your text comes back.
+props { onSend, blocked, placeholder, describedBy }: ChatBoxProps
+
+setup
+  const [text, setText] = useState('')
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const summary = chatBoxSummary(text, blocked)
+
+  // Height follows the text, before paint.
+  useLayoutEffect(() => {
+    const area = textareaRef.current
+    if (area === null) return
+    area.style.height = 'auto'
+    area.style.height = `${area.scrollHeight + 2}px`
+  }, [text])
+
+  const send = async (event?: Event) => {
+    event?.preventDefault()
+    if (!summary.canSend) return
+    const sent = text
+    setText('')
+    const ok = await onSend(sent)
+    // Put it back only if nothing new was typed meanwhile.
+    if (!ok && (textareaRef.current?.value ?? '') === '') setText(sent)
+    textareaRef.current?.focus()
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    const desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    if (!sendsOnEnter(event, desktop)) return
+    // Enter never types a newline on desktop, even while sending is blocked.
+    event.preventDefault()
+    void send()
+  }
+
+form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat message')
+  div(className='flex items-end gap-2')
+    div(className={FIELD_CLASS})
+      textarea(
+        ~ ref={textareaRef}
+        ~ value={text}
+        ~ rows={1}
+        ~ maxLength={CHAT_MESSAGE_MAX * 4}
+        ~ onInput={(event: InputEvent) => setText((event.currentTarget as HTMLTextAreaElement).value)}
+        ~ onKeyDown={handleKeyDown}
+        ~ aria-label='Chat message'
+        ~ aria-describedby={describedBy}
+        ~ aria-invalid={summary.level === 'over' || undefined}
+        ~ placeholder={placeholder}
+        ~ className={TEXTAREA_CLASS}
+        ~ )
+    Button(type='submit' size='sm' disabled={!summary.canSend} className='h-10') Send
+  if summary.problem || summary.length > 0
+    div(className='flex min-h-4 items-center gap-2')
+      if summary.problem
+        p(role='alert' className='text-xs text-destructive') #{summary.problem}
+      if summary.length > 0
+        span(className='ml-auto')
+          CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.level} max={CHAT_MESSAGE_MAX})

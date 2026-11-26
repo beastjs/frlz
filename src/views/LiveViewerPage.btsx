@@ -17,6 +17,7 @@ module
 
 import { useEffect, useRef, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
+import ChatPanel from '@/components/live/ChatPanel.btsx'
 import CreatorFollow from '@/components/live/CreatorFollow.btsx'
 import MuxPlayer from '@/components/live/MuxPlayer.btsx'
 import StatusPill from '@/components/live/StatusPill.btsx'
@@ -36,7 +37,7 @@ import { useRoute } from '@/lib/router'
 import { useSession } from '@/stores/session'
 
 // /live/:sessionId — watching a broadcast (PLAN §6): the video, the creator with Follow,
-// the title and status, then chat (Task 17). live.getForViewer is live, so the page follows
+// the title and status, then the live chat (ChatPanel, Task 17). live.getForViewer is live, so the page follows
 // the broadcast from Starting soon to live to its replay, and an unfollow, a ban or a
 // visibility change takes the player away at once.
 // - Playback is signed-only: anything playable plays with tokens from
@@ -168,8 +169,5 @@ fragment
               span #{viewerCountLabel(result.session.viewerCount)}
         if result.session.description
           p(className='mt-3 whitespace-pre-line break-words text-sm leading-6 text-foreground/90') #{result.session.description}
-      section(aria-labelledby='live-chat-heading' className='border-t border-border px-4 py-5')
-        h2#live-chat-heading(className='text-sm font-semibold') Chat
-        div(className='mt-3 flex items-center gap-3 rounded-md border border-dashed border-border px-4 py-6 text-sm text-muted-foreground')
-          Icon(name='message-circle' size={18})
-          p Live chat is coming soon.
+      div(className='border-t border-border px-4 pb-8 pt-5')
+        ChatPanel(sessionId={sessionId} creator={result.creator} me={me?.profile ?? null} signedIn={signedIn})

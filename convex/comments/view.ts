@@ -8,7 +8,7 @@ import { fail } from "../lib/errors";
 import { isBlockedEither, isMuted } from "../lib/visibility";
 import { profileCard } from "../graph/people";
 import { requireVisiblePost } from "../posts/access";
-import { commentLikeCount, commentReplyCount } from "./counters";
+import { commentReplyCount } from "./counters";
 import type { CommentView } from "./types";
 
 /**
@@ -63,9 +63,8 @@ export async function toCommentView(
     return { ...base, author: null, text: null, deleted: true, pinned: false, likes: 0, viewerLiked: false, canDelete: false, canPin: false };
   }
   if (await isHidden(comment.authorId)) return null;
-  const [author, likes, liked] = await Promise.all([
+  const [author, liked] = await Promise.all([
     profileCard(ctx, comment.authorId, viewerId),
-    commentLikeCount(ctx, comment._id),
     viewerId === null ? null : likeOf(ctx, comment._id, viewerId),
   ]);
   if (author === null) return null;
@@ -76,7 +75,7 @@ export async function toCommentView(
     text: comment.text,
     deleted: false,
     pinned: comment.pinned,
-    likes,
+    likes: Math.max(0, comment.likeCount),
     viewerLiked: liked !== null,
     canDelete: isPostAuthor || viewerId === comment.authorId,
     canPin: isPostAuthor && isTopLevel,

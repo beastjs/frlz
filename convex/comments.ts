@@ -9,7 +9,7 @@ import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { commentCounter, commentLikesKey, commentRepliesKey, postCommentsKey } from "./comments/counters";
+import { commentCounter, commentRepliesKey, postCommentsKey } from "./comments/counters";
 import { commentTextProblem } from "./comments/rules";
 import type { CommentView } from "./comments/types";
 import { hiddenAuthors, likeOf, requireVisibleComment, toCommentView } from "./comments/view";
@@ -143,7 +143,7 @@ export const replies = query({
 });
 
 /**
- * Deletes a comment: yours, or any on your post. It leaves the thread (a top-level one
+ * Deletes a comment: yours (even when its post is no longer shown to you), or any on your post. It leaves the thread (a top-level one
  * with replies stays as "Comment deleted"), the post's count goes down, a pinned one is
  * unpinned, and its mentions go. Deleting again changes nothing. FORBIDDEN on someone
  * else's comment you can see; NOT_FOUND on one you can't.
@@ -158,10 +158,12 @@ export const remove = mutation({
     const isPostAuthor = post !== null && post.authorId === user._id;
     const isAuthor = comment.authorId === user._id;
     if (comment.deletedAt !== undefined) return isAuthor || isPostAuthor ? null : fail("NOT_FOUND");
-    // The post's author may always clean up their thread, even a comment by someone they blocked.
-    if (!isPostAuthor) {
+    // You can always take back what you wrote (even once the post is hidden from you: that
+    // reveals nothing), and the post's author can always clean up their thread, even a
+    // comment by someone they blocked. Anyone else must be able to see it to be refused.
+    if (!isAuthor && !isPostAuthor) {
       await requireVisibleComment(ctx, user._id, comment._id);
-      if (!isAuthor) return fail("FORBIDDEN");
+      return fail("FORBIDDEN");
     }
 
     await ctx.db.patch("comments", comment._id, { deletedAt: Date.now(), pinned: false });
@@ -224,22 +226,27 @@ export const like = mutation({
     const { comment } = await requireVisibleComment(ctx, user._id, args.commentId);
     if ((await likeOf(ctx, comment._id, user._id)) !== null) return null;
     await ctx.db.insert("comment_likes", { commentId: comment._id, userId: user._id, createdAt: Date.now() });
-    await commentCounter.inc(ctx, commentLikesKey(comment._id));
     await ctx.db.patch("comments", comment._id, { likeCount: comment.likeCount + 1 });
     return null;
   },
 });
 
-/** Takes your like off a comment; harmless when you hadn't liked it. NOT_FOUND for a comment you may not see. */
+/**
+ * Takes your like off a comment, even one no longer shown to you (your own like is yours
+ * to take back). Harmless when you hadn't liked it; NOT_FOUND then if you may not see it.
+ */
 export const unlike = mutation({
   args: { commentId: v.id("comments") },
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
-    const { comment } = await requireVisibleComment(ctx, user._id, args.commentId);
+    const comment = await ctx.db.get("comments", args.commentId);
+    if (comment === null) return fail("NOT_FOUND");
     const row = await likeOf(ctx, comment._id, user._id);
-    if (row === null) return null;
+    if (row === null) {
+      await requireVisibleComment(ctx, user._id, comment._id);
+      return null;
+    }
     await ctx.db.delete("comment_likes", row._id);
-    await commentCounter.dec(ctx, commentLikesKey(comment._id));
     await ctx.db.patch("comments", comment._id, { likeCount: Math.max(0, comment.likeCount - 1) });
     return null;
   },

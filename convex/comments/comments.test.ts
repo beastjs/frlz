@@ -367,6 +367,62 @@ describe("comments.remove", () => {
   });
 });
 
+describe("taking back your own comment and like", () => {
+  test("author can delete own comment after the post author blocks them", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const postId = await post(ana.as);
+    const bens = await comment(ben.as, postId, "regret this");
+    const other = await comment(ben.as, postId, "and this");
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    await ben.as.mutation(api.comments.remove, { commentId: bens.commentId });
+    expect((await t.run((ctx) => ctx.db.get("comments", bens.commentId)))?.deletedAt).toBeDefined();
+    expect(texts(await list(t, postId))).toEqual(["and this"]);
+    // The same once the post went followers-only (after an unblock).
+    await ana.as.mutation(api.blocks.unblock, { userId: ben.userId });
+    await ana.as.mutation(api.posts.update, { postId, visibility: "followers" });
+    await ben.as.mutation(api.comments.remove, { commentId: other.commentId });
+    expect((await t.run((ctx) => ctx.db.get("comments", other.commentId)))?.deletedAt).toBeDefined();
+    expect((await t.query(api.posts.get, { postId }))).toBeNull();
+    expect((await ana.as.query(api.posts.get, { postId }))?.counts.comments).toBe(0);
+  });
+
+  test("someone else still can't delete a comment on a post hidden from them", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cat = await signUp(t, "cat");
+    const postId = await post(ana.as);
+    const cats = await comment(cat.as, postId, "cat's");
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    expect(await errorCode(ben.as.mutation(api.comments.remove, { commentId: cats.commentId }))).toBe("NOT_FOUND");
+  });
+
+  test("unlike works after the post becomes hidden", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const postId = await post(ana.as);
+    const anas = await comment(ana.as, postId, "like me");
+    await ben.as.mutation(api.comments.like, { commentId: anas.commentId });
+    await ana.as.mutation(api.posts.update, { postId, visibility: "followers" });
+    // Liking it again is NOT_FOUND, but your like can still be taken back.
+    expect(await errorCode(ben.as.mutation(api.comments.like, { commentId: anas.commentId }))).toBe("NOT_FOUND");
+    await ben.as.mutation(api.comments.unlike, { commentId: anas.commentId });
+    expect(await t.run((ctx) => ctx.db.query("comment_likes").collect())).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get("comments", anas.commentId)))?.likeCount).toBe(0);
+    // With no like left, unliking a hidden comment says nothing: NOT_FOUND.
+    expect(await errorCode(ben.as.mutation(api.comments.unlike, { commentId: anas.commentId }))).toBe("NOT_FOUND");
+    // A block works the same.
+    await ana.as.mutation(api.posts.update, { postId, visibility: "public" });
+    await ben.as.mutation(api.comments.like, { commentId: anas.commentId });
+    await ana.as.mutation(api.blocks.block, { userId: ben.userId });
+    await ben.as.mutation(api.comments.unlike, { commentId: anas.commentId });
+    expect((await t.run((ctx) => ctx.db.get("comments", anas.commentId)))?.likeCount).toBe(0);
+  });
+});
+
 describe("comments.like", () => {
   test("like twice is a no-op", async () => {
     const t = setup();

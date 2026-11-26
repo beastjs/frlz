@@ -17,9 +17,9 @@ export const commentsTables = {
     /** At most one pinned comment per post, and only a top-level one. */
     pinned: v.boolean(),
     /**
-     * Likes, denormalized so the "top" sort has an index (S14: a Sharded Counter can't
-     * back one). Changed with the `comment:<id>:likes` counter in the same mutation; the
-     * cost is write contention on a viral comment.
+     * Likes: the number shown, and the "top" sort's index (S14: a Sharded Counter can't
+     * back one). Changed by comments.like / unlike with the like row; the cost is write
+     * contention on a viral comment.
      */
     likeCount: v.number(),
     deletedAt: v.optional(v.number()),

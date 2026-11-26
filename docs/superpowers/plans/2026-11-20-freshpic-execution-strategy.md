@@ -746,11 +746,46 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `chat.send({ sessionId, content })` — 1–500 chars; token bucket `chatSend` 3 per 5 s per user; honours `chatMode` and `slowModeSeconds`; banned → `BANNED`; closed after the session ends.
 - `chat.listRecent({ sessionId })` (newest 50, returned oldest-first), `chat.remove({ messageId })` (creator or moderator).
 
+**Pre-flight rulings (Task 17)**
+- **Rate limiter (S22, S27):**
+  - Add `@convex-dev/rate-limiter`, pinned exactly to a release at least 2 weeks old.
+  - Register it in `convex/convex.config.ts` and in the test harness's `registerComponents`.
+  - Create `convex/lib/rateLimits.ts` with the single shared `RateLimiter` and `chatSend`: a token bucket, rate 3 per 5 s, capacity 3, keyed by user. Tasks 18 and 26 add their limits to this same file.
+- **Table:** `live_stream_chat_messages` has these fields:
+  - `sessionId`, `userId`, `content`, `deletedAt?`, `deletedBy?`, `createdAt`
+  - denormalised `username` and `avatarAssetId?`. Use an asset ID, not a URL (S7); a stale name or avatar after a profile change is acceptable.
+  - Indexes: `by_session_and_created`, and `by_session_and_user` as `["sessionId", "userId", "createdAt"]` for slow mode (M21).
+- **Who may send (`chat.send`), checked in this order:**
+  1. **Watch access:** reuse `sessionAccess` (Task 15).
+     - `null` (missing, private, blocked or never-live) → `NOT_FOUND`.
+     - Denied as `followers_only` → `FORBIDDEN`.
+     - Denied as `banned` → `BANNED`.
+  2. **Session status:** chat is open while the session is `waiting`, `connecting`, `live` or `reconnecting`. Once it is final → `FORBIDDEN` with the message "Chat has ended".
+  3. **Chat mode:**
+     - `disabled` → only the creator may send; anyone else → `FORBIDDEN`.
+     - `followers` → the sender must follow the creator. The creator and the channel's moderators (`live_stream_moderators`) are exempt.
+  4. **Slow mode:** if `slowModeSeconds > 0` and the sender's last message in this session is newer than that → `RATE_LIMITED`, with `retryAfter` in the error data. The creator and moderators are exempt.
+  5. **`chatSend` token bucket:** applies to everyone, the creator included → `RATE_LIMITED` with `retryAfter`.
+- **Content:** trim the text and strip control characters, then require 1–500 characters (otherwise `VALIDATION`). No markdown and no link previews.
+- **Reading (`chat.listRecent`):**
+  - It needs watch access. Without access it returns `null`, with the same no-leak rules as `getForViewer`.
+  - It returns the newest 50 messages, oldest first, and drops removed messages.
+  - It also drops messages from authors blocked either way with the viewer, and from authors the viewer muted. Look these up once per author per call.
+  - An ended session still returns its last 50 messages, read-only.
+- **Removing (`chat.remove`):** only the creator or a channel moderator. It soft-deletes by setting `deletedAt` and `deletedBy`. Anyone else → `FORBIDDEN`; a message the caller can't see → `NOT_FOUND`.
+- **ChatPanel UI:**
+  - **Placement:** on the viewer page and on the Go Live page. On phones it sits under the player.
+  - **Scrolling:** auto-scroll only while the viewer is at the bottom. Otherwise show a "jump to latest" pill, using the Task 11 pill learnings: a polite live region, and sensible focus. Respect `prefers-reduced-motion`.
+  - **Inline messages:** rate limit and slow mode (with a live countdown), followers-only (with a Follow button), disabled, ended, and signed out (with a sign-in link).
+  - **Sending:** the input has a live character counter; Enter sends and Shift+Enter is a newline, with the same IME guard as comments (Task 12). The sent message appears at once and reverts on error.
+- **Not in this task:** spam checks (Task 26) and moderator tools beyond remove (Task 19).
+
 **Frontend**
 - `ChatPanel` on the viewer page and Go Live page: auto-scroll with "jump to latest" when scrolled up, input with character counter, inline messages for rate limit / slow mode / followers-only.
 
 **Tests** (`convex/chat/chat.test.ts`)
 - `4th message within 5 s` → `RATE_LIMITED`; `slow mode 10 s enforced`; `followers-only rejects stranger` → `FORBIDDEN`; `disabled chat rejects all but creator`; `removed message hidden from listRecent`; `chat closed after session ends`.
+- `blocked viewer gets NOT_FOUND on send and null on list` (both directions); `banned viewer gets BANNED`; `private session chat is NOT_FOUND for others`; `moderator exempt from slow mode and followers mode`; `creator still hits the token bucket`; `muted author's messages hidden from the muter only`; `only creator or moderator can remove` → `FORBIDDEN`; `content trimmed, control characters stripped, 501 chars refused`; `ended session lists read-only`.
 
 **You can test**
 - Chat from two accounts during a stream; messages appear instantly on both and on the creator's Go Live page.
@@ -1023,3 +1058,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Ruling (Task 15 review C1): playback is **signed-only**. A creator's persistent Mux stream would otherwise keep one public playback ID forever, so anyone who once watched a public broadcast could later watch that creator's followers-only or private ones. New channels and replay assets are created with `playback_policies: ["signed"]`, every viewer gets short-lived tokens through `getPlaybackToken` after the access check, and no query returns a playback ID that plays without a token. This replaces the "public session never returns a token" test and the public/signed split in Task 15's rulings. The owner's existing dev channel still has a public playback ID; removing it from Mux needs the owner's OK.
 - 2026-11-26 — Ruling (Task 15 re-review): replay tokens last the replay's length plus 1 hour, capped at 12 hours, so long replays don't reload mid-play. A copied replay token keeps working up to that long after the viewer loses access, but the page itself removes the player at once. Live tokens stay at 1 hour. Task 29: recreate any channel created before the signed-only ruling before beta.
 - 2026-11-26 — Pre-flight rulings for Task 16: video playback is signed through `posts.getVideoPlayback`; `APP_ORIGINS` is an allowlist for Mux upload CORS; post counters and fan-out apply to `published` posts only; upload URLs are stripped from the Mux mirror.
+- 2026-11-26 — Pre-flight rulings for Task 17: chat reuses `sessionAccess` with Task 15's no-leak rules; one shared `convex/lib/rateLimits.ts`; slow mode and followers mode exempt the creator and moderators, but the token bucket applies to everyone; usernames and avatar asset IDs are denormalised onto messages.

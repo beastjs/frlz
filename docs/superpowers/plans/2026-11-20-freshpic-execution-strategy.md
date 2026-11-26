@@ -6,7 +6,7 @@
 
 **Architecture:** Beast/Octane web app in `src/` talks only to Convex (`convex/`), which owns data, permissions, realtime, jobs and search. Firebase proves identity; Mux handles video; R2 stores images. Every task is a vertical slice: the Convex functions (with tests) **and** the screens that use them.
 
-**Tech Stack:** Beast (Octane 0.19) + rsbuild, TypeScript, Tailwind + `@octanejs/base-ui`, Zustand (vanilla stores), Convex (`convex/browser` client; components: Presence, Rate Limiter, Sharded Counter, Workpool, R2), Firebase Auth (generated client in `src/lib/firebase/`), Mux (`@mux/mux-node`, `@mux/mux-player`), Vitest + `convex-test`, Cloudflare (Wrangler).
+**Tech Stack:** Beast (Octane 0.19) + rsbuild, TypeScript, Tailwind + `@octanejs/base-ui`, Zustand (vanilla stores), Convex (`convex/browser` client; components: Presence, Rate Limiter, Sharded Counter, Workpool, R2), Firebase Auth (generated client in `src/lib/firebase/`), Mux (`@mux/convex` component + `@mux/ts` SDK, `@mux/mux-player`), Vitest + `convex-test`, Cloudflare (Wrangler).
 
 **Spec:** `docs/PLAN.md`
 
@@ -533,12 +533,30 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** a creator sets up their channel and gets RTMP settings for OBS.
 
 **Backend**
-- `convex/live/providers/types.ts`: the `StreamingProvider` interface from PLAN §21. `convex/live/providers/mux/{client,service,webhooks,types}.ts` implement it (`"use node"` only in files that import `@mux/mux-node`).
+- `convex/live/providers/types.ts`: the `StreamingProvider` interface from PLAN §21. `convex/live/providers/mux/{client,service,webhooks,types}.ts` implement it (`"use node"` only in files that import `@mux/ts`).
   - `createStream` → Mux with `playback_policy: ["public", "signed"]`, `reconnect_window: 60`, `latency_mode: "low"`, `new_asset_settings: { playback_policy: ["public", "signed"] }`; returns `{ liveStreamId, publicPlaybackId, signedPlaybackId }`.
   - `verifyWebhook(headers, body)` checks `mux-signature` (`t=<ts>,v1=<hex HMAC-SHA256 of "<ts>.<body>">` with `MUX_WEBHOOK_SECRET`, Web Crypto), rejects timestamps older than 300 s.
   - `createPlaybackToken(playbackId, { expiresInSeconds = 3600, type: "video" | "thumbnail" })` signs RS256 with `MUX_SIGNING_KEY_ID` / `MUX_SIGNING_PRIVATE_KEY` (`aud: "v"` for video, `"t"` for thumbnail).
 - `convex/live/schema.ts`: all live tables from PLAN §9 — `live_streams`, `live_stream_sessions`, `live_stream_moderators`, `live_stream_bans` — plus session fields `chatMode: "open" | "followers" | "disabled"` and `slowModeSeconds: number`.
 - `live.ensureChannel()` action → `{ streamId, rtmpUrl: "rtmps://global-live.mux.com:443/app" }`; `live.getBroadcastConfig()` query → `{ rtmpUrl, channelExists, activeSession? }` (never a key); `live.getStreamKey()` / `live.resetStreamKey()` actions (owner or admin); `live.prepareSession({ title, description?, visibility, categoryId?, thumbnailAssetId? })`; `live.updateSession`; `live.endSession({ sessionId })` action; `isFinal(status): boolean`.
+
+**Pre-flight rulings (Task 13; owner chose `@mux/convex`)**
+- **One SDK, one webhook (S20):** mount `@mux/convex` as component `mux` in `convex/convex.config.ts` and in the test harness's `registerComponents`. Use its peer SDK `@mux/ts` (pin it exactly in `dependencies`) for every Mux API call, and remove `@mux/mux-node`.
+  - Do **not** register the component's `/mux/webhook` route, and don't let `@mux/convex-mux-init` overwrite existing files. If you use the scaffolder, review and trim what it generates; hand-written wrappers are fine.
+  - Task 14 owns the only Mux webhook (`/webhooks/mux`). Its processor will also call the component's sync mutations to keep the mirror current.
+- **Stream keys never reach Convex (Global Constraint, Review Focus 5):** the component's `liveStreams.raw` (and `events.raw`) store the whole Mux payload, and a live-stream payload contains `stream_key`, including any simulcast targets' keys.
+  - Every write into the component goes through one app helper, `convex/live/providers/mux/sanitize.ts` (`stripSecrets(payload)`), which deletes `stream_key` and any key named like `*stream_key*` or `*secret*` at any depth before the upsert.
+  - Nothing outside that helper calls the component's `upsert*` mutations.
+  - Component queries are never exposed to clients. App code reads them only server-side.
+- **App tables stay the source of truth:** `live_streams` and `live_stream_sessions` (app tables) hold who owns which Mux stream, both playback IDs, and session state. The component is a mirror of Mux-side objects (also used by Task 16 for uploads and assets). Permissions never read the mirror.
+- **S15:** sessions get `lastEventAt?: number` and index `by_stream_and_created`. `providers/mux/webhooks.ts` is pure Web Crypto and must not import the `"use node"` client, so Task 14's `http.ts` can import it.
+- **S16, a stronger key test:** mock Mux to return stream key `"sk-test-123"`. Call `ensureChannel`, then every query (`getBroadcastConfig` and any creator or admin query), and dump the component's `liveStreams` and `events` tables and every app live table. Assert `"sk-test-123"` appears nowhere. Keep the regex check as well.
+- **S17:** sign playback tokens with `@mux/ts` `jwt.signPlaybackId` in a `"use node"` action; Mux keys are PKCS#1, which Web Crypto can't import. Test files for node modules start with `// @vitest-environment node`.
+- **S18:** `live_stream_moderators { creatorId, userId, createdAt; by_creator, by_creator_and_user }`; `live_stream_bans { creatorId, userId, sessionId?, expiresAt?, reason?, createdAt; by_creator_and_user }`. A timeout is a ban row with `sessionId` and `expiresAt`.
+- **S19 (schema now, used in 14 and 15):** sessions store `replayPublicPlaybackId?` and `replaySignedPlaybackId?`, not a single `replayPlaybackId`.
+- **M17:** leave `categoryId` out until Task 22. Store `thumbnailAssetId: v.id("media_assets")`.
+- **M18:** use `vLiveStatus` and `vVisibility` from `convex/lib/validators.ts`.
+- `getStreamKey` / `resetStreamKey` fetch the key from Mux inside the action and return it to the owner or an admin only. They never write it anywhere or log it.
 
 **Frontend**
 - `/creator/go-live`: "Set up channel" button → shows RTMP URL, masked stream key with Reveal / Copy / Reset (reset needs confirm), and a "Prepare broadcast" form (title, description, visibility, thumbnail).
@@ -905,3 +923,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-20 — Owner: added Task 2b (shell accessibility polish) from Task 2 review minors #1, #2, #3, #8.
 - 2026-11-26 — Owner: the Task 10 "new posts" pill fixes are folded into Task 11. Pre-flight rulings for Task 11: total-only counts in PostView, NOT_FOUND for invisible posts, idempotent no-ops, bookmarks keep muted authors.
 - 2026-11-26 — Pre-flight rulings for Task 12: reposts stay as `posts` rows (departs from PLAN §9's `reposts` table; S11); "top" comment sort uses a denormalized `likeCount` (S14, a recorded exception to the sharded-counter rule); repost views show "Post unavailable" without saying why.
+- 2026-11-26 — Owner: Task 13 uses the `@mux/convex` component (with its `@mux/ts` SDK; `@mux/mux-node` removed). Ruling: the component's webhook route isn't registered (Task 14 owns the only Mux webhook), and every payload written to the component goes through `stripSecrets`, because its `raw` fields would otherwise store stream keys.

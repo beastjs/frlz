@@ -688,11 +688,45 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `media.createVideoUpload({ size })` action → `{ assetId, uploadUrl }` (Mux direct upload, `passthrough = assetId`, `cors_origin` = app origin; max 2 GB).
 - Video posts are created `status: "processing"`; webhook routes non-live `video.asset.ready` by `passthrough` → asset `ready`, post `published`, fan out. `video.asset.errored` → post `failed`.
 
+**Pre-flight rulings (Task 16)**
+- **Signed-only (ruling dc72c23):** video uploads create assets with `playback_policies: ["signed"]`.
+  - Playback comes from a new action, `posts.getVideoPlayback({ postId })`. It re-checks `canViewPost` on the server, then returns `{ playbackId, tokens: { playback, thumbnail, storyboard }, expiresAt }`.
+  - Tokens last the video's duration + 1 h, capped at 12 h, as replays do.
+  - No query returns a video playback ID.
+  - The feed fetches tokens lazily, only when a card nears the viewport, and the poster appears only after that.
+- **Allowed origins (S24):** `cors_origin` comes from a new Convex env var, `APP_ORIGINS`, a comma-separated allowlist. The client sends `window.location.origin`, and the action refuses origins that aren't on the list (`VALIDATION`). The implementer may set `APP_ORIGINS=http://localhost:3000,http://localhost:3002` on the dev deployment; the value isn't secret. Add the variable to `.env.example` and the Conventions env list.
+- **Upload:** use `@mux/upchunk`, pinned exactly to a release at least two weeks old, for chunked direct upload with progress and cancel.
+  - The server checks `size ≤ 2 GB` and a `video/*` content type, and the client checks the same before upload.
+  - Cancel calls Mux's upload cancel and marks the asset `failed`.
+  - A post carries one video and no images.
+- **Webhooks:** they go through Task 14's processor and `webhook_events`; there's no second route.
+  - An asset event with `live_stream_id` takes the live path.
+  - An asset event whose `passthrough` matches a `media_assets` row takes the post path. Otherwise it's logged as `unknown_asset`.
+  - `video.upload.asset_created` sets `muxAssetId`.
+  - Non-live `video.asset.ready` stores the signed playback ID, `durationSeconds` and `aspectRatio` on the asset. It marks the asset `ready` and the post `published`, then fans the post out and increments the post counters.
+  - `video.asset.errored`, `video.upload.errored` and `video.upload.cancelled` mark the asset and the post `failed`.
+  - Every step is idempotent under repeated events.
+- **Status rules (S10, plus the Task 9/10 carries):**
+  - A `processing` or `failed` post is visible to its author only, through the existing `canViewPost` rule.
+  - Post counters count only `published` posts. Increment at publish, not create.
+  - `posts.update` and `posts.remove` adjust counters only when the post was `published`.
+  - `fanOutPost` checks `status === "published"` in code.
+  - A visibility edit on a processing post is stored but fans out nothing until it's published.
+  - Add tests for each.
+- **Mirror secrets:** the component's `uploads` rows store the upload URL. That URL is a capability to upload into the Mux account, so `stripSecrets` now also removes an upload's `url` before mirroring. Test this.
+- **Player in PostCard:** reuse Task 15's lazily loaded `MuxPlayer`.
+  - It autoplays muted when at least 50 % of it is in view and pauses when out of view, and only one video plays at a time. Tap for sound.
+  - There's no autoplay under `prefers-reduced-motion` or when the browser asks to save data.
+  - The aspect ratio comes from the asset, so the card doesn't jump.
+- **Author's card:** a processing post shows "Processing…" on the author's own card. A failed post shows "This video couldn't be processed" with a Delete action.
+- **Deferred:** deleting the Mux asset when a video post is deleted, and cleaning up uploads that were never attached to a post, go to Task 27.
+
 **Frontend**
 - Composer accepts one video (progress bar, cancel); "Processing…" state on the author's own post card; inline Mux player in PostCard (muted autoplay when in view, tap for sound).
 
 **Tests** (`convex/media/video.test.ts`)
 - `video post invisible to others while processing`; `asset.ready publishes and fans out`; `asset.errored marks post failed`.
+- `no query returns a video playback ID`; `getVideoPlayback re-checks access` (followers-only + stranger → refused); `origin not in APP_ORIGINS refused`; `oversize or non-video refused`; `repeated asset.ready publishes once and counts once`; `upload cancelled marks failed`; `mirrored upload has no url`; `post counts ignore processing and failed posts`; `fan-out skips unpublished posts`; `visibility widening on a processing post fans out nothing until published`.
 
 **You can test**
 - Upload a short phone video: you see "Processing…", then it plays in your feed and in a follower's feed.
@@ -988,3 +1022,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Pre-flight rulings for Task 15: a block or private session gives `null`, never a denial reason (the plan's "blocked" and "private" reasons are dropped); one shared `sessionAccess` rule; a denormalized `listed` flag replaces `by_status_and_viewers`; thumbnails of restricted sessions need a token.
 - 2026-11-26 — Ruling (Task 15 review C1): playback is **signed-only**. A creator's persistent Mux stream would otherwise keep one public playback ID forever, so anyone who once watched a public broadcast could later watch that creator's followers-only or private ones. New channels and replay assets are created with `playback_policies: ["signed"]`, every viewer gets short-lived tokens through `getPlaybackToken` after the access check, and no query returns a playback ID that plays without a token. This replaces the "public session never returns a token" test and the public/signed split in Task 15's rulings. The owner's existing dev channel still has a public playback ID; removing it from Mux needs the owner's OK.
 - 2026-11-26 — Ruling (Task 15 re-review): replay tokens last the replay's length plus 1 hour, capped at 12 hours, so long replays don't reload mid-play. A copied replay token keeps working up to that long after the viewer loses access, but the page itself removes the player at once. Live tokens stay at 1 hour. Task 29: recreate any channel created before the signed-only ruling before beta.
+- 2026-11-26 — Pre-flight rulings for Task 16: video playback is signed through `posts.getVideoPlayback`; `APP_ORIGINS` is an allowlist for Mux upload CORS; post counters and fan-out apply to `published` posts only; upload URLs are stripped from the Mux mirror.

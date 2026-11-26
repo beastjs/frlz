@@ -695,6 +695,22 @@ describe("thumbnails can't share an image with an avatar, a cover or a post (M3)
     expect((await t.fetch(`/img/${avatar}`, { method: "GET" })).status).toBe(302);
   });
 
+  test("a session's thumbnail can't be attached to a post (round 2 m1)", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const thumbnail = await readyImage(t, c.userId);
+    await c.as.mutation(api.live.prepareSession, { title: "Hello", visibility: "followers", thumbnailAssetId: thumbnail });
+    for (const [type, mediaIds] of [
+      ["image", [thumbnail]],
+      ["carousel", [thumbnail, await readyImage(t, c.userId)]],
+    ] as const) {
+      expect(await errorCode(c.as.mutation(api.posts.create, { type, mediaIds: [...mediaIds], visibility: "public" }))).toBe("VALIDATION");
+    }
+    expect(await t.run((ctx) => ctx.db.query("post_media").collect())).toHaveLength(0);
+    // Its own rule still holds at /img/: no token, no image.
+    expect((await t.fetch(`/img/${thumbnail}`, { method: "GET" })).status).toBe(404);
+  });
+
   test("a session's thumbnail can't become the avatar or cover", async () => {
     const t = setup();
     const c = await creator(t);

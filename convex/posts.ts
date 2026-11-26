@@ -10,6 +10,7 @@ import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vPostType, vVisibility } from "./lib/validators";
 import { authorAccess, authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
+import { isSessionThumbnail } from "./live/thumbnails";
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { postContentProblem, postTextProblem } from "./posts/rules";
@@ -22,7 +23,8 @@ import { deleteRepost } from "./reposts/write";
 /**
  * The images for a new post, checked: each the caller's own confirmed upload
  * (`FORBIDDEN` for someone else's), listed once, on no other post, and not the caller's
- * avatar or cover (those are served publicly; a post's images need its token).
+ * avatar or cover (those are served publicly; a post's images need its token) or a
+ * broadcast's thumbnail (which follows its broadcast's rule at /img/).
  */
 async function requirePostImages(
   ctx: MutationCtx,
@@ -41,6 +43,7 @@ async function requirePostImages(
       .withIndex("by_asset", (q) => q.eq("assetId", assetId))
       .first();
     if (attached !== null) return fail("VALIDATION", "Upload the image again to post it.");
+    if (await isSessionThumbnail(ctx, assetId)) return fail("VALIDATION", "Upload the image again to post it.");
   }
 }
 

@@ -45,11 +45,6 @@ export const getByUsername = query({
 });
 
 /**
- * Edits the caller's profile. Each text field is trimmed; an empty bio or website clears
- * it. Images arrive as `media_assets` ids (never URLs): the caller's own, confirmed
- * uploads (`media.createImageUploadUrl` → PUT → `media.confirmImageUpload`).
- */
-/**
  * The caller's own ready image for an avatar or cover. A broadcast's thumbnail can't be
  * one: an avatar is served publicly, which would override a restricted thumbnail's token
  * (Task 15 review M3).
@@ -60,6 +55,11 @@ async function requireProfileImage(ctx: QueryCtx, ownerId: Id<"users">, assetId:
   return asset;
 }
 
+/**
+ * Edits the caller's profile. Each text field is trimmed; an empty bio or website clears
+ * it. Images arrive as `media_assets` ids (never URLs): the caller's own, confirmed
+ * uploads (`media.createImageUploadUrl` → PUT → `media.confirmImageUpload`).
+ */
 export const updateMe = mutation({
   args: {
     displayName: v.optional(v.string()),

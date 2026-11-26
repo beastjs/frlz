@@ -20,7 +20,13 @@ function fakeMux() {
   const keys = new Map<string, string>();
   let next = 0;
   let resets = 0;
-  const state = { failEnables: 0, enabled: new Map<string, boolean>(), onCreate: null as null | (() => Promise<void>) };
+  const state = {
+    failEnables: 0,
+    enabled: new Map<string, boolean>(),
+    onCreate: null as null | (() => Promise<void>),
+    /** Runs while an enable call is in flight (before Mux answers). */
+    onEnable: null as null | (() => Promise<void>),
+  };
   const streamJson = (id: string) => ({
     id,
     status: "idle",
@@ -67,6 +73,11 @@ function fakeMux() {
     if (verb === "enable" && method === "PUT" && state.failEnables > 0) {
       state.failEnables--;
       return json({ error: { type: "server_error" } }, 500);
+    }
+    if (verb === "enable" && method === "PUT" && state.onEnable !== null) {
+      const hook = state.onEnable;
+      state.onEnable = null;
+      await hook();
     }
     if ((verb === "disable" || verb === "enable") && method === "PUT") {
       state.enabled.set(id, verb === "enable");
@@ -486,6 +497,27 @@ describe("sessions", () => {
       await as.mutation(api.live.prepareSession, prepare);
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       expect((await as.query(api.live.getBroadcastConfig, {}))?.ingestPaused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a newer pause that lands while a re-enable is in flight wins: Mux ends disabled", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { as, streamId, sessionId } = await liveSession(t);
+      await as.action(api.live.endSession, { sessionId });
+      const first = (await streamRow(t, streamId))?.ingestDisabledAt;
+      const newer = (first ?? 0) + 60_000;
+      // While the first re-enable's Mux call is in flight, a second end pauses the channel again.
+      mux.state.onEnable = () => t.run((ctx) => ctx.db.patch("live_streams", streamId, { ingestDisabledAt: newer }));
+      await runDue(t, INGEST_COOLDOWN_MS + 10);
+      expect(count(ENABLE)).toBe(1);
+      expect(count(DISABLE)).toBe(2);
+      expect(mux.state.enabled.get("ls-1")).toBe(false);
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBe(newer);
+      expect((await as.query(api.live.getBroadcastConfig, {}))?.ingestPaused).toBe(true);
     } finally {
       vi.useRealTimers();
     }

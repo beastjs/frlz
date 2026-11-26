@@ -223,6 +223,16 @@ export const reenableIngest = internalAction({
       }
       return null;
     }
+    // A newer pause (another end) may have landed while Mux was enabling. That pause's
+    // hard stop wins: disable again and leave its flag for its own re-enable.
+    const after = await ctx.runQuery(internal.live.channel.streamById, { streamId: args.streamId });
+    if (after !== null && after.ingestDisabledAt !== null && after.ingestDisabledAt !== args.disabledAt) {
+      await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, {
+        muxLiveStreamId: after.muxLiveStreamId,
+        enabled: false,
+      });
+      return null;
+    }
     await ctx.runMutation(internal.live.channel.clearIngestDisabled, { streamId: args.streamId, disabledAt: args.disabledAt });
     return null;
   },

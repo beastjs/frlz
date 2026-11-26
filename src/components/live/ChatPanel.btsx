@@ -184,6 +184,13 @@ setup
     if (atBottom && unseen > 0) setUnseen(0)
   }
 
+  // A row changed height on its own (Show more / Show less): stay at the end if you were
+  // there, else take the new positions as your place.
+  const handleRowResize = () => {
+    if (stuck.current) toBottom()
+    recordPositions()
+  }
+
   const rowElement = (key: string | null) =>
     key === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-chat-key="${CSS.escape(key)}"]`) ?? null
 
@@ -295,7 +302,7 @@ section(aria-labelledby='live-chat-heading' className='flex flex-col gap-3')
               // The first row takes the free space, so a short chat sits at the bottom, by the box.
               li(aria-hidden={true} className='flex-1')
               each row in rows key row.key
-                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} entering={isEntering(row.key)} canRemove={view.canRemove} onRemove={remove})
+                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} entering={isEntering(row.key)} canRemove={view.canRemove} onRemove={remove} onResize={handleRowResize})
         JumpToLatest(count={unseen} onClick={jumpToLatest} onFocusLost={() => listRef.current?.focus({ preventScroll: true })})
       if notice !== null
         div(className={[NOTICE_CLASS, ENTER_CLASS]})

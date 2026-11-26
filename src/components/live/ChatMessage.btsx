@@ -12,6 +12,8 @@ module
     /** Shows Remove (the creator and moderators). */
     canRemove: boolean
     onRemove: (message: ChatMessageView) => void
+    /** The row's height changed on its own: Show more appeared, or was pressed (after the DOM has it, before paint). */
+    onResize: () => void
   }
 
   // A row that arrives after the chat first showed fades up 4 px in 150 ms on the strong
@@ -32,12 +34,23 @@ import { profilePath } from '@/lib/profile/paths'
 
 // One chat message: avatar, name (a Creator badge on the broadcaster's), and the text as
 // typed: plain text, line breaks kept, no markdown or link previews.
-props { rowKey, message, pending, entering, canRemove, onRemove }: ChatMessageProps
+props { rowKey, message, pending, entering, canRemove, onRemove, onResize }: ChatMessageProps
 
 setup
   const [expanded, setExpanded] = useState(false)
   const [overflows, setOverflows] = useState(false)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  // The list keeps its end in view, or your place, through the height change (no scroll
+  // or resize event says it happened): Show more appearing once measured, or pressed.
+  // Not on mount.
+  const toggled = useRef(false)
+  useLayoutEffect(() => {
+    if (!toggled.current) {
+      toggled.current = true
+      return
+    }
+    onResize()
+  }, [expanded, overflows])
   // Measured before paint: Show more only when the clamp actually cut something.
   useLayoutEffect(() => {
     const body = bodyRef.current

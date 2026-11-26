@@ -31,7 +31,7 @@ setup
   const now = useNow()
   // After a broadcast is ended from here, ingest is paused for a cool-down (Mux refuses OBS).
   const paused = config?.ingestPaused === true
-    ? pausedNotice({ reopensAt: config.reopensAt, now, hasSession: config.activeSession !== null })
+    ? pausedNotice({ reopensAt: config.reopensAt, now, sessionStatus: config.activeSession?.status ?? null })
     : null
 
   const setUp = async () => {

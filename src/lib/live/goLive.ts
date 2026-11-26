@@ -4,6 +4,7 @@
 import { STREAMING_NOT_CONFIGURED } from '../../../convex/live/providers/mux/config'
 import { sessionDescriptionProblem, sessionTitleProblem } from '../../../convex/live/rules'
 import type { LiveStatus } from '../../../convex/lib/validators'
+import { isBroadcasting } from '../../../convex/live/status'
 
 export { SESSION_DESCRIPTION_MAX, SESSION_TITLE_MAX } from '../../../convex/live/rules'
 export { STREAMING_NOT_CONFIGURED }
@@ -102,12 +103,19 @@ export function isClipboardUnavailable(error: unknown): boolean {
 /**
  * What the Go Live page says while ingest is paused after a broadcast ended (`ingestPaused`
  * with `reopensAt`), or null when it isn't paused. Minutes round up, so "about 1 minute"
- * is the least it says before reopening.
+ * is the least it says before reopening. Nothing beside a session that is still
+ * broadcasting: that is a failed End, and the error toast already said so.
  */
-export function pausedNotice({ reopensAt, now, hasSession }: { reopensAt: number | null; now: number; hasSession: boolean }): string | null {
+export function pausedNotice({ reopensAt, now, sessionStatus }: { reopensAt: number | null; now: number; sessionStatus: LiveStatus | null }): string | null {
   if (reopensAt === null) return null
-  if (hasSession) return 'Reopening your channel for this broadcast. If OBS can’t connect yet, wait a moment and try again.'
+  if (sessionStatus !== null && isBroadcasting(sessionStatus)) return null
+  if (sessionStatus !== null) return 'Reopening your channel for this broadcast. If OBS can’t connect yet, wait a moment and try again.'
   if (reopensAt <= now) return 'Reopening your channel is taking longer than usual. Prepare a broadcast to try again now.'
   const minutes = Math.max(1, Math.ceil((reopensAt - now) / 60_000))
   return `Your channel reopens in about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, or prepare a broadcast to reopen it now.`
+}
+
+/** The toast for a failed End or Discard: the "not set up" or VALIDATION copy, else a plain "try again". */
+export function endFailureCopy(error: unknown, { waiting }: { waiting: boolean }): { title: string; description?: string } {
+  return liveErrorCopy(error) ?? { title: waiting ? "Couldn't discard the broadcast" : "Couldn't end the broadcast", description: 'Try again in a moment.' }
 }

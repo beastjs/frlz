@@ -12,7 +12,7 @@ import Button from '@/components/ui/Button.btsx'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
 import { useAction } from '@/lib/convex/hooks'
-import { liveErrorCopy, sessionStatusLabel } from '@/lib/live/goLive'
+import { endFailureCopy, sessionStatusLabel } from '@/lib/live/goLive'
 import { VISIBILITY_OPTIONS } from '@/lib/posts/visibility'
 import { toast } from '@/lib/toast'
 
@@ -35,9 +35,8 @@ setup
       toast.success(waiting ? 'Broadcast discarded' : 'Broadcast ended')
     } catch (error) {
       setConfirmOpen(false)
-      const copy = liveErrorCopy(error)
-      if (copy !== null) toast.failure(copy.title, copy.description)
-      else toast.error(error)
+      const copy = endFailureCopy(error, { waiting })
+      toast.failure(copy.title, copy.description)
     } finally {
       setPending(false)
     }

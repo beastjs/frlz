@@ -1,6 +1,7 @@
 import { ConvexError } from 'convex/values'
 import { describe, expect, test } from 'vitest'
 import {
+  endFailureCopy,
   isClipboardUnavailable,
   isStreamingNotConfigured,
   MASKED_KEY,
@@ -57,18 +58,28 @@ describe('clipboard and paused channel helpers', () => {
 
   test('paused channel copy counts down, then says it is taking longer', () => {
     const now = 1_000_000
-    expect(pausedNotice({ reopensAt: now + 4.2 * 60_000, now, hasSession: false })).toBe(
+    expect(pausedNotice({ reopensAt: now + 4.2 * 60_000, now, sessionStatus: null })).toBe(
       'Your channel reopens in about 5 minutes, or prepare a broadcast to reopen it now.',
     )
-    expect(pausedNotice({ reopensAt: now + 30_000, now, hasSession: false })).toBe(
+    expect(pausedNotice({ reopensAt: now + 30_000, now, sessionStatus: null })).toBe(
       'Your channel reopens in about 1 minute, or prepare a broadcast to reopen it now.',
     )
-    expect(pausedNotice({ reopensAt: now - 1, now, hasSession: false })).toBe(
+    expect(pausedNotice({ reopensAt: now - 1, now, sessionStatus: null })).toBe(
       'Reopening your channel is taking longer than usual. Prepare a broadcast to try again now.',
     )
-    expect(pausedNotice({ reopensAt: now + 60_000, now, hasSession: true })).toBe(
+    expect(pausedNotice({ reopensAt: now + 60_000, now, sessionStatus: 'waiting' })).toBe(
       'Reopening your channel for this broadcast. If OBS can’t connect yet, wait a moment and try again.',
     )
-    expect(pausedNotice({ reopensAt: null, now, hasSession: false })).toBeNull()
+    expect(pausedNotice({ reopensAt: null, now, sessionStatus: null })).toBeNull()
+    // A failed End leaves the broadcast running: no "reopening" notice beside it.
+    for (const status of ['connecting', 'live', 'reconnecting'] as const) {
+      expect(pausedNotice({ reopensAt: now + 60_000, now, sessionStatus: status })).toBeNull()
+    }
+  })
+
+  test('a failed end or discard says so and asks to try again', () => {
+    expect(endFailureCopy(new Error('boom'), { waiting: false })).toEqual({ title: "Couldn't end the broadcast", description: 'Try again in a moment.' })
+    expect(endFailureCopy(new Error('boom'), { waiting: true })).toEqual({ title: "Couldn't discard the broadcast", description: 'Try again in a moment.' })
+    expect(endFailureCopy(new ConvexError({ code: 'VALIDATION', message: STREAMING_NOT_CONFIGURED }), { waiting: false }).title).toBe(`${STREAMING_NOT_CONFIGURED}.`)
   })
 })

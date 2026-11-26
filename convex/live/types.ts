@@ -26,6 +26,10 @@ export interface BroadcastConfig {
   streamingConfigured: boolean;
   channelExists: boolean;
   streamId: Id<"live_streams"> | null;
+  /** Ingest is off after a broadcast was ended from the app; OBS can't connect until it reopens. */
+  ingestPaused: boolean;
+  /** When a paused channel reopens on its own (ms), or null when not paused. Past it, re-enabling is being retried. */
+  reopensAt: number | null;
   /** The creator's open (not ended or failed) session, if any. */
   activeSession: SessionView | null;
 }

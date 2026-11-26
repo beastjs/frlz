@@ -11,7 +11,7 @@ import { fail } from "../lib/errors";
 import { imageUrl } from "../media/assets";
 import { profileForUser } from "../profiles/view";
 import { mirrorLiveStream } from "./providers/mux/sanitize";
-import { OPEN_STATUSES } from "./status";
+import { isBroadcasting, isFinal, OPEN_STATUSES } from "./status";
 import type { SessionView } from "./types";
 
 /** The creator's channel, or null before live.ensureChannel. */
@@ -122,11 +122,20 @@ export const streamForKeyAccess = internalQuery({
   },
 });
 
+/** How long ingest stays paused after a broadcast is ended from the app. */
+export const INGEST_COOLDOWN_MS = 5 * 60_000;
+/** Waits before each retry of a failed re-enable; after the last one the channel stays paused. */
+export const REENABLE_RETRY_MS: readonly number[] = [30_000, 2 * 60_000, 10 * 60_000];
+
+/** When a paused channel reopens on its own: the end of the cool-down. */
+export function reopensAt(stream: Doc<"live_streams">): number | null {
+  return stream.ingestDisabledAt === undefined ? null : stream.ingestDisabledAt + INGEST_COOLDOWN_MS;
+}
+
 /** For live.endSession: the session's state and its Mux stream. Creator or admin only. */
 export const sessionForEnd = internalQuery({
   args: { sessionId: v.id("live_stream_sessions") },
   returns: v.object({
-    status: v.string(),
     final: v.boolean(),
     broadcasting: v.boolean(),
     muxLiveStreamId: v.string(),
@@ -138,18 +147,18 @@ export const sessionForEnd = internalQuery({
     if (!canManageChannel(user, session.creatorId)) return fail("FORBIDDEN");
     const stream = await ctx.db.get("live_streams", session.streamId);
     if (stream === null) return fail("NOT_FOUND");
-    const final = session.status === "ended" || session.status === "failed";
-    const broadcasting = session.status === "connecting" || session.status === "live" || session.status === "reconnecting";
-    return { status: session.status, final, broadcasting, muxLiveStreamId: stream.muxLiveStreamId };
+    return { final: isFinal(session.status), broadcasting: isBroadcasting(session.status), muxLiveStreamId: stream.muxLiveStreamId };
   },
 });
 
 /**
- * Marks the session ended (a no-op once it is final, so a late call never moves it back)
- * and, when endSession disabled ingest on Mux, records that so prepareSession re-enables it.
+ * Step 1 of ending a broadcast: records the pause (`ingestDisabledAt`) and schedules the
+ * re-enable after the cool-down, before Mux is asked to disable. A crash or a failed
+ * disable after this still leaves the re-enable to run, and enabling an enabled stream is
+ * harmless. A later pause supersedes this one (the older re-enable then does nothing).
  */
-export const markEnded = internalMutation({
-  args: { sessionId: v.id("live_stream_sessions"), ingestDisabled: v.boolean() },
+export const pauseIngest = internalMutation({
+  args: { sessionId: v.id("live_stream_sessions") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
@@ -157,50 +166,86 @@ export const markEnded = internalMutation({
     if (session === null) return fail("NOT_FOUND");
     if (!canManageChannel(user, session.creatorId)) return fail("FORBIDDEN");
     const now = Date.now();
-    if (args.ingestDisabled) await ctx.db.patch("live_streams", session.streamId, { ingestDisabled: true, updatedAt: now });
-    if (session.status === "ended" || session.status === "failed") return null;
-    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, updatedAt: now });
+    await ctx.db.patch("live_streams", session.streamId, { ingestDisabledAt: now, updatedAt: now });
+    await ctx.scheduler.runAfter(INGEST_COOLDOWN_MS, internal.live.channel.reenableIngest, {
+      streamId: session.streamId,
+      disabledAt: now,
+      attempt: 0,
+    });
     return null;
   },
 });
 
 /**
- * Scheduled by prepareSession when the channel's ingest was disabled by endSession: turns
- * it back on at Mux, then clears the flag. Its args are the stream's row ID only. A failure
- * leaves the flag set, so the next prepareSession tries again.
+ * Marks the session ended. A no-op once it is final, so a late call never moves it back.
+ * With `onlyIfWaiting` (discarding a prepared broadcast, no Mux call made) it leaves a
+ * session that has started broadcasting meanwhile alone and says so.
+ */
+export const markEnded = internalMutation({
+  args: { sessionId: v.id("live_stream_sessions"), onlyIfWaiting: v.boolean() },
+  returns: v.union(v.literal("ended"), v.literal("already_final"), v.literal("broadcasting")),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null) return fail("NOT_FOUND");
+    if (!canManageChannel(user, session.creatorId)) return fail("FORBIDDEN");
+    if (isFinal(session.status)) return "already_final";
+    if (args.onlyIfWaiting && session.status !== "waiting") return "broadcasting";
+    const now = Date.now();
+    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, updatedAt: now });
+    return "ended";
+  },
+});
+
+/**
+ * Turns a paused channel's ingest back on at Mux, then clears the pause. Scheduled
+ * INGEST_COOLDOWN_MS after an end, and at once by prepareSession. Its args are the row ID
+ * and the pause it was scheduled for: if the channel was re-enabled or paused again since,
+ * it does nothing. A failed enable retries on REENABLE_RETRY_MS and, after the last try,
+ * leaves the channel paused (the Go Live page shows it; preparing a broadcast tries again).
  */
 export const reenableIngest = internalAction({
-  args: { streamId: v.id("live_streams") },
+  args: { streamId: v.id("live_streams"), disabledAt: v.number(), attempt: v.number() },
   returns: v.null(),
   handler: async (ctx, args) => {
     const stream = await ctx.runQuery(internal.live.channel.streamById, { streamId: args.streamId });
-    if (stream === null || !stream.ingestDisabled) return null;
-    await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, {
-      muxLiveStreamId: stream.muxLiveStreamId,
-      enabled: true,
-    });
-    await ctx.runMutation(internal.live.channel.clearIngestDisabled, { streamId: args.streamId });
+    if (stream === null || stream.ingestDisabledAt !== args.disabledAt) return null;
+    try {
+      await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, {
+        muxLiveStreamId: stream.muxLiveStreamId,
+        enabled: true,
+      });
+    } catch {
+      const wait = REENABLE_RETRY_MS[args.attempt];
+      console.error(`reenableIngest: Mux enable failed for live stream ${stream.muxLiveStreamId} (attempt ${args.attempt + 1})`);
+      if (wait !== undefined) {
+        await ctx.scheduler.runAfter(wait, internal.live.channel.reenableIngest, { ...args, attempt: args.attempt + 1 });
+      }
+      return null;
+    }
+    await ctx.runMutation(internal.live.channel.clearIngestDisabled, { streamId: args.streamId, disabledAt: args.disabledAt });
     return null;
   },
 });
 
 export const streamById = internalQuery({
   args: { streamId: v.id("live_streams") },
-  returns: v.union(v.object({ muxLiveStreamId: v.string(), ingestDisabled: v.boolean() }), v.null()),
+  returns: v.union(v.object({ muxLiveStreamId: v.string(), ingestDisabledAt: v.union(v.number(), v.null()) }), v.null()),
   handler: async (ctx, args) => {
     const stream = await ctx.db.get("live_streams", args.streamId);
     if (stream === null) return null;
-    return { muxLiveStreamId: stream.muxLiveStreamId, ingestDisabled: stream.ingestDisabled === true };
+    return { muxLiveStreamId: stream.muxLiveStreamId, ingestDisabledAt: stream.ingestDisabledAt ?? null };
   },
 });
 
+/** Clears the pause only if it is still the one the re-enable was for. */
 export const clearIngestDisabled = internalMutation({
-  args: { streamId: v.id("live_streams") },
+  args: { streamId: v.id("live_streams"), disabledAt: v.number() },
   returns: v.null(),
   handler: async (ctx, args) => {
     const stream = await ctx.db.get("live_streams", args.streamId);
-    if (stream?.ingestDisabled === true) {
-      await ctx.db.patch("live_streams", stream._id, { ingestDisabled: undefined, updatedAt: Date.now() });
+    if (stream !== null && stream.ingestDisabledAt === args.disabledAt) {
+      await ctx.db.patch("live_streams", stream._id, { ingestDisabledAt: undefined, updatedAt: Date.now() });
     }
     return null;
   },

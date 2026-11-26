@@ -63,6 +63,11 @@ describe("verifyMuxWebhook", () => {
     ).resolves.toBeDefined();
   });
 
+  test("future timestamp fails", async () => {
+    const header = sign(eventBody, ts + 301);
+    await expect(verifyMuxWebhook(new Headers({ "mux-signature": header }), eventBody, SECRET, now)).rejects.toThrow(/tolerance/);
+  });
+
   test("missing or malformed header fails", async () => {
     for (const headers of [new Headers(), new Headers({ "mux-signature": "garbage" }), new Headers({ "mux-signature": `t=${ts}` })]) {
       await expect(verifyMuxWebhook(headers, eventBody, SECRET, now)).rejects.toBeInstanceOf(WebhookSignatureError);
@@ -152,6 +157,18 @@ describe("createStream", () => {
     // The result (mirror copy included) never carries the key.
     expect(JSON.stringify(result)).not.toContain("sk-test-123");
     expect(JSON.stringify(result)).not.toMatch(/stream_?key/i);
+  });
+
+  test("createStream never retries, so a timed-out POST can't make a second stream", async () => {
+    const calls: string[] = [];
+    const fetch = async (input: string | URL | Request): Promise<Response> => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ error: { type: "server_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    };
+    // The client itself would retry twice; createStream must override that.
+    const provider = createMuxProvider(new Mux({ tokenId: "id", tokenSecret: "secret", fetch, maxRetries: 2, logLevel: "off" }));
+    await expect(provider.createStream({})).rejects.toThrow();
+    expect(calls).toHaveLength(1);
   });
 
   test("a stream without both playback IDs is an error", async () => {

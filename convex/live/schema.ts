@@ -17,10 +17,12 @@ export const liveTables = {
     /** Signed playback ID, for followers-only and private sessions. */
     muxSignedPlaybackId: v.string(),
     /**
-     * True after live.endSession disabled ingest on Mux (so the encoder can't reconnect into
-     * the ended broadcast). live.prepareSession re-enables it. Absent means enabled.
+     * When live.endSession paused ingest (ms). Written before the Mux `disable` call, so a
+     * crash between the two still leaves a re-enable to run. A re-enable is scheduled
+     * INGEST_COOLDOWN_MS later (live/channel.ts) and prepareSession re-enables at once;
+     * either clears this only if it still holds the value it read. Absent means enabled.
      */
-    ingestDisabled: v.optional(v.boolean()),
+    ingestDisabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

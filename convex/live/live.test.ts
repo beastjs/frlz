@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test } from "../test/helpers.testing";
+import { INGEST_COOLDOWN_MS } from "./channel";
 import { STREAMING_NOT_CONFIGURED } from "./providers/mux/config";
 import { isFinal } from "./status";
 
@@ -19,6 +20,7 @@ function fakeMux() {
   const keys = new Map<string, string>();
   let next = 0;
   let resets = 0;
+  const state = { failEnables: 0, enabled: new Map<string, boolean>(), onCreate: null as null | (() => Promise<void>) };
   const streamJson = (id: string) => ({
     id,
     status: "idle",
@@ -48,6 +50,8 @@ function fakeMux() {
     if (id === undefined && method === "POST") {
       const newId = `ls-${++next}`;
       keys.set(newId, KEY);
+      state.enabled.set(newId, true);
+      if (state.onCreate !== null) await state.onCreate();
       return json({ data: streamJson(newId) }, 201);
     }
     if (id === undefined || !keys.has(id)) return json({ error: { type: "not_found" } }, 404);
@@ -60,10 +64,17 @@ function fakeMux() {
       keys.set(id, `sk-test-reset-${++resets}`);
       return json({ data: streamJson(id) }, 201);
     }
-    if ((verb === "disable" || verb === "enable") && method === "PUT") return new Response(null, { status: 204 });
+    if (verb === "enable" && method === "PUT" && state.failEnables > 0) {
+      state.failEnables--;
+      return json({ error: { type: "server_error" } }, 500);
+    }
+    if ((verb === "disable" || verb === "enable") && method === "PUT") {
+      state.enabled.set(id, verb === "enable");
+      return new Response(null, { status: 204 });
+    }
     return json({ error: { type: "not_found" } }, 404);
   };
-  return { fetch, calls, keys, paths: () => calls.map((c) => `${c.method} ${c.path}`) };
+  return { fetch, calls, keys, state, paths: () => calls.map((c) => `${c.method} ${c.path}`) };
 }
 
 let mux: ReturnType<typeof fakeMux>;
@@ -136,6 +147,16 @@ describe("ensureChannel", () => {
     expect(config).toMatchObject({ streamingConfigured: false, channelExists: false });
   });
 
+  test("a Mux stream made by a failed ensureChannel is deleted", async () => {
+    const t = setup();
+    const { as, userId } = await signUp(t, "creator_one");
+    // The account is suspended while Mux is creating the stream, so saving it fails.
+    mux.state.onCreate = () => t.run((ctx) => ctx.db.patch("users", userId, { status: "suspended" }));
+    expect(await errorCode(as.action(api.live.ensureChannel, {}))).toBe("ACCOUNT_SUSPENDED");
+    expect(mux.paths()).toContain("DELETE /video/v1/live-streams/ls-1");
+    expect(await t.run((ctx) => ctx.db.query("live_streams").collect())).toHaveLength(0);
+  });
+
   test("signed out is UNAUTHENTICATED; no username yet is VALIDATION", async () => {
     const t = setup();
     expect(await errorCode(t.action(api.live.ensureChannel, {}))).toBe("UNAUTHENTICATED");
@@ -154,6 +175,8 @@ describe("getBroadcastConfig", () => {
       streamingConfigured: true,
       channelExists: false,
       streamId: null,
+      ingestPaused: false,
+      reopensAt: null,
       activeSession: null,
     });
     const { streamId } = await as.action(api.live.ensureChannel, {});
@@ -321,31 +344,168 @@ describe("sessions", () => {
     expect(await errorCode(as.mutation(api.live.updateSession, { sessionId, title: "Too late" }))).toBe("VALIDATION");
   });
 
-  test("endSession disables ingest, marks the session ended, and a new session re-enables ingest", async () => {
+  /** A creator whose prepared session is broadcasting (`live`). */
+  async function liveSession(t: Test) {
+    const c = await creator(t);
+    const { sessionId } = await c.as.mutation(api.live.prepareSession, prepare);
+    await t.run((ctx) => ctx.db.patch("live_stream_sessions", sessionId, { status: "live", startedAt: 1 }));
+    return { ...c, sessionId };
+  }
+
+  const count = (path: string) => mux.paths().filter((p) => p === path).length;
+  const DISABLE = "PUT /video/v1/live-streams/ls-1/disable";
+  const ENABLE = "PUT /video/v1/live-streams/ls-1/enable";
+  const streamRow = (t: Test, streamId: Id<"live_streams">) => t.run((ctx) => ctx.db.get("live_streams", streamId));
+  /**
+   * Under fake timers: move the clock by `ms`, then run every scheduled function now due
+   * (not later ones). Callers add a few ms of slack: convex-test's clock ticks during calls.
+   */
+  async function runDue(t: Test, ms: number) {
+    let step = ms;
+    await t.finishAllScheduledFunctions(() => {
+      vi.advanceTimersByTime(step);
+      step = 0;
+    });
+  }
+
+  test("discarding a waiting session makes no Mux call and leaves ingest enabled", async () => {
     const t = setup();
     const { as, streamId } = await creator(t);
     const { sessionId } = await as.mutation(api.live.prepareSession, prepare);
-    await t.run((ctx) => ctx.db.patch("live_stream_sessions", sessionId, { status: "live", startedAt: 1 }));
-
+    const before = mux.calls.length;
     await as.action(api.live.endSession, { sessionId });
-    expect(mux.paths()).toContain("PUT /video/v1/live-streams/ls-1/disable");
-    const ended = await t.run((ctx) => ctx.db.get("live_stream_sessions", sessionId));
-    expect(ended?.status).toBe("ended");
-    expect(ended?.endedAt).toBeGreaterThan(0);
-    expect((await as.query(api.live.getBroadcastConfig, {}))?.activeSession).toBeNull();
-    // Ending again is a no-op that never moves it back.
-    await as.action(api.live.endSession, { sessionId });
+    expect(mux.calls.length).toBe(before);
     expect((await t.run((ctx) => ctx.db.get("live_stream_sessions", sessionId)))?.status).toBe("ended");
+    expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeUndefined();
+    expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({ ingestPaused: false, reopensAt: null, activeSession: null });
+    expect(mux.state.enabled.get("ls-1")).toBe(true);
+  });
 
+  test("ending a broadcast disables ingest and schedules a re-enable that runs after 5 minutes", async () => {
     vi.useFakeTimers();
     try {
-      await as.mutation(api.live.prepareSession, prepare);
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const t = setup();
+      const { as, streamId, sessionId } = await liveSession(t);
+      const before = Date.now();
+      await as.action(api.live.endSession, { sessionId });
+      expect(count(DISABLE)).toBe(1);
+      const ended = await t.run((ctx) => ctx.db.get("live_stream_sessions", sessionId));
+      expect(ended).toMatchObject({ status: "ended" });
+      const endedAt = (await streamRow(t, streamId))?.ingestDisabledAt ?? 0;
+      expect(endedAt).toBeGreaterThanOrEqual(before);
+      expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({
+        ingestPaused: true,
+        reopensAt: endedAt + INGEST_COOLDOWN_MS,
+        activeSession: null,
+      });
+      // Ending again is a no-op that never moves it back or disables twice.
+      await as.action(api.live.endSession, { sessionId });
+      expect(count(DISABLE)).toBe(1);
+
+      await runDue(t, INGEST_COOLDOWN_MS - 1000);
+      expect(count(ENABLE)).toBe(0);
+      await runDue(t, 2000);
+      expect(count(ENABLE)).toBe(1);
+      expect(mux.state.enabled.get("ls-1")).toBe(true);
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeUndefined();
+      expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({ ingestPaused: false, reopensAt: null });
     } finally {
       vi.useRealTimers();
     }
-    expect(mux.paths()).toContain("PUT /video/v1/live-streams/ls-1/enable");
-    expect((await t.run((ctx) => ctx.db.get("live_streams", streamId)))?.ingestDisabled).toBeUndefined();
+  });
+
+  test("prepareSession re-enables at once; the later cool-down re-enable is then a no-op", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { as, streamId, sessionId } = await liveSession(t);
+      await as.action(api.live.endSession, { sessionId });
+      await as.mutation(api.live.prepareSession, prepare);
+      await runDue(t, 10);
+      expect(count(ENABLE)).toBe(1);
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeUndefined();
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(count(ENABLE)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("prepare-then-discard race leaves ingest enabled and the flag cleared", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { as, streamId, sessionId } = await liveSession(t);
+      await as.action(api.live.endSession, { sessionId });
+      // Prepare (schedules an immediate re-enable), then discard before it runs.
+      const { sessionId: next } = await as.mutation(api.live.prepareSession, prepare);
+      await as.action(api.live.endSession, { sessionId: next });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(count(DISABLE)).toBe(1);
+      expect(mux.state.enabled.get("ls-1")).toBe(true);
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeUndefined();
+      expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({ ingestPaused: false, activeSession: null });
+      // And a new broadcast can be prepared.
+      await as.mutation(api.live.prepareSession, prepare);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a failed re-enable keeps ingestPaused true and retries", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { as, streamId, sessionId } = await liveSession(t);
+      await as.action(api.live.endSession, { sessionId });
+      mux.state.failEnables = 2;
+      await runDue(t, INGEST_COOLDOWN_MS + 10);
+      expect(count(ENABLE)).toBe(1);
+      expect((await as.query(api.live.getBroadcastConfig, {}))?.ingestPaused).toBe(true);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(count(ENABLE)).toBe(3);
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeUndefined();
+      expect((await as.query(api.live.getBroadcastConfig, {}))?.ingestPaused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("re-enabling gives up after a few attempts and stays paused", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { as, sessionId } = await liveSession(t);
+      await as.action(api.live.endSession, { sessionId });
+      mux.state.failEnables = 100;
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(count(ENABLE)).toBe(4);
+      expect((await as.query(api.live.getBroadcastConfig, {}))?.ingestPaused).toBe(true);
+      // Preparing a broadcast tries again at once.
+      mux.state.failEnables = 0;
+      await as.mutation(api.live.prepareSession, prepare);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await as.query(api.live.getBroadcastConfig, {}))?.ingestPaused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the pause flag is written before Mux disable, so a failed disable still recovers", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const { as, streamId, sessionId } = await liveSession(t);
+      mux.keys.delete("ls-1"); // disable now 404s
+      expect(await as.action(api.live.endSession, { sessionId }).then(() => "ok", () => "failed")).toBe("failed");
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeGreaterThan(0);
+      expect((await t.run((ctx) => ctx.db.get("live_stream_sessions", sessionId)))?.status).toBe("live");
+      mux.keys.set("ls-1", KEY);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await streamRow(t, streamId))?.ingestDisabledAt).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("non-owner cannot end a session; an admin can", async () => {

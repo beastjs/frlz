@@ -49,13 +49,18 @@ export interface MuxProviderOptions {
 export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): StreamingProvider {
   return {
     async createStream(input: CreateStreamInput): Promise<StreamResult> {
-      const stream = await mux.video.liveStreams.create({
-        playback_policies: BOTH_POLICIES,
-        reconnect_window: MUX_RECONNECT_WINDOW_SECONDS,
-        latency_mode: "low",
-        new_asset_settings: { playback_policies: BOTH_POLICIES },
-        ...(input.passthrough !== undefined ? { passthrough: input.passthrough } : {}),
-      });
+      // No SDK retries: a POST that timed out may still have made a stream, and a retry
+      // would make a second one.
+      const stream = await mux.video.liveStreams.create(
+        {
+          playback_policies: BOTH_POLICIES,
+          reconnect_window: MUX_RECONNECT_WINDOW_SECONDS,
+          latency_mode: "low",
+          new_asset_settings: { playback_policies: BOTH_POLICIES },
+          ...(input.passthrough !== undefined ? { passthrough: input.passthrough } : {}),
+        },
+        { maxRetries: 0 },
+      );
       return toStreamResult(stream);
     },
 
@@ -68,8 +73,10 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
     },
 
     async setStreamEnabled(streamId: string, enabled: boolean): Promise<void> {
-      if (enabled) await mux.video.liveStreams.enable(streamId);
-      else await mux.video.liveStreams.disable(streamId);
+      // Enabling an enabled stream (or disabling a disabled one) is harmless at Mux. The
+      // app retries a failed re-enable itself, on a backoff (live/channel.ts).
+      if (enabled) await mux.video.liveStreams.enable(streamId, { maxRetries: 0 });
+      else await mux.video.liveStreams.disable(streamId, { maxRetries: 0 });
     },
 
     async getStreamKey(streamId: string): Promise<string> {

@@ -12,7 +12,7 @@ import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
-import { channelOf, openSessionOf, toSessionView } from "./live/channel";
+import { channelOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
 import { muxApiConfigured, requireMuxApi, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
@@ -37,20 +37,29 @@ export const ensureChannel = action({
     requireMuxApi();
 
     const created = await ctx.runAction(internal.live.providers.mux.client.createStream, { passthrough: caller.userId });
-    const saved = await ctx.runMutation(internal.live.channel.saveChannel, {
-      liveStreamId: created.liveStreamId,
-      publicPlaybackId: created.publicPlaybackId,
-      signedPlaybackId: created.signedPlaybackId,
-      mirror: created.mirror,
-    });
-    if (!saved.created) {
-      // A concurrent call saved a channel first: drop the Mux stream this one made.
+    // Drops the Mux stream this call made when it doesn't become the channel. Best effort;
+    // only the stream's ID is logged.
+    const dropCreated = async () => {
       try {
         await ctx.runAction(internal.live.providers.mux.client.deleteStream, { muxLiveStreamId: created.liveStreamId });
       } catch {
-        console.error(`ensureChannel: could not delete duplicate Mux live stream ${created.liveStreamId}`);
+        console.error(`ensureChannel: could not delete unused Mux live stream ${created.liveStreamId}`);
       }
+    };
+    let saved: { streamId: Id<"live_streams">; created: boolean };
+    try {
+      saved = await ctx.runMutation(internal.live.channel.saveChannel, {
+        liveStreamId: created.liveStreamId,
+        publicPlaybackId: created.publicPlaybackId,
+        signedPlaybackId: created.signedPlaybackId,
+        mirror: created.mirror,
+      });
+    } catch (error) {
+      await dropCreated();
+      throw error;
     }
+    // A concurrent call saved a channel first: drop the Mux stream this one made.
+    if (!saved.created) await dropCreated();
     return { streamId: saved.streamId, rtmpUrl: MUX_RTMP_URL };
   },
 });
@@ -71,6 +80,8 @@ export const getBroadcastConfig = query({
       streamingConfigured: muxApiConfigured(),
       channelExists: stream !== null,
       streamId: stream?._id ?? null,
+      ingestPaused: stream?.ingestDisabledAt !== undefined,
+      reopensAt: stream === null ? null : reopensAt(stream),
       activeSession: open === null ? null : await toSessionView(ctx, open),
     };
   },
@@ -158,8 +169,13 @@ export const prepareSession = mutation({
       createdAt: now,
       updatedAt: now,
     });
-    if (stream.ingestDisabled === true) {
-      await ctx.scheduler.runAfter(0, internal.live.channel.reenableIngest, { streamId: stream._id });
+    if (stream.ingestDisabledAt !== undefined) {
+      // The fast path: reopen now rather than at the end of the cool-down.
+      await ctx.scheduler.runAfter(0, internal.live.channel.reenableIngest, {
+        streamId: stream._id,
+        disabledAt: stream.ingestDisabledAt,
+        attempt: 0,
+      });
     }
     return { sessionId };
   },
@@ -198,26 +214,30 @@ export const updateSession = mutation({
 });
 
 /**
- * Ends a broadcast: disables ingest on Mux (the encoder is disconnected and can't rejoin
- * this broadcast), then marks the session `ended`. Creator or admin. A no-op once ended.
- * A `waiting` session ends even without Mux credentials (nothing is connected).
+ * Ends a broadcast. Creator or admin; a no-op once ended.
+ * - A prepared broadcast that hasn't started (`waiting`) is discarded: no Mux call, so it
+ *   also works without Mux credentials.
+ * - A broadcasting session is a hard stop: the pause is recorded (and its re-enable
+ *   scheduled INGEST_COOLDOWN_MS later), then ingest is disabled on Mux so the encoder is
+ *   cut off and can't rejoin, then the session is marked `ended`.
  */
 export const endSession = action({
   args: { sessionId: v.id("live_stream_sessions") },
   handler: async (ctx, args): Promise<null> => {
     const session = await ctx.runQuery(internal.live.channel.sessionForEnd, args);
     if (session.final) return null;
-    let ingestDisabled = false;
-    if (muxApiConfigured()) {
-      await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, {
-        muxLiveStreamId: session.muxLiveStreamId,
-        enabled: false,
-      });
-      ingestDisabled = true;
-    } else if (session.broadcasting) {
-      return fail("VALIDATION", STREAMING_NOT_CONFIGURED);
+    if (!session.broadcasting) {
+      const result = await ctx.runMutation(internal.live.channel.markEnded, { sessionId: args.sessionId, onlyIfWaiting: true });
+      if (result !== "broadcasting") return null;
+      // The encoder connected while we were discarding: end it as a broadcast.
     }
-    await ctx.runMutation(internal.live.channel.markEnded, { sessionId: args.sessionId, ingestDisabled });
+    if (!muxApiConfigured()) return fail("VALIDATION", STREAMING_NOT_CONFIGURED);
+    await ctx.runMutation(internal.live.channel.pauseIngest, { sessionId: args.sessionId });
+    await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, {
+      muxLiveStreamId: session.muxLiveStreamId,
+      enabled: false,
+    });
+    await ctx.runMutation(internal.live.channel.markEnded, { sessionId: args.sessionId, onlyIfWaiting: false });
     return null;
   },
 });

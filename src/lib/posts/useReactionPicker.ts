@@ -1,7 +1,9 @@
-// When the reaction picker opens without its own button: resting the mouse on the bar
-// (hover intent), or holding a finger on the Like button (long press). Its button (the
-// smiley) opens it by click, keyboard and screen reader, through Base UI's Menu.
+// How the reaction picker opens and closes: resting the mouse on the bar (hover intent: a
+// preview that never moves focus), holding a finger on Like (long press), or the smiley
+// button (click, keyboard, screen reader), which Base UI's Popover handles. See picker.ts
+// for the focus and close rules.
 import { useEffect, useRef, useState } from 'octane'
+import { ignoredClose, pickerFocus, type PickerOpener, type PickerOpening } from './picker'
 
 /** Rest the mouse this long on the bar to open the picker. */
 const HOVER_OPEN_MS = 450
@@ -11,8 +13,6 @@ const HOVER_CLOSE_MS = 250
 const LONG_PRESS_MS = 450
 /** A finger moving further than this (px) is scrolling, not holding. */
 const MOVE_TOLERANCE = 10
-/** The finger's release right after a long press opens the picker is not a tap outside it. */
-const RELEASE_GRACE_MS = 400
 /** A click this long after a long press opened the picker is a new tap, not its release. */
 const LONG_PRESS_CLICK_MS = 1000
 
@@ -20,11 +20,17 @@ type Timer = ReturnType<typeof setTimeout> | undefined
 
 export interface ReactionPicker {
   open: boolean
-  /** For Menu.Root's onOpenChange: ignores the release that ends a long press. */
-  onOpenChange: (open: boolean) => void
+  /** How it opened (null while closed). */
+  openedBy: PickerOpener | null
+  /** For Popover.Popup: hover opens take and give back no focus. */
+  focus: { initial: boolean; final: boolean }
+  /** For Popover.Root's onOpenChange. */
+  onOpenChange: (open: boolean, details?: { reason?: string }) => void
+  /** Closes it after a pick. */
+  close: () => void
   /** On the bar and the picker's popup: hover intent (mouse only). */
   hover: { onPointerEnter: (event: PointerEvent) => void; onPointerLeave: (event: PointerEvent) => void }
-  /** On the Like button: long press (touch and pen). */
+  /** On the Like button: long press (touch and pen); any press cancels a pending hover open. */
   press: {
     onPointerDown: (event: PointerEvent) => void
     onPointerMove: (event: PointerEvent) => void
@@ -37,11 +43,11 @@ export interface ReactionPicker {
 }
 
 export function useReactionPicker(): ReactionPicker {
-  const [open, setOpen] = useState(false)
+  // Kept after closing, so the close itself still knows how it opened (focus rules).
+  const [opening, setOpening] = useState<PickerOpening & { open: boolean }>({ open: false, by: 'trigger', at: 0, releaseSeen: false })
   const timers = useRef<{ open: Timer; close: Timer; press: Timer }>({ open: undefined, close: undefined, press: undefined })
   const pressStart = useRef<{ x: number; y: number } | null>(null)
-  const longPressed = useRef(false)
-  const openedByPressAt = useRef(0)
+  const longPressedAt = useRef<number | null>(null)
 
   useEffect(() => {
     const pending = timers.current
@@ -52,41 +58,73 @@ export function useReactionPicker(): ReactionPicker {
     }
   }, [])
 
+  const openBy = (by: PickerOpener) => {
+    clearTimeout(timers.current.open)
+    clearTimeout(timers.current.close)
+    setOpening({ open: true, by, at: performance.now(), releaseSeen: false })
+  }
+
+  const close = () => {
+    clearTimeout(timers.current.open)
+    clearTimeout(timers.current.close)
+    setOpening((current) => (current.open ? { ...current, open: false } : current))
+  }
+
   const cancelPress = () => {
     clearTimeout(timers.current.press)
     pressStart.current = null
   }
 
+  const open = opening.open
   return {
     open,
-    onOpenChange: (next) => {
-      if (!next && performance.now() - openedByPressAt.current < RELEASE_GRACE_MS) return
-      clearTimeout(timers.current.open)
-      setOpen(next)
+    openedBy: open ? opening.by : null,
+    focus: pickerFocus(opening.by),
+    onOpenChange: (next, details) => {
+      const reason = details?.reason
+      if (next) {
+        if (!open) openBy('trigger')
+        return
+      }
+      if (!open) return
+      if (ignoredClose(opening, reason, performance.now())) {
+        setOpening({ ...opening, releaseSeen: true })
+        return
+      }
+      // The smiley pressed while a hover preview shows: you meant to open it, so keep it and
+      // make it deliberate (ReactionBar moves focus in).
+      if (opening.by === 'hover' && reason === 'trigger-press') {
+        setOpening({ ...opening, by: 'trigger' })
+        return
+      }
+      close()
     },
+    close,
     hover: {
       onPointerEnter: (event) => {
         if (event.pointerType !== 'mouse') return
         clearTimeout(timers.current.close)
-        if (!open) timers.current.open = setTimeout(() => setOpen(true), HOVER_OPEN_MS)
+        if (!open) timers.current.open = setTimeout(() => openBy('hover'), HOVER_OPEN_MS)
       },
       onPointerLeave: (event) => {
         if (event.pointerType !== 'mouse') return
         clearTimeout(timers.current.open)
-        if (open) timers.current.close = setTimeout(() => setOpen(false), HOVER_CLOSE_MS)
+        // Only a preview closes when the mouse leaves; one you opened on purpose stays.
+        if (open && opening.by === 'hover') timers.current.close = setTimeout(close, HOVER_CLOSE_MS)
       },
     },
     press: {
       onPointerDown: (event) => {
+        // A press on Like is a tap, not a rest: no preview after it.
+        clearTimeout(timers.current.open)
         if (event.pointerType === 'mouse') return
-        longPressed.current = false
+        longPressedAt.current = null
         pressStart.current = { x: event.clientX, y: event.clientY }
         clearTimeout(timers.current.press)
         timers.current.press = setTimeout(() => {
           pressStart.current = null
-          longPressed.current = true
-          openedByPressAt.current = performance.now()
-          setOpen(true)
+          longPressedAt.current = performance.now()
+          openBy('press')
         }, LONG_PRESS_MS)
       },
       onPointerMove: (event) => {
@@ -97,14 +135,15 @@ export function useReactionPicker(): ReactionPicker {
       onPointerCancel: cancelPress,
       // A held finger would otherwise bring up the browser's menu (or select text).
       onContextMenu: (event) => {
-        if (longPressed.current || pressStart.current !== null) event.preventDefault()
+        if (longPressedAt.current !== null || pressStart.current !== null) event.preventDefault()
       },
     },
     consumeLongPress: () => {
+      clearTimeout(timers.current.open)
+      const at = longPressedAt.current
+      longPressedAt.current = null
       // Some browsers send no click after a long press: then a later tap must still count.
-      const was = longPressed.current && performance.now() - openedByPressAt.current < LONG_PRESS_CLICK_MS
-      longPressed.current = false
-      return was
+      return at !== null && performance.now() - at < LONG_PRESS_CLICK_MS
     },
   }
 }

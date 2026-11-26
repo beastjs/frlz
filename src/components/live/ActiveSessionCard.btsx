@@ -20,8 +20,8 @@ import { toast } from '@/lib/toast'
 
 // The prepared (or running) broadcast. Its status comes from the server: Mux's webhooks
 // move it from waiting to connecting, live and reconnecting, and the pill follows in real
-// time (announced politely to screen readers). Ending needs a confirm: it disconnects the
-// encoder.
+// time (GoLivePage's live region announces the change). Ending needs a confirm: it
+// disconnects the encoder.
 props { session }: ActiveSessionCardProps
 
 setup
@@ -31,7 +31,7 @@ setup
   const audience = VISIBILITY_OPTIONS.find((option) => option.value === session.visibility)
   const waiting = session.status === 'waiting'
   const now = useNow()
-  const hint = sessionStatusHint(session.status)
+  const hint = sessionStatusHint(session.status, { encoderDropped: session.encoderDropped })
   const onAir = session.status === 'live' || session.status === 'reconnecting'
   const liveFor = onAir ? broadcastDuration(session.startedAt, Math.max(now, session.startedAt ?? now)) : null
 
@@ -55,9 +55,7 @@ section(aria-labelledby='active-session-title' className='overflow-hidden rounde
     img(src={session.thumbnailUrl} alt='' className='aspect-video w-full border-b border-border object-cover')
   div(className='flex flex-col gap-3 p-4')
     div(className='flex flex-wrap items-center gap-2')
-      span(role='status' aria-live='polite' aria-atomic={true})
-        span(className='sr-only') Broadcast status:
-        StatusPill(status={session.status})
+      StatusPill(status={session.status})
       if liveFor
         span(className='text-xs tabular-nums text-muted-foreground') #{`for ${liveFor}`}
       if audience

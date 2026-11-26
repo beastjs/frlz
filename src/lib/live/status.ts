@@ -21,13 +21,18 @@ export function statusPill(status: LiveStatus): { label: string; tone: PillTone;
   return { ...PILL[status], pulse: status === 'live' }
 }
 
-/** What the creator is told under the pill, or null when the pill says it all. */
-export function sessionStatusHint(status: LiveStatus): string | null {
+/**
+ * What the creator is told under the pill, or null when the pill says it all.
+ * `encoderDropped`: still connecting, but the encoder disconnected before going live.
+ */
+export function sessionStatusHint(status: LiveStatus, { encoderDropped = false }: { encoderDropped?: boolean } = {}): string | null {
   switch (status) {
     case 'waiting':
       return 'Start streaming from OBS and this broadcast goes live.'
     case 'connecting':
-      return 'OBS is connected. You go live as soon as Mux starts receiving video.'
+      return encoderDropped
+        ? 'Your encoder disconnected before you went live. Start streaming again in OBS. If it doesn’t reconnect within 90 seconds, this broadcast ends.'
+        : 'OBS is connected. You go live as soon as Mux starts receiving video.'
     case 'live':
       return 'You’re live. Your followers can see your broadcast in their feed.'
     case 'reconnecting':
@@ -100,4 +105,46 @@ export function livePostSummary(
  */
 export function watchPath(_sessionId: string): string {
   return '/live'
+}
+
+/** The parts of a SessionView the Go Live page announces. */
+export interface StatusSession {
+  sessionId: string
+  status: LiveStatus
+  encoderDropped: boolean
+  replayStatus: ReplayStatus | null
+}
+
+/** What the Go Live page's status says: about the open session, else the last broadcast. */
+export interface BroadcastStatus {
+  sessionId: string
+  open: boolean
+  status: LiveStatus
+  text: string
+}
+
+/** The sentence a screen reader hears for the page's broadcast, or null when there is none. */
+export function broadcastStatus(open: StatusSession | null, last: StatusSession | null): BroadcastStatus | null {
+  if (open !== null) {
+    const dropped = open.status === 'connecting' && open.encoderDropped ? ' Your encoder disconnected.' : ''
+    return { sessionId: open.sessionId, open: true, status: open.status, text: `Broadcast status: ${statusPill(open.status).label}.${dropped}` }
+  }
+  if (last !== null) {
+    const note = replayNote(last.replayStatus)
+    return { sessionId: last.sessionId, open: false, status: last.status, text: note === null ? 'Broadcast ended.' : `Broadcast ended. ${note}` }
+  }
+  return null
+}
+
+/**
+ * What to announce when the page's broadcast status goes from `previous` to `next`, or
+ * null. Nothing on first load (`previous` undefined) or without a change. A change to the
+ * same broadcast is spoken (connecting → live, live → ended, replay ready). A different
+ * one is spoken only when the encoder opened it; one you just prepared, or the last
+ * broadcast reappearing after a discard, already has its toast.
+ */
+export function statusAnnouncement(previous: BroadcastStatus | null | undefined, next: BroadcastStatus | null): string | null {
+  if (previous === undefined || next === null || previous?.text === next.text) return null
+  if (previous !== null && previous.sessionId === next.sessionId) return next.text
+  return next.open && next.status !== 'waiting' ? next.text : null
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { LiveStatus } from '../../../convex/lib/validators'
 import type { LivePostInfo } from '../../../convex/posts/types'
-import { broadcastDuration, livePostSummary, replayNote, sessionStatusHint, statusPill } from './status'
+import { broadcastDuration, broadcastStatus, livePostSummary, replayNote, sessionStatusHint, statusAnnouncement, statusPill, type StatusSession } from './status'
 
 const ALL: LiveStatus[] = ['waiting', 'connecting', 'live', 'reconnecting', 'ended', 'failed']
 
@@ -24,6 +24,14 @@ describe('statusPill', () => {
     expect(sessionStatusHint('reconnecting')).toMatch(/60 seconds/)
     expect(sessionStatusHint('failed')).not.toBeNull()
     expect(sessionStatusHint('ended')).toBeNull()
+  })
+
+  test("once the encoder drops before going live, the hint stops saying it's connected", () => {
+    const dropped = sessionStatusHint('connecting', { encoderDropped: true })
+    expect(dropped).not.toMatch(/OBS is connected/)
+    expect(dropped).toMatch(/disconnected/)
+    expect(dropped).toMatch(/90 seconds/)
+    expect(sessionStatusHint('connecting', { encoderDropped: false })).toMatch(/OBS is connected/)
   })
 })
 
@@ -102,5 +110,56 @@ describe('livePostSummary', () => {
     expect(livePostSummary('text', info(), 0)).toBeNull()
     expect(livePostSummary('replay', null, 0)).toBeNull()
     expect(livePostSummary('replay', undefined, 0)).toBeNull()
+  })
+})
+
+const session = (over: Partial<StatusSession> = {}): StatusSession => ({
+  sessionId: 's1',
+  status: 'live',
+  encoderDropped: false,
+  replayStatus: 'processing',
+  ...over,
+})
+
+describe('broadcastStatus', () => {
+  test('the open session, else the last broadcast, else nothing', () => {
+    expect(broadcastStatus(session(), null)).toEqual({ sessionId: 's1', open: true, status: 'live', text: 'Broadcast status: Live.' })
+    expect(broadcastStatus(session({ status: 'connecting', encoderDropped: true }), null)?.text).toBe(
+      'Broadcast status: Connecting. Your encoder disconnected.',
+    )
+    expect(broadcastStatus(null, session({ status: 'ended' }))?.text).toBe('Broadcast ended. The replay is being prepared.')
+    expect(broadcastStatus(null, session({ status: 'ended', replayStatus: 'ready' }))?.text).toBe('Broadcast ended. The replay is ready.')
+    expect(broadcastStatus(null, null)).toBeNull()
+  })
+})
+
+describe('statusAnnouncement', () => {
+  const live = broadcastStatus(session(), null)
+  const reconnecting = broadcastStatus(session({ status: 'reconnecting' }), null)
+  const ended = broadcastStatus(null, session({ status: 'ended' }))
+  const replayReady = broadcastStatus(null, session({ status: 'ended', replayStatus: 'ready' }))
+
+  test('silent on first load', () => {
+    expect(statusAnnouncement(undefined, live)).toBeNull()
+  })
+
+  test("speaks a change to the same broadcast: status, its end, and its replay", () => {
+    expect(statusAnnouncement(live, reconnecting)).toBe('Broadcast status: Reconnecting.')
+    expect(statusAnnouncement(live, ended)).toBe('Broadcast ended. The replay is being prepared.')
+    expect(statusAnnouncement(ended, replayReady)).toBe('Broadcast ended. The replay is ready.')
+  })
+
+  test('nothing when nothing changed', () => {
+    expect(statusAnnouncement(live, broadcastStatus(session(), null))).toBeNull()
+  })
+
+  test("a different broadcast: quiet for one you just prepared or discarded, spoken when the encoder opened it", () => {
+    const prepared = broadcastStatus(session({ sessionId: 's2', status: 'waiting' }), null)
+    expect(statusAnnouncement(replayReady, prepared)).toBeNull()
+    // Discarding s2 shows s1 as the last broadcast again.
+    expect(statusAnnouncement(prepared, replayReady)).toBeNull()
+    const autoOpened = broadcastStatus(session({ sessionId: 's3', status: 'connecting' }), null)
+    expect(statusAnnouncement(replayReady, autoOpened)).toBe('Broadcast status: Connecting.')
+    expect(statusAnnouncement(live, null)).toBeNull()
   })
 })

@@ -3,7 +3,7 @@ module
   // Sections that replace another state (set up → settings) fade in: 200 ms, opacity only.
   const ENTER_CLASS = 'transition-opacity duration-200 ease-out starting:opacity-0'
 
-import { useState } from 'octane'
+import { useEffect, useRef, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
 import ActiveSessionCard from '@/components/live/ActiveSessionCard.btsx'
 import LastBroadcastCard from '@/components/live/LastBroadcastCard.btsx'
@@ -17,6 +17,7 @@ import { useAction, useQueryState } from '@/lib/convex/hooks'
 import { errorMessage, errorCodeOf } from '@/lib/errors'
 import { useNow } from '@/lib/clock'
 import { isStreamingNotConfigured, pausedNotice, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
+import { broadcastStatus, statusAnnouncement, type BroadcastStatus } from '@/lib/live/status'
 import { toast } from '@/lib/toast'
 
 // /creator/go-live: set up your channel once (live.ensureChannel), then the RTMP server
@@ -36,6 +37,18 @@ setup
     ? pausedNotice({ reopensAt: config.reopensAt, now, sessionStatus: config.activeSession?.status ?? null })
     : null
 
+  // One polite live region for the broadcast's status (both cards): what changed since the
+  // page loaded, never the state it loaded in.
+  const status = config ? broadcastStatus(config.activeSession, config.lastSession) : null
+  const [spoken, setSpoken] = useState('')
+  const previousStatus = useRef<BroadcastStatus | null | undefined>(undefined)
+  useEffect(() => {
+    if (config === undefined) return
+    const said = statusAnnouncement(previousStatus.current, status)
+    previousStatus.current = status
+    if (said !== null) setSpoken(said)
+  }, [config === undefined, status?.sessionId, status?.text])
+
   const setUp = async () => {
     if (settingUp) return
     setSettingUp(true)
@@ -52,6 +65,7 @@ setup
   }
 
 PageHeader(title='Go Live')
+p(role='status' aria-live='polite' aria-atomic={true} className='sr-only') #{spoken}
 div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
   if error && config === undefined
     div(role='alert' className={CARD_CLASS})

@@ -56,6 +56,7 @@ import type * as live_viewer from "../live/viewer.js";
 import type * as live_webhooks from "../live/webhooks.js";
 import type * as media from "../media.js";
 import type * as media_assets from "../media/assets.js";
+import type * as media_publicImage from "../media/publicImage.js";
 import type * as media_r2 from "../media/r2.js";
 import type * as media_rules from "../media/rules.js";
 import type * as media_serve from "../media/serve.js";
@@ -146,6 +147,7 @@ declare const fullApi: ApiFromModules<{
   "live/webhooks": typeof live_webhooks;
   media: typeof media;
   "media/assets": typeof media_assets;
+  "media/publicImage": typeof media_publicImage;
   "media/r2": typeof media_r2;
   "media/rules": typeof media_rules;
   "media/serve": typeof media_serve;

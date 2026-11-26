@@ -10,7 +10,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { ErrorData } from "../lib/errors";
 import { isListed } from "../live/status";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
-import { CHAT_MESSAGE_MAX, CHAT_RECENT_LIMIT, cleanChatContent } from "./rules";
+import { CHAT_MESSAGE_MAX, CHAT_RECENT_LIMIT, chatContentProblem, cleanChatContent, hasVisibleText } from "./rules";
 
 const T0 = Date.parse("2026-11-27T12:00:00.000Z");
 
@@ -345,6 +345,8 @@ describe("chat.listRecent", () => {
     const row = await t.run((ctx) => ctx.db.get("live_stream_chat_messages", gone.messageId));
     expect(row).toMatchObject({ deletedBy: creator.userId, content: "remove me" });
     expect(row?.deletedAt).toBeGreaterThanOrEqual(gone.createdAt);
+    // A removed message is gone for anyone else: NOT_FOUND, not FORBIDDEN.
+    expect(await errorCode(viewer.as.mutation(api.chat.remove, { messageId: gone.messageId }))).toBe("NOT_FOUND");
     // Removing again changes nothing.
     advance(1000);
     await creator.as.mutation(api.chat.remove, { messageId: gone.messageId });
@@ -503,10 +505,115 @@ describe("chat.remove", () => {
   });
 });
 
+describe("fix round 1", () => {
+  test("newline floods are collapsed and capped, the same on client and server", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    const sent = await send(viewer.as, sessionId, `a${"\n".repeat(400)}b\n\nc\nd\ne\nf\ng`);
+    expect(sent.content).toBe("a\n\nb\n\nc d e f g");
+    expect(sent.content.split("\n").length).toBeLessThanOrEqual(5);
+  });
+
+  test("invisible-only messages are refused", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    for (const blank of ["\u200B\u200C\u2060", "\u2800\u2800", "\u3164", " \u200E\u200F \u2063 "]) {
+      expect(await errorCode(send(viewer.as, sessionId, blank))).toBe("VALIDATION");
+    }
+    const sent = await send(viewer.as, sessionId, "hi\u200B there \u2064👩\u200D💻");
+    expect(sent.content).toBe("hi there 👩\u200D💻");
+  });
+
+  test("messages by suspended or deleted authors are left out", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    const suspended = await signUp(t, "suspended_one");
+    const deleted = await signUp(t, "deleted_one");
+    await send(suspended.as, sessionId, "from suspended");
+    await send(deleted.as, sessionId, "from deleted");
+    await send(viewer.as, sessionId, "from viewer");
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", suspended.userId, { status: "suspended" });
+      await ctx.db.patch("users", deleted.userId, { status: "deleted" });
+    });
+    expect(await contents(viewer.as, sessionId)).toEqual(["from viewer"]);
+    expect(await contents(t, sessionId)).toEqual(["from viewer"]);
+  });
+
+  test("an avatar that is no longer a public image has no URL in chat", async () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://test-deployment.convex.site");
+    vi.stubEnv("R2_BUCKET", "test-bucket");
+    vi.stubEnv("R2_ENDPOINT", "https://test-account.r2.cloudflarestorage.com");
+    vi.stubEnv("R2_ACCESS_KEY_ID", "test-access-key");
+    vi.stubEnv("R2_SECRET_ACCESS_KEY", "test-secret-key");
+    try {
+      const t = setup();
+      const { sessionId } = await broadcast(t);
+      const viewer = await signUp(t, "viewer_one");
+      const assetId = await t.run(async (ctx) => {
+        const id = await ctx.db.insert("media_assets", {
+          ownerId: viewer.userId,
+          kind: "image",
+          status: "ready",
+          r2Key: "images/avatar",
+          contentType: "image/jpeg",
+          size: 1000,
+          createdAt: Date.now(),
+        });
+        const profile = await ctx.db.query("profiles").withIndex("by_user", (q) => q.eq("userId", viewer.userId)).unique();
+        await ctx.db.patch("profiles", profile!._id, { avatarAssetId: id });
+        return id;
+      });
+      const sent = await send(viewer.as, sessionId, "hi");
+      expect(sent.avatarUrl).toBe(`https://test-deployment.convex.site/img/${assetId}`);
+      // The same asset later attached to a post: its /img/ URL now needs a token, so chat shows none.
+      await t.run(async (ctx) => {
+        const postId = await ctx.db.insert("posts", {
+          authorId: viewer.userId,
+          type: "image",
+          visibility: "followers",
+          status: "published",
+          createdAt: Date.now(),
+        });
+        await ctx.db.insert("post_media", { postId, assetId, order: 0 });
+      });
+      const view = await viewer.as.query(api.chat.listRecent, { sessionId });
+      expect(view!.messages[0]!.avatarUrl).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 test("cleanChatContent", () => {
   expect(cleanChatContent("  a\tb  ")).toBe("a b");
   expect(cleanChatContent("a\r\nb\rc")).toBe("a\nb\nc");
   expect(cleanChatContent("‮evil⁦")).toBe("evil");
   // Emoji joiners and variation selectors stay.
   expect(cleanChatContent("👩‍💻 ❤️")).toBe("👩‍💻 ❤️");
+});
+
+describe("chat content rules", () => {
+  test("blank lines collapse to one, whitespace around line breaks goes", () => {
+    expect(cleanChatContent("a\n\n\n\nb")).toBe("a\n\nb");
+    expect(cleanChatContent("a \n \n \n \n b")).toBe("a\n\nb");
+  });
+  test("at most 4 line breaks: the rest joins the last line with spaces", () => {
+    expect(cleanChatContent("1\n2\n3\n4\n5")).toBe("1\n2\n3\n4\n5");
+    expect(cleanChatContent("1\n2\n3\n4\n5\n6\n\n7")).toBe("1\n2\n3\n4\n5 6 7");
+  });
+  test("zero-width characters go, the emoji joiner stays", () => {
+    expect(cleanChatContent("a\u200Bb\u200Cc\u200Ed\u200Fe\u2060f\u2064g\uFEFF")).toBe("abcdefg");
+    expect(cleanChatContent("👨\u200D👩")).toBe("👨\u200D👩");
+  });
+  test("visible text: blank look-alikes don't count on their own", () => {
+    expect(hasVisibleText("\u2800\u3164\u115F\u1160\uFFA0\u200D\uFE0F")).toBe(false);
+    expect(hasVisibleText("\u2800a")).toBe(true);
+    expect(hasVisibleText("😀")).toBe(true);
+    expect(chatContentProblem("\u2800")).toBe("Write a message first.");
+    expect(chatContentProblem("ok")).toBeNull();
+  });
 });

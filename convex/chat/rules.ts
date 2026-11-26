@@ -8,15 +8,46 @@ export const CHAT_MESSAGE_MAX = 500;
 /** How many messages chat.listRecent returns: the newest, oldest first. */
 export const CHAT_RECENT_LIMIT = 50;
 
-// Control characters (Unicode Cc) except the newline that Shift+Enter types, and the
-// bidirectional embedding, override and isolate marks (they can make a message read
-// backwards or spill into the next line's direction). Tabs become a space first.
-// eslint-disable-next-line no-control-regex
-const STRIPPED = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/g;
+/** Most line breaks a message keeps: lines past the fifth join it, with spaces. */
+export const CHAT_LINE_BREAKS_MAX = 4;
 
-/** `raw` as it is stored: line breaks unified, tabs spaced, control characters removed, then trimmed. */
+// Control characters (Unicode Cc) except the newline that Shift+Enter types, the
+// bidirectional embedding, override and isolate marks (they can make a message read
+// backwards or spill into the next line's direction), and the zero-width characters
+// (spaces, non-joiner, direction marks, word joiner, invisible operators, BOM) that make
+// a message look empty or hide text. U+200D, the zero-width joiner, stays: emoji use it.
+// Tabs become a space first.
+// eslint-disable-next-line no-control-regex
+const STRIPPED = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+
+// What doesn't count as something to read on its own: whitespace, combining marks, the
+// emoji joiner and variation selectors, and characters drawn blank (Braille blank, the
+// Hangul fillers, the Mongolian vowel separator, the combining grapheme joiner).
+const NOT_VISIBLE = /[\s\p{M}\u034F\u115F\u1160\u180E\u200D\u2800\u3164\uFE00-\uFE0F\uFFA0]/gu;
+
+/**
+ * `raw` as it is stored: line breaks unified, tabs spaced, control and zero-width
+ * characters removed, space around line breaks dropped, blank lines collapsed to one,
+ * trimmed, and at most CHAT_LINE_BREAKS_MAX line breaks (later lines join the last one,
+ * with spaces), so one message can't flood the chat with empty lines.
+ */
 export function cleanChatContent(raw: string): string {
-  return raw.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(STRIPPED, "").trim();
+  const text = raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/\t/g, " ")
+    .replace(STRIPPED, "")
+    .replace(/[^\S\n]*\n[^\S\n]*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const lines = text.split("\n");
+  if (lines.length <= CHAT_LINE_BREAKS_MAX + 1) return text;
+  const rest = lines.slice(CHAT_LINE_BREAKS_MAX).filter((line) => line !== "");
+  return [...lines.slice(0, CHAT_LINE_BREAKS_MAX), rest.join(" ")].join("\n");
+}
+
+/** Whether `content` has anything to read: not only blanks, marks or joiners. */
+export function hasVisibleText(content: string): boolean {
+  return content.replace(NOT_VISIBLE, "") !== "";
 }
 
 /** Characters in a cleaned message. */
@@ -26,7 +57,7 @@ export function chatContentLength(content: string): number {
 
 /** Why `content` (already cleaned) can't be sent, or null when it can. */
 export function chatContentProblem(content: string): string | null {
-  if (content === "") return "Write a message first.";
+  if (!hasVisibleText(content)) return "Write a message first.";
   if (chatContentLength(content) > CHAT_MESSAGE_MAX) return `Messages can be up to ${CHAT_MESSAGE_MAX} characters.`;
   return null;
 }

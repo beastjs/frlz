@@ -81,6 +81,7 @@ export const servableImage = internalQuery({
       .first();
     if (attachment === null) {
       // A restricted broadcast's thumbnail (live/thumbnails.ts) needs its token too.
+      // media/publicImage.ts `isPublicImage` mirrors this branch for copied avatar IDs.
       if (!(await thumbnailNeedsToken(ctx, assetId))) return { key, cache: "public" };
       return (await isPostImageToken(assetId, args.token)) ? { key, cache: "private" } : null;
     }

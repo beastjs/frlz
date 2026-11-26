@@ -29,8 +29,21 @@ import { rateLimiter } from "./lib/rateLimits";
 import { hiddenAuthors, isFollowing } from "./lib/visibility";
 import { sessionAccess } from "./live/access";
 import { isFinal } from "./live/status";
-import { imageUrl } from "./media/assets";
+import { publicImageUrl } from "./media/publicImage";
 import { profileForUser } from "./profiles/view";
+
+/** Whether an author's account is active (not suspended or deleted), read once per author for one call. */
+function activeAuthors(ctx: QueryCtx): (userId: Id<"users">) => Promise<boolean> {
+  const cache = new Map<Id<"users">, Promise<boolean>>();
+  return (userId) => {
+    let active = cache.get(userId);
+    if (active === undefined) {
+      active = ctx.db.get("users", userId).then((user) => user !== null && user.status === "active");
+      cache.set(userId, active);
+    }
+    return active;
+  };
+}
 
 /** Rows read at most per listRecent call, removed and hidden ones included: bounds a chat full of them. */
 const RECENT_SCAN_MAX = CHAT_RECENT_LIMIT * 4;
@@ -50,14 +63,18 @@ async function roleIn(ctx: QueryCtx, session: Doc<"live_stream_sessions">, userI
   return (await isModerator(ctx, session.creatorId, userId)) ? "moderator" : "viewer";
 }
 
-/** Each author's avatar URL, resolved once per author for one call. */
+/**
+ * Each author's avatar URL, resolved once per asset for one call. The asset ID was copied
+ * when the message was sent, so it is shown only while it is still a public image
+ * (not since attached to a post or made a restricted thumbnail): never a broken image.
+ */
 function avatarUrls(ctx: QueryCtx): (assetId: Id<"media_assets"> | undefined) => Promise<string | null> {
   const cache = new Map<Id<"media_assets">, Promise<string | null>>();
   return (assetId) => {
     if (assetId === undefined) return Promise.resolve(null);
     let url = cache.get(assetId);
     if (url === undefined) {
-      url = imageUrl(ctx, assetId);
+      url = publicImageUrl(ctx, assetId);
       cache.set(assetId, url);
     }
     return url;
@@ -147,8 +164,8 @@ export const send = mutation({
 
 /**
  * A broadcast's chat: the newest CHAT_RECENT_LIMIT messages, oldest first, with the
- * chat's settings and who you are in it. Removed messages and ones by authors blocked
- * either way with you, or muted by you, are left out. An ended broadcast keeps its last
+ * chat's settings and who you are in it. Removed messages, ones by suspended or deleted
+ * accounts, and ones by authors blocked either way with you, or muted by you, are left out. An ended broadcast keeps its last
  * messages, read-only (`state: "ended"`). Null without watch access, however it is
  * denied. Public.
  */
@@ -163,6 +180,7 @@ export const listRecent = query({
     if (access.kind !== "granted") return null;
 
     const isHidden = hiddenAuthors(ctx, viewerId);
+    const isActive = activeAuthors(ctx);
     const shown: Doc<"live_stream_chat_messages">[] = [];
     let scanned = 0;
     const newestFirst = ctx.db
@@ -171,7 +189,7 @@ export const listRecent = query({
       .order("desc");
     for await (const row of newestFirst) {
       if (++scanned > RECENT_SCAN_MAX || shown.length === CHAT_RECENT_LIMIT) break;
-      if (row.deletedAt !== undefined || (await isHidden(row.userId))) continue;
+      if (row.deletedAt !== undefined || !(await isActive(row.userId)) || (await isHidden(row.userId))) continue;
       shown.push(row);
     }
     shown.reverse();
@@ -196,8 +214,8 @@ export const listRecent = query({
 /**
  * Removes a message (soft: `deletedAt`, `deletedBy`); it leaves everyone's chat. The
  * broadcast's creator or a channel moderator only, also after the broadcast ended.
- * Removing again changes nothing. NOT_FOUND when the message is missing or you can't
- * watch its broadcast; FORBIDDEN for anyone else.
+ * Removing again changes nothing. NOT_FOUND when the message is missing, already removed
+ * (to anyone who can't remove), or you can't watch its broadcast; FORBIDDEN for anyone else.
  */
 export const remove = mutation({
   args: { messageId: v.id("live_stream_chat_messages") },
@@ -210,8 +228,10 @@ export const remove = mutation({
     const access = await sessionAccess(ctx, user, session);
     if (access.kind !== "granted") return fail("NOT_FOUND");
     const role = await roleIn(ctx, session, user._id);
-    if (role !== "creator" && role !== "moderator") return fail("FORBIDDEN");
-    if (message.deletedAt !== undefined) return null;
+    const moderates = role === "creator" || role === "moderator";
+    // A removed message is gone for everyone else (NOT_FOUND); removing it again is a no-op.
+    if (message.deletedAt !== undefined) return moderates ? null : fail("NOT_FOUND");
+    if (!moderates) return fail("FORBIDDEN");
     await ctx.db.patch("live_stream_chat_messages", message._id, { deletedAt: Date.now(), deletedBy: user._id });
     return null;
   },

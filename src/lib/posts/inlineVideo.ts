@@ -1,4 +1,4 @@
-// Pure rules for a video post's card (InlineVideo.btsx): how tall it is, whether it may
+// Pure rules for a video post's card (components/posts/PostVideo.btsx): how tall it is, whether it may
 // play by itself, and the "one video plays at a time" coordinator. The server decides who
 // may play it (posts.getVideoPlayback); nothing here sees a playback ID.
 import type { PostStatus } from '../../../convex/lib/validators'
@@ -6,8 +6,15 @@ import type { PostStatus } from '../../../convex/lib/validators'
 /** Share of the card that must be on screen for a muted video to play by itself. */
 export const AUTOPLAY_VISIBLE_SHARE = 0.5
 
-/** How near the viewport a card must come before it asks for playback tokens. */
+/** How near the viewport a card must come before it asks for playback tokens and mounts its player. */
 export const TOKEN_ROOT_MARGIN = '600px 0px'
+
+/**
+ * Beyond this (two viewport heights above or below) a card unmounts its player and stops
+ * refreshing tokens, so a long feed never holds more than a few players. Wider than
+ * TOKEN_ROOT_MARGIN, so a card near the edge doesn't mount and unmount over and over.
+ */
+export const PLAYER_KEEP_MARGIN = '200% 0px'
 
 /** The tallest a card gets (portrait videos letterbox inside it) and the widest. */
 const MIN_CARD_RATIO = 4 / 5
@@ -67,6 +74,11 @@ export function createPlaybackCoordinator<P extends PausablePlayer>() {
     },
     isActive(player: P): boolean {
       return active === player
+    },
+    /** Pauses whatever is playing (a dialog opened over the feed). */
+    pauseAll(): void {
+      active?.pause()
+      active = null
     },
   }
 }

@@ -37,6 +37,8 @@ export function playerAttributes(opts: {
   holdAutoplay?: boolean
   /** Play again from the start at the end (a video post's card). */
   loop?: boolean
+  /** How much to load before playing; unset leaves the player's default. */
+  preload?: 'none' | 'metadata' | 'auto'
 }): Record<string, string | null> {
   return {
     'stream-type': opts.streamType,
@@ -46,6 +48,7 @@ export function playerAttributes(opts: {
     autoplay: opts.streamType === 'live' && opts.holdAutoplay !== true ? 'any' : null,
     playsinline: '',
     loop: opts.loop === true ? '' : null,
+    preload: opts.preload ?? null,
     'disable-cookies': '',
     'playback-token': opts.tokens?.playback ?? null,
     'thumbnail-token': opts.tokens?.thumbnail ?? null,

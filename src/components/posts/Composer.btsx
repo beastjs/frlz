@@ -37,6 +37,7 @@ import { putWithProgress, uploadErrorMessage, uploadImage } from '@/lib/media/im
 import { isVideoFile, uploadVideo, videoUploadErrorMessage } from '@/lib/media/videoUpload'
 import { shake } from '@/lib/motion'
 import { acceptImageFiles, composerImagesReducer, composerSummary, composerVideoReducer, draftNeedsReset, pickVideoProblem, postErrorMessage, uploadProgressLabel } from '@/lib/posts/composer'
+import { inlineVideoPlayback } from '@/lib/posts/inlineVideo'
 import { postPath } from '@/lib/posts/paths'
 import { ONBOARDING_PATH } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
@@ -75,7 +76,7 @@ setup
   const previews = useRef(new Map<string, string>())
   // The video upload in flight (or finished but not yet posted): to stop it and, once Convex
   // has made it, to tell the server it was cancelled.
-  const videoUpload = useRef<{ key: string; controller: AbortController; assetId: Id<'media_assets'> | null; previewUrl: string } | null>(null)
+  const videoUpload = useRef<{ key: string; controller: AbortController; assetId: Id<'media_assets'> | null; previewUrl: string; cancelOnStart: boolean } | null>(null)
   const createVideoUpload = useAction(api.media.createVideoUpload)
   const cancelVideoUpload = useAction(api.media.cancelVideoUpload)
   const createUploadUrl = useMutation(api.media.createImageUploadUrl)
@@ -122,7 +123,7 @@ setup
     const key = crypto.randomUUID()
     const controller = new AbortController()
     const previewUrl = URL.createObjectURL(file)
-    const current = { key, controller, assetId: null as Id<'media_assets'> | null, previewUrl }
+    const current = { key, controller, assetId: null as Id<'media_assets'> | null, previewUrl, cancelOnStart: true }
     videoUpload.current = current
     dispatchVideo({ type: 'pick', key, previewUrl })
     uploadVideo(
@@ -132,6 +133,12 @@ setup
         signal: controller.signal,
         onStarted: (assetId) => {
           current.assetId = assetId
+          // Cancelled while Convex was still making the upload: cancel it there too, so no
+          // pending asset or open Mux upload is left behind.
+          if (controller.signal.aborted) {
+            if (current.cancelOnStart) void cancelVideoUpload({ assetId }).catch(() => {})
+            return
+          }
           dispatchVideo({ type: 'started', key, assetId })
         },
         onProgress: (progress) => dispatchVideo({ type: 'progress', key, progress }),
@@ -153,11 +160,12 @@ setup
     const current = videoUpload.current
     videoUpload.current = null
     if (current !== null) {
+      const tellServer = opts.posted !== true && opts.tellServer !== false
+      // If Convex hasn't answered yet, onStarted cancels it there once it does.
+      current.cancelOnStart = tellServer
       current.controller.abort()
       URL.revokeObjectURL(current.previewUrl)
-      if (opts.posted !== true && opts.tellServer !== false && current.assetId !== null) {
-        void cancelVideoUpload({ assetId: current.assetId }).catch(() => {})
-      }
+      if (tellServer && current.assetId !== null) void cancelVideoUpload({ assetId: current.assetId }).catch(() => {})
     }
     setNotice(null)
     dispatchVideo({ type: 'clear' })
@@ -210,6 +218,11 @@ setup
     setText('')
     setNotice(null)
   }
+
+  // A video playing in the feed pauses when the dialog opens over it.
+  useEffect(() => {
+    if (open) inlineVideoPlayback.pauseAll()
+  }, [open])
 
   // Another account, or nobody: the draft (text, images, uploads, audience) goes, and
   // an open dialog closes. The first account to appear just takes the empty draft over.

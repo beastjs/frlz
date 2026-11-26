@@ -60,7 +60,10 @@ export function usePlaybackTokensFor(target: string | null, fetchTokens: () => P
     }
   }, [target])
 
-  const current = target !== null && state?.for === target ? state : null
+  // A set kept from an earlier mount of the same target (a video card that unmounted its
+  // player far away) is used only while it is still valid; otherwise the fresh fetch decides.
+  const current =
+    target !== null && state?.for === target && (state.value === null || state.value.expiresAt > Date.now()) ? state : null
   return { value: current?.value ?? null, error: current?.error ?? null }
 }
 

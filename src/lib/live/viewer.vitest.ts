@@ -112,6 +112,14 @@ describe('playerAttributes for an inline video (Task 16)', () => {
     expect(playerAttributes(base).loop).toBeNull()
     expect(Object.keys(playerAttributes({ ...base, loop: true })).at(-1)).toBe('playback-id')
   })
+
+  test('preload is set only when asked (none until the card is in view)', async () => {
+    const { playerAttributes } = await import('./muxPlayer')
+    const base = { playbackId: 'pb', streamType: 'on-demand' as const, title: 'T', accentColor: null, tokens: null }
+    expect(playerAttributes({ ...base, preload: 'none' }).preload).toBe('none')
+    expect(playerAttributes({ ...base, preload: 'auto' }).preload).toBe('auto')
+    expect(playerAttributes(base).preload).toBeNull()
+  })
 })
 
 describe('playbackErrorMessage', () => {

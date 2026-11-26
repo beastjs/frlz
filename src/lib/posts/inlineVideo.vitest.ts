@@ -53,4 +53,16 @@ describe('createPlaybackCoordinator', () => {
     expect(b.paused).toBe(0)
     expect(coordinator.isActive(a)).toBe(true)
   })
+
+  test('pauseAll pauses the one playing and forgets it', () => {
+    const coordinator = createPlaybackCoordinator()
+    const a = player()
+    coordinator.pauseAll()
+    coordinator.claim(a)
+    coordinator.pauseAll()
+    expect(a.paused).toBe(1)
+    expect(coordinator.isActive(a)).toBe(false)
+    coordinator.pauseAll()
+    expect(a.paused).toBe(1)
+  })
 })

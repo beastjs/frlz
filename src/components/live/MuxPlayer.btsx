@@ -11,6 +11,9 @@ module
     tokens: MuxPlayerTokens
     /** Loop at the end (a video post's card). */
     loop?: boolean
+    /** How much media to load ahead (a video post's card: `none` until it is in view). */
+    preload?: 'none' | 'metadata' | 'auto'
+
     /** The <mux-player> element once it exists, then null when it goes: for a caller that plays, pauses or mutes it. */
     onPlayer?: (element: HTMLElement | null) => void
   }
@@ -25,7 +28,7 @@ import { loadMuxPlayer, playerAttributes, resumeAfterTokenSwap } from '@/lib/liv
 // playback ID). A new playback ID or stream type makes a fresh player; fresh tokens are
 // set on the running one, which then resumes where it was. Leaving the page (or losing access, which unmounts this)
 // removes it, so playback stops at once.
-props { playbackId, streamType, title, tokens, loop = false, onPlayer }: MuxPlayerProps
+props { playbackId, streamType, title, tokens, loop = false, preload, onPlayer }: MuxPlayerProps
 
 setup
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -37,7 +40,7 @@ setup
   // The latest props, read when the player is made and whenever tokens are refreshed.
   const apply = useEffectEvent((element: HTMLElement, holdAutoplay = false) => {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--live').trim()
-    const attrs = playerAttributes({ playbackId, streamType, title, accentColor: accent === '' ? null : accent, tokens, holdAutoplay, loop })
+    const attrs = playerAttributes({ playbackId, streamType, title, accentColor: accent === '' ? null : accent, tokens, holdAutoplay, loop, preload })
     for (const [name, value] of Object.entries(attrs)) {
       if (value === null) element.removeAttribute(name)
       else if (element.getAttribute(name) !== value) element.setAttribute(name, value)
@@ -92,7 +95,7 @@ setup
     element.addEventListener('loadedmetadata', resume, { once: true })
     apply(element, plan.holdAutoplay)
     return () => element.removeEventListener('loadedmetadata', resume)
-  }, [tokens, title])
+  }, [tokens, title, preload])
 
 div(className='relative size-full')
   div(ref={hostRef} className='size-full')

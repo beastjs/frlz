@@ -126,6 +126,25 @@ describe('uploadVideo', () => {
   })
 })
 
+describe('cancelled while the upload is being made', () => {
+  test('onStarted still names the asset (so it can be cancelled on the server), and nothing is sent', async () => {
+    const chunks = fakeChunks()
+    const controller = new AbortController()
+    let finishCreate: (value: { assetId: Id<'media_assets'>; uploadUrl: string }) => void = () => {}
+    const started: Id<'media_assets'>[] = []
+    const done = uploadVideo(
+      file(),
+      { origin: 'o', createUpload: () => new Promise((resolve) => (finishCreate = resolve)), loadChunks: async () => chunks.createUpload },
+      { signal: controller.signal, onStarted: (assetId) => started.push(assetId) },
+    )
+    controller.abort()
+    finishCreate({ assetId: ASSET, uploadUrl: 'u' })
+    await expect(done).rejects.toBeInstanceOf(VideoUploadCancelled)
+    expect(started).toEqual([ASSET])
+    expect(chunks.state.options).toBeNull()
+  })
+})
+
 describe('videoUploadErrorMessage', () => {
   test("uses the server's words for VALIDATION, and a fallback otherwise", () => {
     expect(videoUploadErrorMessage(new ConvexError({ code: 'VALIDATION', message: "Video uploads aren't allowed from this site." }))).toBe(

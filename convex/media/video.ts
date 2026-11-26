@@ -204,7 +204,7 @@ function readyFieldsOf(data: Record<string, unknown>): Partial<Doc<"media_assets
 /**
  * A `video.asset.*` event for an uploaded video. `ready` with a signed playback ID makes
  * it `ready` and publishes its post; `errored` (or a `ready` with no signed ID, which this
- * app never asks for) fails both. A failed video stays failed.
+ * app never asks for) fails both. A failed video stays failed, and a ready one stays ready.
  */
 export async function processVideoAssetEvent(
   ctx: MutationCtx,
@@ -217,6 +217,9 @@ export async function processVideoAssetEvent(
   const idPatch = muxAssetId !== undefined && asset.muxAssetId === undefined ? { muxAssetId } : {};
 
   if (type === "video.asset.errored") {
+    // A ready video stays ready: its post is published and plays. An `errored` after
+    // `ready` is out of date, and the processor logs it (with its event ID) as no_change.
+    if (asset.status === "ready") return "no_change";
     if (Object.keys(idPatch).length > 0) await ctx.db.patch("media_assets", asset._id, idPatch);
     return (await failVideo(ctx, asset)) ? "applied" : "no_change";
   }

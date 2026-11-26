@@ -414,6 +414,38 @@ describe("video posts", () => {
     expect(await ana.as.query(api.posts.get, { postId })).toBeNull();
   });
 
+  test("errored after ready leaves the published video alone", async () => {
+    const t = setup();
+    const { ana, ben } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    await muxFinishes(t, assetId, uploadId);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errored = assetEvent("errored", assetId, { uploadId });
+    await deliver(t, errored);
+
+    expect((await assetRow(t, assetId)).status).toBe("ready");
+    expect((await postRow(t, postId)).status).toBe("published");
+    expect((await ben.as.action(api.posts.getVideoPlayback, { postId })).playbackId).toBe(PLAYBACK_ID);
+    const rows = await t.run((ctx) => ctx.db.query("webhook_events").collect());
+    expect(rows.find((row) => row.eventId === errored.id)?.outcome).toBe("no_change");
+    expect(log.mock.calls.map((call) => call.join(" ")).join("\n")).toContain(errored.id);
+  });
+
+  test("asset_created after ready changes nothing", async () => {
+    const t = setup();
+    const { ana, ben } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    await muxFinishes(t, assetId, uploadId);
+    const before = await assetRow(t, assetId);
+    await deliver(t, uploadEvent("asset_created", uploadId, assetId, { muxAssetId: MUX_ASSET }));
+    await deliver(t, assetEvent("created", assetId, { uploadId }));
+
+    expect(await assetRow(t, assetId)).toEqual(before);
+    expect((await postRow(t, postId)).status).toBe("published");
+    expect(await feedRows(t, ben.userId)).toEqual([postId]);
+    expect(await ana.as.query(api.posts.count, { userId: ana.userId })).toBe(1);
+  });
+
   test("upload errored marks the post failed", async () => {
     const t = setup();
     const { ana } = await people(t);

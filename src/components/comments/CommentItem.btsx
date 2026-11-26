@@ -1,0 +1,185 @@
+module
+  import type { CommentView } from '../../../convex/comments/types'
+
+  export interface CommentItemProps {
+    comment: CommentView
+    /** Your comment on its way to the server: shown dimmed, with nothing to press yet. */
+    pending?: boolean
+    signedIn: boolean
+    /** Where "Sign in" comes back to. */
+    signInHref: string
+    /** Reply pressed: opens the reply box of this comment's thread. */
+    onReply: (comment: CommentView) => void
+    /** After you delete it. */
+    onDeleted: (comment: CommentView) => void
+  }
+
+  // Small actions under a comment, 32 px to the eye and 44 px to the finger (::after).
+  // Press feedback is a 150 ms scale to 0.95; reduced motion keeps the colour change.
+  const ACTION_CLASS = 'relative inline-flex h-8 min-w-8 select-none items-center justify-center gap-1 rounded-full px-2 text-[13px] text-muted-foreground outline-none transition-[transform,color,background-color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-95 motion-reduce:active:scale-100'
+  const MENU_TRIGGER_CLASS = 'relative -my-1 ml-auto grid size-7 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none transition-[transform,background-color,color] duration-150 ease-out after:absolute after:-inset-2 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground motion-reduce:active:scale-100'
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
+import { Menu } from '@octanejs/base-ui/menu'
+import { api } from '../../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import PostText from '@/components/posts/PostText.btsx'
+import { LEAVING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
+import { useNow } from '@/lib/clock'
+import { likeButtonLabel } from '@/lib/comments/comments'
+import { useCommentLike } from '@/lib/comments/useCommentActions'
+import { useMutation } from '@/lib/convex/hooks'
+import { countLabel } from '@/lib/graph/follow'
+import { popIn, rollCount } from '@/lib/motion'
+import { fullPostTime, relativePostTime } from '@/lib/posts/time'
+import { profilePath } from '@/lib/profile/paths'
+import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+
+// One comment: who wrote it and when, its text (mentions and hashtags linked), then Like
+// and Reply. Its author and the post's author get a ⋯ menu with Delete (asked first);
+// the post's author can also pin it to the top. A like answers at once and goes back if
+// the server says no. A deleted comment that still has replies reads "Comment deleted".
+props { comment, pending = false, signedIn, signInHref, onReply, onDeleted }: CommentItemProps
+
+setup
+  const now = useNow()
+  const like = useCommentLike(comment)
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const remove = useMutation(api.comments.remove)
+  const pin = useMutation(api.comments.pin)
+  const unpin = useMutation(api.comments.unpin)
+  const author = comment.author
+  const isReply = comment.parentId !== null
+  const hasMenu = !pending && (comment.canDelete || comment.canPin)
+  const likeRef = useRef<HTMLButtonElement | null>(null)
+  const countRef = useRef<HTMLSpanElement | null>(null)
+  const previous = useRef({ liked: like.liked, count: like.count })
+
+  // The heart pops in when it changes (never on mount); the count rolls the way it moved.
+  useLayoutEffect(() => {
+    if (previous.current.liked !== like.liked) popIn(likeRef.current?.firstElementChild ?? null)
+  }, [like.liked])
+  useEffect(() => {
+    const before = previous.current.count
+    previous.current = { liked: like.liked, count: like.count }
+    if (before !== like.count) rollCount(countRef.current, like.count > before ? 1 : -1)
+  }, [like.count, like.liked])
+
+  const handleDelete = async () => {
+    if (deleting) return
+    setDeleting(true)
+    setConfirming(false)
+    setLeaving(true)
+    try {
+      await remove({ commentId: comment.commentId })
+      toast.success('Comment deleted')
+      onDeleted(comment)
+    } catch (error) {
+      setLeaving(false)
+      toast.error(error)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const togglePin = async () => {
+    try {
+      if (comment.pinned) {
+        await unpin({ commentId: comment.commentId })
+        toast.success('Comment unpinned')
+      } else {
+        await pin({ commentId: comment.commentId })
+        toast.success('Pinned to the top')
+      }
+    } catch (error) {
+      toast.error(error)
+    }
+  }
+
+div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
+  div(className='min-h-0 overflow-hidden')
+    if comment.deleted || author === null
+      p(className={['py-2 text-sm italic text-muted-foreground', isReply ? 'pl-11' : 'pl-[52px]']}) Comment deleted
+    else
+      article(
+        ~ aria-label={`Comment by ${author.displayName}`}
+        ~ aria-busy={pending || undefined}
+        ~ className={cn('flex gap-3 py-2 transition-opacity duration-150 ease-out', pending && 'opacity-60')}
+        ~ )
+        Link(href={profilePath(author.username)} className='h-fit shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background' aria-label={author.displayName})
+          Avatar(src={author.avatarUrl} name={author.displayName} size={isReply ? 'sm' : 'md'} decorative={true})
+        div(className='min-w-0 flex-1')
+          if comment.pinned
+            p(className='mb-0.5 flex items-center gap-1 text-xs font-medium text-muted-foreground')
+              Icon(name='pin' size={12})
+              | Pinned
+          div(className='flex min-w-0 items-center gap-1 text-sm leading-5')
+            Link(href={profilePath(author.username)} className='flex min-w-0 items-center gap-1 rounded-[2px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent')
+              span(className='truncate font-semibold') #{author.displayName}
+              if author.verified
+                span(className='shrink-0 text-accent')
+                  Icon(name='badge-check' size={14} label='Verified')
+            span(aria-hidden={true} className='shrink-0 text-muted-foreground') ·
+            if pending
+              span(className='shrink-0 text-muted-foreground') Sending…
+            else
+              time(dateTime={new Date(comment.createdAt).toISOString()} title={fullPostTime(comment.createdAt)} className='shrink-0 text-muted-foreground') #{relativePostTime(comment.createdAt, now)}
+            if hasMenu
+              Menu.Root
+                Menu.Trigger(className={MENU_TRIGGER_CLASS} aria-label='Comment options')
+                  Icon(name='ellipsis' size={16})
+                Menu.Portal
+                  Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
+                    Menu.Popup(className={MENU_POPUP_CLASS})
+                      if comment.canPin
+                        Menu.Item(className={MENU_ITEM_CLASS} onClick={togglePin})
+                          Icon(name='pin' size={16})
+                          | #{comment.pinned ? 'Unpin' : 'Pin to top'}
+                      if comment.canDelete
+                        Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirming(true)})
+                          Icon(name='trash' size={16})
+                          | Delete
+          div(className='mt-0.5')
+            PostText(text={comment.text ?? ''})
+          if !pending
+            div(className='-ml-2 mt-0.5 flex items-center gap-1')
+              if signedIn
+                fragment
+                  button(
+                    ~ ref={likeRef}
+                    ~ type='button'
+                    ~ className={cn(ACTION_CLASS, like.liked && 'text-accent hover:text-accent')}
+                    ~ aria-pressed={like.liked}
+                    ~ aria-label={likeButtonLabel(like.liked, like.count)}
+                    ~ title={like.liked ? 'Unlike' : 'Like'}
+                    ~ onClick={like.toggle}
+                    ~ )
+                    each liked in [like.liked] key String(liked)
+                      span(aria-hidden={true} className='grid size-4 place-items-center')
+                        Icon(name={liked ? 'heart-filled' : 'heart'} size={15})
+                    span(className='inline-flex overflow-hidden')
+                      span(ref={countRef} aria-hidden={true} className='inline-block min-w-[1ch] tabular-nums') #{like.count === 0 ? '' : countLabel(like.count)}
+                  button(type='button' className={ACTION_CLASS} onClick={() => onReply(comment)}) Reply
+              else
+                fragment
+                  Link(href={signInHref} className={ACTION_CLASS} aria-label={likeButtonLabel(false, like.count).replace(/^Like comment/, 'Sign in to like')})
+                    Icon(name='heart' size={15})
+                    span(aria-hidden={true} className='tabular-nums') #{like.count === 0 ? '' : countLabel(like.count)}
+                  Link(href={signInHref} className={ACTION_CLASS} aria-label='Sign in to reply') Reply
+  if hasMenu && comment.canDelete
+    ConfirmDialog(
+      ~ open={confirming}
+      ~ onOpenChange={setConfirming}
+      ~ title='Delete this comment?'
+      ~ description={isReply || comment.replies === 0 ? "It disappears from the conversation. This can't be undone." : "Its replies stay, under “Comment deleted”. This can't be undone."}
+      ~ confirmLabel='Delete'
+      ~ tone='danger'
+      ~ pending={deleting}
+      ~ onConfirm={handleDelete}
+      ~ )

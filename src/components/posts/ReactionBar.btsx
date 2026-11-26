@@ -2,9 +2,12 @@ module
   import type { PostView } from '../../../convex/posts/types'
 
   export interface ReactionBarProps {
+    /** The post the bar acts on: for a repost card, its original. */
     post: PostView
     /** The post page: also shows which reactions it has. */
     expanded?: boolean
+    /** The post page's comment button moves to the comment box instead of linking to the page. */
+    onComment?: () => void
   }
 
   // Icon buttons: 36 px to the eye, 44 px to the finger (::after). Press feedback is a
@@ -31,9 +34,12 @@ import Link from '@/components/ui/Link.btsx'
 import { signInPath } from '@/lib/auth/guard'
 import { useQuery } from '@/lib/convex/hooks'
 import { countLabel } from '@/lib/graph/follow'
+import { commentCountLabel } from '@/lib/comments/comments'
 import { popIn, rollCount } from '@/lib/motion'
+import { postPath } from '@/lib/posts/paths'
+import { repostAvailability, repostButtonLabel } from '@/lib/posts/reposts'
 import { REACTIONS, reactionBreakdown, reactionButtonLabel, reactionCountLabel, reactionMeta, tapReaction, type ReactionType } from '@/lib/posts/reactions'
-import { useBookmark, useReaction } from '@/lib/posts/usePostActions'
+import { useBookmark, useReaction, useRepost } from '@/lib/posts/usePostActions'
 import { radioIndexAfterKey } from '@/lib/posts/picker'
 import { useReactionPicker } from '@/lib/posts/useReactionPicker'
 import { useRoute } from '@/lib/router'
@@ -44,9 +50,11 @@ import { useSession } from '@/stores/session'
 // the bar previews the six reactions without moving focus, holding a finger on Like opens
 // them, and so does the smiley button, by click, keyboard or screen reader: a menu of six
 // radio items, arrows to move, Enter to pick, Escape to close), the live total, and save it
-// for later. Both answer a tap at once and go back if the server says no (a toast says
-// why). Signed out, they lead to sign in.
-props { post, expanded = false }: ReactionBarProps
+// for later. Between them, the comment count (to the post page's thread) and repost
+// (only public posts on public accounts; pressed again, it undoes). Like, repost and save
+// answer a tap at once and go back if the server says no (a toast says why). Signed out,
+// they lead to sign in.
+props { post, expanded = false, onComment }: ReactionBarProps
 
 setup
   const { me } = useSession()
@@ -55,27 +63,35 @@ setup
   const signIn = signInPath(path + search)
   const reaction = useReaction(post)
   const bookmark = useBookmark(post)
+  const repost = useRepost(post)
+  const repostable = repostAvailability(post)
+  const commentsHref = `${postPath(post.postId)}#comments`
+  const commentLabel = commentCountLabel(post.counts.comments)
   const picker = useReactionPicker()
   const barRef = useRef<HTMLDivElement | null>(null)
   const pickerRef = useRef<HTMLDivElement | null>(null)
   const likeRef = useRef<HTMLButtonElement | null>(null)
   const bookmarkRef = useRef<HTMLButtonElement | null>(null)
+  const repostRef = useRef<HTMLButtonElement | null>(null)
+  const repostCountRef = useRef<HTMLSpanElement | null>(null)
+  const previousReposts = useRef(repost.count)
   const checkedIndex = Math.max(0, REACTIONS.findIndex((option) => option.type === reaction.reaction))
   const countRef = useRef<HTMLSpanElement | null>(null)
   const previousCount = useRef(reaction.count)
   const shown = reaction.reaction === null ? null : reactionMeta(reaction.reaction)
   const glyphKey = reaction.reaction ?? 'none'
-  const glyphs = useRef({ reaction: glyphKey, bookmarked: bookmark.bookmarked })
+  const glyphs = useRef({ reaction: glyphKey, bookmarked: bookmark.bookmarked, reposted: repost.reposted })
   const summary = useQuery(api.reactions.summary, expanded ? { postId: post.postId } : 'skip')
   const breakdown = summary == null ? [] : reactionBreakdown(summary.byType)
 
   // Before paint, so the new glyph never shows a frame at full size first.
   useLayoutEffect(() => {
     const before = glyphs.current
-    glyphs.current = { reaction: glyphKey, bookmarked: bookmark.bookmarked }
+    glyphs.current = { reaction: glyphKey, bookmarked: bookmark.bookmarked, reposted: repost.reposted }
     if (before.reaction !== glyphKey) popIn(likeRef.current?.firstElementChild ?? null)
     if (before.bookmarked !== bookmark.bookmarked) popIn(bookmarkRef.current?.firstElementChild ?? null)
-  }, [glyphKey, bookmark.bookmarked])
+    if (before.reposted !== repost.reposted) popIn(repostRef.current?.firstElementChild ?? null)
+  }, [glyphKey, bookmark.bookmarked, repost.reposted])
 
   // The total rolls in from the direction it moved, on your tap or someone else's.
   useEffect(() => {
@@ -83,6 +99,12 @@ setup
     previousCount.current = reaction.count
     if (before !== reaction.count) rollCount(countRef.current, reaction.count > before ? 1 : -1)
   }, [reaction.count])
+
+  useEffect(() => {
+    const before = previousReposts.current
+    previousReposts.current = repost.count
+    if (before !== repost.count) rollCount(repostCountRef.current, repost.count > before ? 1 : -1)
+  }, [repost.count])
 
   const handleTap = () => {
     if (picker.consumeLongPress()) return
@@ -118,7 +140,7 @@ setup
     pickerItems()[checkedIndex]?.focus()
   }, [picker.openedBy])
 
-div(className='mt-2 flex items-center')
+div(className='mt-2 flex flex-wrap items-center')
   div(
     ~ ref={barRef}
     ~ role='group'
@@ -184,8 +206,44 @@ div(className='mt-2 flex items-center')
         span(aria-hidden={true} className={GLYPH_CLASS})
           Icon(name='thumbs-up' size={18})
         span(aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
+  if onComment
+    button(type='button' className={ACTION_CLASS} aria-label={commentLabel} title='Comment' onClick={onComment})
+      span(aria-hidden={true} className={GLYPH_CLASS})
+        Icon(name='message-circle' size={18})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{post.counts.comments === 0 ? '' : countLabel(post.counts.comments)}
+  else
+    Link(href={commentsHref} className={ACTION_CLASS} aria-label={commentLabel} title='Comment')
+      span(aria-hidden={true} className={GLYPH_CLASS})
+        Icon(name='message-circle' size={18})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{post.counts.comments === 0 ? '' : countLabel(post.counts.comments)}
+  if !repostable.allowed
+    // Not a disabled button: a disabled one can't be focused, and its tooltip wouldn't say why.
+    span(role='button' tabIndex={0} aria-disabled={true} aria-label={`Repost, ${repostable.reason}`} title={repostable.reason ?? undefined} className={cn(ACTION_CLASS, 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground active:scale-100')})
+      span(aria-hidden={true} className={GLYPH_CLASS})
+        Icon(name='repeat-2' size={18})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
+  elseif signedIn
+    button(
+      ~ ref={repostRef}
+      ~ type='button'
+      ~ className={cn(ACTION_CLASS, repost.reposted && 'text-accent hover:text-accent')}
+      ~ aria-pressed={repost.reposted}
+      ~ aria-label={repostButtonLabel(repost.reposted, repost.count)}
+      ~ title={repost.reposted ? 'Undo repost' : 'Repost'}
+      ~ onClick={repost.toggle}
+      ~ )
+      each on in [repost.reposted] key String(on)
+        span(aria-hidden={true} className={GLYPH_CLASS})
+          Icon(name='repeat-2' size={18})
+      span(className='inline-flex overflow-hidden')
+        span(ref={repostCountRef} aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
+  else
+    Link(href={signIn} className={ACTION_CLASS} aria-label={repostButtonLabel(false, repost.count).replace(/^Repost/, 'Sign in to repost')})
+      span(aria-hidden={true} className={GLYPH_CLASS})
+        Icon(name='repeat-2' size={18})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
   if breakdown.length > 0
-    ul(aria-label='Reactions by type' className='ml-2 flex items-center gap-2 text-xs text-muted-foreground')
+    ul(aria-label='Reactions by type' className='order-last mt-1 flex w-full items-center gap-2 text-xs text-muted-foreground')
       each item in breakdown key item.type
         li(className='flex items-center gap-1' title={item.label})
           span(aria-hidden={true}) #{item.emoji}

@@ -9,15 +9,19 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { useMutation } from '../convex/hooks'
 import { toast } from '../toast'
 import { latestPress, shownReactionCount, type ReactionType } from './reactions'
+import { shownRepostCount } from './reposts'
 
 interface Guess<T> {
-  postId: Id<'posts'>
+  postId: string
   value: T
   press: number
 }
 
-/** A value shown at once while its mutation is on the way, keyed by post. */
-function useGuess<T>(postId: Id<'posts'>) {
+/**
+ * A value shown at once while its mutation is on the way, keyed by the thing it is about
+ * (a post, a comment): a guess for another key is ignored.
+ */
+export function useGuess<T>(postId: string) {
   const [guess, setGuess] = useState<Guess<T> | null>(null)
   const presses = useRef(0)
   const current = guess !== null && guess.postId === postId ? guess : null
@@ -41,9 +45,10 @@ function useGuess<T>(postId: Id<'posts'>) {
 
 export interface PostReactionTarget {
   postId: Id<'posts'>
-  counts: { reactions: number }
+  counts: { reactions: number; reposts: number }
   viewerReaction?: ReactionType
   bookmarked: boolean
+  viewerReposted: boolean
 }
 
 export interface UseReactionResult {
@@ -89,4 +94,26 @@ export function useBookmark(post: PostReactionTarget): UseBookmarkResult {
   }
 
   return { bookmarked, toggle }
+}
+
+export interface UseRepostResult {
+  reposted: boolean
+  count: number
+  toggle: () => void
+}
+
+/** Repost, and undo it: shown at once, put back with a toast if the server says no. */
+export function useRepost(post: PostReactionTarget): UseRepostResult {
+  const { guess, run } = useGuess<boolean>(post.postId)
+  const create = useMutation(api.reposts.create)
+  const remove = useMutation(api.reposts.remove)
+  const reposted = guess === null ? post.viewerReposted : guess.value
+
+  const toggle = () => {
+    const next = !reposted
+    const postId = post.postId
+    void run(next, () => (next ? create({ postId }) : remove({ postId })))
+  }
+
+  return { reposted, count: shownRepostCount(post.counts.reposts, post.viewerReposted, reposted), toggle }
 }

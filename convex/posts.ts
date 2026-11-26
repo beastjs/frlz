@@ -17,6 +17,7 @@ import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { syncHashtags, syncMentions } from "./posts/write";
 import { profileForUser } from "./profiles/view";
+import { deleteRepost } from "./reposts/write";
 
 /**
  * The images for a new post, checked: each the caller's own confirmed upload
@@ -120,7 +121,7 @@ async function requireOwnLivePost(ctx: MutationCtx, user: Doc<"users">, postId: 
 }
 
 /**
- * Edits your post's text and/or visibility. Text follows the same rules as `create`
+ * Edits your post's text and/or visibility (not a repost's: VALIDATION). Text follows the same rules as `create`
  * (trimmed; a text post can't lose its text; an empty caption clears it) and marks the
  * post edited; its hashtags and mentions follow the new text. A post leaving `private`
  * is fanned out to followers' feeds; a narrower audience is enforced when feeds are read.
@@ -130,6 +131,7 @@ export const update = mutation({
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
     const post = await requireOwnLivePost(ctx, user, args.postId);
+    if (post.repostOfId !== undefined) return fail("VALIDATION", "A repost can't be edited.");
     const patch: Partial<Doc<"posts">> = {};
     if (args.visibility !== undefined && args.visibility !== post.visibility) patch.visibility = args.visibility;
     const text = args.text?.trim();
@@ -157,7 +159,8 @@ export const update = mutation({
 /**
  * Deletes your post: it disappears for everyone, you included, and so do its hashtags
  * and mentions, and it leaves every feed. The row stays (`deletedAt`) for moderation and
- * account purge. Deleting again changes nothing.
+ * account purge. Deleting again changes nothing. Deleting your repost undoes it. Reposts
+ * of a deleted post stay, showing "Post unavailable".
  */
 export const remove = mutation({
   args: { postId: v.id("posts") },
@@ -166,6 +169,11 @@ export const remove = mutation({
     const post = await ctx.db.get("posts", args.postId);
     if (post === null) return fail("NOT_FOUND");
     if (post.authorId !== user._id) return fail((await canViewPost(ctx, user._id, post)) ? "FORBIDDEN" : "NOT_FOUND");
+    // Your repost: the same as undoing it (reposts.remove).
+    if (post.repostOfId !== undefined) {
+      await deleteRepost(ctx, post);
+      return null;
+    }
     if (post.deletedAt !== undefined) return null;
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now() });
     await syncHashtags(ctx, post, "");
@@ -179,7 +187,7 @@ export const remove = mutation({
 
 /**
  * How many of `userId`'s live posts the caller may see (the profile's count), by the
- * same rules as `listByAuthor`: the author counts all of theirs; anyone else counts
+ * same rules as `listByAuthor`, leaving out reposts (S11: they never count): the author counts all of theirs; anyone else counts
  * public posts, plus followers-only ones when they follow; nobody counts anything of
  * an account whose content they can't see (private and not followed, a block). Public.
  */
@@ -198,7 +206,9 @@ export const count = query({
 });
 
 /**
- * `userId`'s posts the caller may see, newest first (the profile's Posts tab). A page
+ * `userId`'s posts the caller may see, newest first (the profile's Posts tab), their
+ * reposts among them: a repost shows while its reposter may be seen, carrying its
+ * original only while that may be shown too (`repostOf`, else null). A page
  * can come back shorter than asked, even empty while more follow, when it holds posts
  * the caller may not see; when the caller can see none of the author's content (a
  * private account they don't follow, a block, a deleted account) it is empty and done.
@@ -220,7 +230,7 @@ export const listByAuthor = query({
       .paginate(args.paginationOpts);
     const views = await Promise.all(
       result.page.map(async (post) =>
-        canViewPostWith(await access(post.authorId), viewerId, post) ? await toPostView(ctx, post, viewerId) : null,
+        canViewPostWith(await access(post.authorId), viewerId, post) ? await toPostView(ctx, post, viewerId, access) : null,
       ),
     );
     return { ...result, page: views.filter((view) => view !== null) };

@@ -8,7 +8,7 @@ import { mutation, query } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { type ReactionType, vReactionType } from "./lib/validators";
 import { canViewPost } from "./lib/visibility";
-import { requireVisiblePost } from "./posts/access";
+import { requireVisibleTarget } from "./posts/access";
 import { reactionCounter, reactionCountsByType, reactionTotal, reactionTotalKey, reactionTypeKey } from "./reactions/counters";
 import { reactionOf } from "./reactions/read";
 
@@ -29,7 +29,7 @@ export const set = mutation({
   args: { postId: v.id("posts"), type: vReactionType },
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
-    const post = await requireVisiblePost(ctx, user._id, args.postId);
+    const post = await requireVisibleTarget(ctx, user._id, args.postId);
     const existing = await reactionOf(ctx, post._id, user._id);
     if (existing === null) {
       await ctx.db.insert("reactions", { postId: post._id, userId: user._id, type: args.type, createdAt: Date.now() });
@@ -50,7 +50,7 @@ export const clear = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
-    const post = await requireVisiblePost(ctx, user._id, args.postId);
+    const post = await requireVisibleTarget(ctx, user._id, args.postId);
     const existing = await reactionOf(ctx, post._id, user._id);
     if (existing === null) return null;
     await ctx.db.delete("reactions", existing._id);

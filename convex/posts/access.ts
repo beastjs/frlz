@@ -1,4 +1,4 @@
-// Acting on someone's post (reacting, saving it, and later commenting and reposting):
+// Acting on someone's post (reacting, saving, commenting, reposting):
 // allowed only on a post the caller may see.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
@@ -15,4 +15,15 @@ export async function requireVisiblePost(ctx: QueryCtx, viewerId: Id<"users">, p
   const post = await ctx.db.get("posts", postId);
   if (post === null || !(await canViewPost(ctx, viewerId, post))) return fail("NOT_FOUND");
   return post;
+}
+
+/**
+ * The post an action on `postId` lands on: the post itself, or for a repost its original
+ * (reacting to, saving or commenting on a repost card acts on the original). NOT_FOUND
+ * when either is hidden from `viewerId`, as `requireVisiblePost`.
+ */
+export async function requireVisibleTarget(ctx: QueryCtx, viewerId: Id<"users">, postId: Id<"posts">): Promise<Doc<"posts">> {
+  const post = await requireVisiblePost(ctx, viewerId, postId);
+  if (post.repostOfId === undefined) return post;
+  return await requireVisiblePost(ctx, viewerId, post.repostOfId);
 }

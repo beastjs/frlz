@@ -1,5 +1,6 @@
 import { defineSchema } from "convex/server";
 import { bookmarksTables } from "./bookmarks/schema";
+import { commentsTables } from "./comments/schema";
 import { feedTables } from "./feed/schema";
 import { graphTables } from "./graph/schema";
 import { mediaTables } from "./media/schema";
@@ -18,4 +19,5 @@ export default defineSchema({
   ...feedTables,
   ...reactionsTables,
   ...bookmarksTables,
+  ...commentsTables,
 });

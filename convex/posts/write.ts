@@ -43,7 +43,7 @@ export async function syncHashtags(ctx: MutationCtx, post: Doc<"posts">, text: s
 }
 
 /** The accounts `text` mentions, resolved now: unknown usernames and the author are left out. */
-async function mentionedUsers(ctx: MutationCtx, authorId: Id<"users">, text: string): Promise<Set<Id<"users">>> {
+export async function mentionedUsers(ctx: MutationCtx, authorId: Id<"users">, text: string): Promise<Set<Id<"users">>> {
   const users = new Set<Id<"users">>();
   for (const username of extractMentions(text)) {
     const profile = await profileForUsername(ctx, username);
@@ -57,7 +57,7 @@ export async function syncMentions(ctx: MutationCtx, post: Doc<"posts">, text: s
   const next = await mentionedUsers(ctx, post.authorId, text);
   const rows = await ctx.db
     .query("mentions")
-    .withIndex("by_post", (q) => q.eq("postId", post._id))
+    .withIndex("by_post_and_comment", (q) => q.eq("postId", post._id).eq("commentId", undefined))
     .take(POST_MENTIONS_MAX);
   const current = new Set(rows.map((row) => row.userId));
   for (const row of rows) {

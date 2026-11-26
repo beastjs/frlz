@@ -12,8 +12,9 @@ import { toPostView } from "./posts/view";
 
 /**
  * Your Following feed, newest first: your own posts and those of accounts you follow,
- * each only while you may see it (lib/visibility.ts), and none from accounts you muted
- * or stopped following. A page can come back shorter than asked, even empty while more
+ * reposts included, each only while you may see it (lib/visibility.ts), and none from
+ * accounts you muted (nor reposts of their posts) or stopped following. A repost whose
+ * original you may no longer see shows as unavailable (`repostOf: null`). A page can come back shorter than asked, even empty while more
  * follow, when it holds posts you may no longer see.
  */
 export const following = query({
@@ -51,7 +52,13 @@ export const following = query({
         // cleanup job (feed/fanout.ts#removeAuthorItems) clears the rows.
         if (post.authorId !== viewerId && !authorAccess.follows) return null;
         if (!canViewPostWith(authorAccess, viewerId, post)) return null;
-        return await toPostView(ctx, post, viewerId);
+        // A repost of a muted account's post is that account's post too.
+        if (post.repostOfId !== undefined) {
+          const original = await ctx.db.get("posts", post.repostOfId);
+          if (original !== null && (await isMutedAuthor(original.authorId))) return null;
+        }
+        // The same per-author cache checks a repost's original.
+        return await toPostView(ctx, post, viewerId, access);
       }),
     );
     return { ...result, page: views.filter((view) => view !== null) };

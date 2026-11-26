@@ -372,6 +372,29 @@ describe("feed.following", () => {
   });
 });
 
+describe("reposts in the feed", () => {
+  test("a followed account's repost carries its original, until the original narrows", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const fan = await signUp(t, "fan");
+    await fan.as.mutation(api.follows.follow, { userId: ben.userId });
+    const original = await post(ana.as, "worth a share");
+    tick();
+    const repostId = await ben.as.mutation(api.reposts.create, { postId: original });
+    await drain(t);
+    const [item] = await feed(fan.as);
+    expect(item).toMatchObject({ postId: repostId, text: null, repostOf: { postId: original, text: "worth a share" } });
+    await ana.as.mutation(api.posts.update, { postId: original, visibility: "followers" });
+    const [after] = await feed(fan.as);
+    expect(after.postId).toBe(repostId);
+    expect(after.repostOf).toBeNull();
+    // Unfollowing the reposter takes the repost away at once.
+    await fan.as.mutation(api.follows.unfollow, { userId: ben.userId });
+    expect(await feed(fan.as)).toEqual([]);
+  });
+});
+
 describe("feed/migrations", () => {
   test("backfillFeeds delivers posts written before the feed existed", async () => {
     const t = setup();

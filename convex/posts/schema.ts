@@ -13,7 +13,10 @@ export const postsTables = {
     visibility: vVisibility,
     /** Only `published` posts follow the visibility rules; see `canViewPost`. */
     status: vPostStatus,
-    /** A repost's original (Task 12). */
+    /**
+     * A repost's original (Task 12, S11). A repost has the original's `type`, no text and
+     * no media, and is `public` and `published`; it never counts toward post counts.
+     */
     repostOfId: v.optional(v.id("posts")),
     /** The stream a live announcement or replay belongs to. A string until Task 13 adds `live_sessions`. */
     liveSessionId: v.optional(v.string()),
@@ -25,6 +28,9 @@ export const postsTables = {
   })
     .index("by_author_and_created", ["authorId", "createdAt"])
     .index("by_live_session", ["liveSessionId"])
+    // A post's reposts, and one account's repost of it (one per user per post).
+    .index("by_repost_of", ["repostOfId"])
+    .index("by_author_and_repost_of", ["authorId", "repostOfId"])
     // `status` is a filter field so post search (Task 23) leaves removed and processing
     // posts out inside the index.
     .searchIndex("search_text", { searchField: "text", filterFields: ["visibility", "status"] }),
@@ -56,18 +62,20 @@ export const postsTables = {
     .index("by_post", ["postId"])
     .index("by_created", ["createdAt"]),
 
-  // Someone named with @username in a post (or, from Task 12, a comment). Usernames are
-  // resolved to accounts when the post is written; unknown ones are ignored, and the
-  // author mentioning themselves is not recorded.
+  // Someone named with @username in a post or a comment. Usernames are resolved to
+  // accounts when the text is written; unknown ones are ignored, and the author
+  // mentioning themselves is not recorded. A comment's mentions carry its post too.
   mentions: defineTable({
     /** Who was mentioned. */
     userId: v.id("users"),
     postId: v.optional(v.id("posts")),
-    /** A string until Task 12 adds `comments`. */
-    commentId: v.optional(v.string()),
+    /** Set when the mention is in a comment (on `postId`). */
+    commentId: v.optional(v.id("comments")),
     authorId: v.id("users"),
     createdAt: v.number(),
   })
     .index("by_user", ["userId"])
-    .index("by_post", ["postId"]),
+    // A post's own mentions are `eq("commentId", undefined)`.
+    .index("by_post_and_comment", ["postId", "commentId"])
+    .index("by_comment", ["commentId"]),
 };

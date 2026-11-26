@@ -9,7 +9,7 @@ import { mutation, query } from "./_generated/server";
 import { bookmarkOf } from "./bookmarks/read";
 import { requireUser } from "./lib/auth";
 import { authorAccessCache, canViewPostWith } from "./lib/visibility";
-import { requireVisiblePost } from "./posts/access";
+import { requireVisibleTarget } from "./posts/access";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 
@@ -18,7 +18,7 @@ export const add = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
-    const post = await requireVisiblePost(ctx, user._id, args.postId);
+    const post = await requireVisibleTarget(ctx, user._id, args.postId);
     if ((await bookmarkOf(ctx, user._id, post._id)) !== null) return null;
     await ctx.db.insert("bookmarks", { userId: user._id, postId: post._id, createdAt: Date.now() });
     return null;
@@ -30,7 +30,7 @@ export const remove = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
-    const post = await requireVisiblePost(ctx, user._id, args.postId);
+    const post = await requireVisibleTarget(ctx, user._id, args.postId);
     const row = await bookmarkOf(ctx, user._id, post._id);
     if (row !== null) await ctx.db.delete("bookmarks", row._id);
     return null;

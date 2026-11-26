@@ -447,6 +447,28 @@ describe("posts.listByAuthor", () => {
     expect((await listAll(fan.as, ana.userId)).map((post) => post.text)).toEqual(["Public on a private account"]);
   });
 
+  test("reposts are listed on the reposter's profile, each checked against its original", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const viewer = await signUp(t, "viewer");
+    const kept = await textPost(ana.as, "kept");
+    const narrowed = await textPost(ana.as, "narrowed");
+    await textPost(ben.as, "ben's own");
+    await ben.as.mutation(api.reposts.create, { postId: kept });
+    await ben.as.mutation(api.reposts.create, { postId: narrowed });
+    await ana.as.mutation(api.posts.update, { postId: narrowed, visibility: "followers" });
+    const shown = async (as: TestAs | Test) =>
+      (await listAll(as, ben.userId)).map((post) => (post.repostOf === undefined ? post.text : `↻ ${post.repostOf?.text ?? "unavailable"}`));
+    expect(await shown(viewer.as)).toEqual(["↻ unavailable", "↻ kept", "ben's own"]);
+    expect(await shown(t)).toEqual(["↻ unavailable", "↻ kept", "ben's own"]);
+    // A block with the original's author hides only the original.
+    await ana.as.mutation(api.blocks.block, { userId: viewer.userId });
+    expect(await shown(viewer.as)).toEqual(["↻ unavailable", "↻ unavailable", "ben's own"]);
+    // The profile count still counts Ben's own post alone.
+    expect(await viewer.as.query(api.posts.count, { userId: ben.userId })).toBe(1);
+  });
+
   test("post cards carry their image URLs", async () => {
     const t = setup();
     const ana = await signUp(t, "ana");

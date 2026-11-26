@@ -212,6 +212,24 @@ describe("reactions.summary", () => {
   });
 });
 
+describe("reposts", () => {
+  test("reacting to or saving a repost acts on the original", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cat = await signUp(t, "cat");
+    const original = await post(ana.as);
+    const repostId = await ben.as.mutation(api.reposts.create, { postId: original });
+    await cat.as.mutation(api.reactions.set, { postId: repostId, type: "fire" });
+    await cat.as.mutation(api.bookmarks.add, { postId: repostId });
+    const view = await cat.as.query(api.posts.get, { postId: repostId });
+    expect(view?.repostOf).toMatchObject({ postId: original, viewerReaction: "fire", bookmarked: true, counts: { reactions: 1 } });
+    expect((await counters(t, repostId)).total).toBe(0);
+    await cat.as.mutation(api.reactions.clear, { postId: repostId });
+    expect((await counters(t, original)).total).toBe(0);
+  });
+});
+
 describe("PostView reactions", () => {
   test("PostView shows viewer reaction and bookmarked in the feed", async () => {
     const t = setup();

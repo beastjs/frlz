@@ -216,7 +216,8 @@ div(className='mt-2 flex flex-wrap items-center')
       span(aria-hidden={true} className={GLYPH_CLASS})
         Icon(name='message-circle' size={18})
       span(aria-hidden={true} className={COUNT_CLASS}) #{post.counts.comments === 0 ? '' : countLabel(post.counts.comments)}
-  if !repostable.allowed
+  // Your repost stays undoable after the original stops being public.
+  if !repostable.allowed && !(signedIn && repost.reposted)
     // Not a disabled button: a disabled one can't be focused, and its tooltip wouldn't say why.
     span(role='button' tabIndex={0} aria-disabled={true} aria-label={`Repost, ${repostable.reason}`} title={repostable.reason ?? undefined} className={cn(ACTION_CLASS, 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground active:scale-100')})
       span(aria-hidden={true} className={GLYPH_CLASS})

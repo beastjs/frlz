@@ -27,7 +27,7 @@ import Avatar from '@/components/ui/Avatar.btsx'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
 import Link from '@/components/ui/Link.btsx'
 import PostText from '@/components/posts/PostText.btsx'
-import { LEAVING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
+import { FOLDING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
 import { useNow } from '@/lib/clock'
 import { likeButtonLabel } from '@/lib/comments/comments'
 import { useCommentLike } from '@/lib/comments/useCommentActions'
@@ -102,7 +102,7 @@ setup
     }
   }
 
-div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
+div(className={FOLDING_ROW_CLASS} data-leaving={leaving || undefined})
   div(className='min-h-0 overflow-hidden')
     if comment.deleted || author === null
       p(className={['py-2 text-sm italic text-muted-foreground', isReply ? 'pl-11' : 'pl-[52px]']}) Comment deleted

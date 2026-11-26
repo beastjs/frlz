@@ -8,7 +8,7 @@ import type { CommentView } from '../../../convex/comments/types'
 import type { ProfileView } from '../../../convex/profiles/types'
 import { useMutation } from '../convex/hooks'
 import { toast } from '../toast'
-import type { LocalComment } from './comments'
+import { settleLocal, type LocalComment } from './comments'
 
 export interface UseLocalCommentsResult {
   mine: LocalComment[]
@@ -16,6 +16,8 @@ export interface UseLocalCommentsResult {
   send: (text: string) => Promise<boolean>
   /** Forgets one of yours (you deleted it). */
   forget: (commentId: Id<'comments'>) => void
+  /** Squares yours with the server's loaded rows of one list (`settleLocal`). */
+  settle: (server: readonly CommentView[], scope: string) => void
 }
 
 export function useLocalComments(postId: Id<'posts'>, parentId: Id<'comments'> | null, me: ProfileView | null, newestFirst: boolean): UseLocalCommentsResult {
@@ -56,5 +58,7 @@ export function useLocalComments(postId: Id<'posts'>, parentId: Id<'comments'> |
 
   const forget = (commentId: Id<'comments'>) => setMine((list) => list.filter((item) => item.comment.commentId !== commentId))
 
-  return { mine, send, forget }
+  const settle = (server: readonly CommentView[], scope: string) => setMine((list) => settleLocal(list, server, scope))
+
+  return { mine, send, forget, settle }
 }

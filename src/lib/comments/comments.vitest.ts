@@ -16,6 +16,7 @@ import {
   shownLikeCount,
   threadRows,
   replyRows,
+  settleLocal,
   uniqueComments,
   type LocalComment,
 } from './comments'
@@ -89,6 +90,12 @@ describe('sendsOnEnter', () => {
   test('never while an IME is composing, and only for Enter', () => {
     expect(sendsOnEnter(key({ isComposing: true }), true)).toBe(false)
     expect(sendsOnEnter(key({ key: 'a' }), true)).toBe(false)
+  })
+
+  test("Safari's committing Enter (keyCode 229, isComposing false) doesn't send", () => {
+    expect(sendsOnEnter({ ...key({}), keyCode: 229 }, true)).toBe(false)
+    expect(sendsOnEnter({ ...key({ metaKey: true }), keyCode: 229 }, false)).toBe(false)
+    expect(sendsOnEnter({ ...key({}), keyCode: 13 }, true)).toBe(true)
   })
 })
 
@@ -179,5 +186,34 @@ describe('labels', () => {
     expect(replyPrefill('already typing', 'ana', 'me')).toBe('already typing')
     expect(replyPrefill('', 'me', 'me')).toBe('')
     expect(replyPrefill('', null, 'me')).toBe('')
+  })
+})
+
+describe('settleLocal', () => {
+  test('marks yours seen once the server shows it, and forgets it when it then goes', () => {
+    const mine = [local('k1', 'posted', view('a')), local('k2', 'pending', view('local-2')), local('k3', 'posted', view('b'))]
+    const seen = settleLocal(mine, [view('a'), view('x')], 'new')
+    expect(seen.map((entry) => [entry.key, entry.seenIn ?? null])).toEqual([
+      ['k1', 'new'],
+      ['k2', null],
+      ['k3', null],
+    ])
+    // The post author deleted "a": gone from the server, so it goes from yours too. "b"
+    // was never seen (not loaded yet), so it stays; pending entries always stay.
+    const after = settleLocal(seen, [view('x')], 'new')
+    expect(after.map((entry) => entry.key)).toEqual(['k2', 'k3'])
+  })
+
+  test('only a sighting in the same list counts (a sort switch starts over)', () => {
+    const seen = settleLocal([local('k1', 'posted', view('a'))], [view('a')], 'new')
+    const otherSort = settleLocal(seen, [], 'top')
+    expect(otherSort.map((entry) => entry.key)).toEqual(['k1'])
+  })
+
+  test('returns the same array when nothing changed', () => {
+    const mine = [local('k1', 'posted', view('a'))]
+    const seen = settleLocal(mine, [view('a')], 'new')
+    expect(settleLocal(seen, [view('a')], 'new')).toBe(seen)
+    expect(settleLocal(mine, [view('z')], 'new')).toBe(mine)
   })
 })

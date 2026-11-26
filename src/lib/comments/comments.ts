@@ -41,15 +41,19 @@ export interface SendKey {
   metaKey: boolean
   ctrlKey: boolean
   isComposing: boolean
+  /** 229 is a key the IME handled (Safari's committing Enter arrives with isComposing false). */
+  keyCode?: number
 }
 
 /**
  * Whether a key press in the comment box sends it. On a desktop (a fine pointer that
  * hovers) Enter sends and Shift+Enter is a new line; on touch, Enter is a new line and
- * the Send button sends. Cmd/Ctrl+Enter sends anywhere. Never mid-IME composition.
+ * the Send button sends. Cmd/Ctrl+Enter sends anywhere. Never mid-IME composition,
+ * including the Enter that commits it (Safari ends the composition first, then sends that
+ * keydown with keyCode 229).
  */
 export function sendsOnEnter(event: SendKey, desktop: boolean): boolean {
-  if (event.key !== 'Enter' || event.isComposing) return false
+  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return false
   if (event.metaKey || event.ctrlKey) return true
   return desktop && !event.shiftKey
 }
@@ -98,6 +102,37 @@ export interface LocalComment {
   key: string
   status: 'pending' | 'posted'
   comment: CommentView
+  /** The list (`settleLocal`'s scope) whose server rows have included it. */
+  seenIn?: string
+}
+
+/**
+ * Keeps your local comments honest against the server's loaded rows for one list
+ * (`scope`, e.g. the sort): a posted one is marked seen when the server shows it, and
+ * forgotten when, having been seen there, it is gone (deleted by the post's author, or
+ * by you elsewhere), so a stale copy never lingers. Pending ones and ones not loaded yet
+ * stay. Returns `mine` itself when nothing changed.
+ */
+export function settleLocal(mine: LocalComment[], server: readonly CommentView[], scope: string): LocalComment[] {
+  const ids = new Set(server.map((row) => row.commentId as string))
+  let changed = false
+  const next: LocalComment[] = []
+  for (const entry of mine) {
+    if (entry.status !== 'posted') {
+      next.push(entry)
+      continue
+    }
+    const present = ids.has(entry.comment.commentId)
+    if (present && entry.seenIn !== scope) {
+      next.push({ ...entry, seenIn: scope })
+      changed = true
+    } else if (!present && entry.seenIn === scope) {
+      changed = true
+    } else {
+      next.push(entry)
+    }
+  }
+  return changed ? next : mine
 }
 
 export interface ThreadRow {

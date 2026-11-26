@@ -61,6 +61,11 @@ export const LEAVING_ROW_CLASS =
   'grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out starting:opacity-0 ' +
   'data-[leaving]:grid-rows-[0fr] data-[leaving]:opacity-0 motion-reduce:transition-opacity'
 
+/** LEAVING_ROW_CLASS without the fade-in, for lists that decide themselves which rows enter (lib/enteringRows.ts). */
+export const FOLDING_ROW_CLASS =
+  'grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out ' +
+  'data-[leaving]:grid-rows-[0fr] data-[leaving]:opacity-0 motion-reduce:transition-opacity'
+
 // Menus (⋯ menus, the account menu): scale from the trigger and fade, 150 ms in, 100 ms
 // out. Highlight is instant: menus are used many times a day.
 export const MENU_POPUP_CLASS =

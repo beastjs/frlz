@@ -15,8 +15,9 @@ module
   // The sort switch: two small segments; only the colours change (used often, so instant
   // apart from a 150 ms colour ease).
   const SORT_CLASS = 'h-7 rounded-full px-3 text-[13px] font-medium text-muted-foreground outline-none transition-[color,background-color] duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-pressed:bg-surface-2 aria-pressed:text-foreground'
-  // A row added after the first render (yours, or the next page) fades in; reduced motion
-  // drops the small slide.
+  // A row that arrives after the list first showed (yours, the next page) fades in
+  // (useEnteringRows: never on the first render or a sort switch); reduced motion drops
+  // the small slide.
   const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
 
 import { useEffect, useRef, useState } from 'octane'
@@ -33,6 +34,7 @@ import { countLabel } from '@/lib/graph/follow'
 import { listView } from '@/lib/listView'
 import { ONBOARDING_PATH } from '@/lib/profile/paths'
 import { useRoute } from '@/lib/router'
+import { useEnteringRows } from '@/lib/enteringRows'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 import { useSession } from '@/stores/session'
 import CommentBox from './CommentBox.btsx'
@@ -57,6 +59,13 @@ setup
   const rows = threadRows(comments.results, local.mine)
   const sentinelRef = useLoadMoreOnScroll(comments.status, comments.loadMore, PAGE_SIZE)
   const view = listView(comments.status, rows.length)
+  const loaded = comments.status !== 'loading'
+  const isEntering = useEnteringRows(rows.map((row) => row.key), view === 'list' && loaded, sort)
+
+  // Your comments are squared with what the server shows (one deleted meanwhile goes).
+  useEffect(() => {
+    if (loaded) local.settle(comments.results, sort)
+  }, [comments.results, loaded, sort])
   const sectionRef = useRef<HTMLElement | null>(null)
   const count = post.counts.comments
 
@@ -106,7 +115,7 @@ section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='
   else
     ul(aria-label='Comments' className='px-4')
       each row in rows key row.key
-        li(className={ROW_CLASS})
+        li(className={isEntering(row.key) ? ROW_CLASS : undefined})
           CommentThreadEntry(
             ~ comment={row.comment}
             ~ pending={row.pending}

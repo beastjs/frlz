@@ -631,17 +631,53 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `live.listLive({ categoryId?, paginationOpts })` ordered by `viewerCount` desc (index `by_status_and_viewers`).
 - Ended sessions return the replay playback when ready.
 
+**Pre-flight rulings (Task 15)**
+- **One access rule:** `getForViewer` and `getPlaybackToken` decide access in a single helper, `convex/live/access.ts` (`sessionAccess`). It treats the session like a post by the creator with the session's visibility, using `authorAccess` / `canViewPostWith` from `convex/lib/visibility.ts`, so private accounts, follows and blocks behave exactly as they do for posts. It then adds bans.
+  - A ban applies when the row has no `sessionId` (a channel ban), or matches this session, and has no `expiresAt` or an `expiresAt` later than now.
+  - The creator and admins always have access.
+- **Never reveal a block or a private session:** a viewer blocked by the creator, in either direction, gets `null`, the same as a missing session. The plan's `reason: "blocked"` is dropped. A `private` session gets `null` for anyone except the creator, so the plan's `reason: "private"` is dropped too.
+  - `reason: "followers_only"` applies to a followers session, or a public session on a private account, when the viewer doesn't follow the creator. It returns only the creator's card and the reason: no title, description, thumbnail or status.
+  - `reason: "banned"` returns the creator card only.
+- **Playback IDs:** a `public` session on a public account uses the public playback ID, and every other session uses the signed ID and a token. This also applies to replays (S19), using `replayPublicPlaybackId` / `replaySignedPlaybackId`. A public session never returns a token.
+  - Access is checked again when the replay is requested, so a session that has become followers-only stops serving its public ID.
+- **Tokens:** `getPlaybackToken` returns `{ playbackId, tokens: { playback, thumbnail, storyboard } }`, signed in the `"use node"` client with a 1-hour expiry. The page asks for a fresh set before it expires.
+  - Tokens are never stored or logged. Without signing keys the result is `VALIDATION`, "Private playback isn't set up yet".
+  - If the viewer loses access, for example on a visibility change, an unfollow or a ban, the reactive `getForViewer` flips to denied or `null` and the page removes the player. Any token already issued simply runs out.
+- **Thumbnails (Task 13 carry):**
+  - A session's `thumbnailAssetId` and URL go only to viewers who have access.
+  - `/img/` serves a thumbnail of a non-public session only with a capability token, reusing the post-image token scheme in `convex/media/tokens.ts`. A thumbnail of a public session, or a plain avatar, needs no token.
+  - Test both cases.
+- **The live list (M20):**
+  - Add a field `listed: boolean`, true when `visibility === "public"` and the status is `live` or `reconnecting`. Keep it updated everywhere status or visibility changes (the webhook processor, `updateSession`, `markEnded`, the expiry).
+  - The index is `by_listed_and_viewers` (`["listed", "viewerCount"]`), replacing the plan's `by_status_and_viewers`.
+  - `listLive({ paginationOpts })` passes `args.paginationOpts` through unchanged and drops sessions whose creator the viewer can't see. Leave out `categoryId` until Task 22.
+- **Replays:**
+  - An ended session with `replayStatus: "ready"` plays the replay, choosing its ID as above.
+  - `processing` shows "The replay is being prepared".
+  - `failed` or missing shows "Replay unavailable".
+  - A never-live session (`endedReason: "never_live"`) is `null` for everyone except the creator.
+- **Profiles:**
+  - The Live badge goes on the profile header avatar and the `/live` grid only. Avatars in feeds and the rail wait for Task 24/30, which keeps profile cards cheap.
+  - The Live tab shows the creator's current session if the viewer may see it.
+  - The Replays tab is a paginated list of the creator's ended sessions with ready replays, using index `by_creator_and_status` with `ended`, newest first, filtered by `sessionAccess`.
+- **Player:** add `@mux/mux-player`, pinned exactly to a release at least 2 weeks old. Use it as the `<mux-player>` custom element, with `stream-type` set to live or on-demand and `playback-token` / `thumbnail-token` / `storyboard-token` for signed playback, plus PiP, fullscreen and the quality menu.
+  - Respect `prefers-reduced-motion` for any UI motion around the player.
+  - The viewer count and chat are placeholders until Tasks 17 and 18.
+- **`watchPath`:** point the Watch links on live and replay post cards at `/live/:sessionId`.
+
 **Frontend**
 - `/live` grid of live streams (thumbnail, title, creator, viewer count placeholder).
 - `/live/:sessionId` viewer page per PLAN §6 layout using `@mux/mux-player` (PiP, fullscreen, quality menu); denied states with a Follow CTA for followers-only; replay playback after the stream ends.
 - Profile "Live" badge on avatars of creators who are live; Live and Replays tabs on profiles.
 
 **Tests** (`convex/live/viewer.test.ts`)
-- `followers-only denies stranger`; `follower gets token`; `stream-banned viewer denied` (seed a `live_stream_bans` row); `viewer blocked by creator denied`; `ended session returns replay playback`; `public session never returns a token`.
+- `followers-only denies stranger`; `follower gets token`; `stream-banned viewer denied` (seed a `live_stream_bans` row); `viewer blocked by creator gets null` (both directions); `ended session returns replay playback`; `public session never returns a token`.
+- `private session is null for everyone but the creator`; `followers-only denial carries no title or thumbnail`; `expired timeout no longer denies`; `session-scoped timeout only blocks that session`; `public session on a private account needs a follow`; `restricted replay uses the signed ID`; `listLive shows only public live and reconnecting sessions, by viewer count`; `listed tracks status and visibility changes`; `restricted session thumbnail needs a token at /img/`; `getPlaybackToken re-checks access` (unfollow, then request → refused).
 
 **You can test**
 - Go live from OBS with account A; account B opens `/live`, clicks the stream and watches with low latency.
-- Switch the session to Followers only: a signed-out window sees the denied state; a follower still plays.
+- Switch the session to Followers only: a signed-out window sees the denied state with a Follow button; a follower still plays (signed playback).
+- Open the profile of a live creator: Live badge on the avatar; Replays tab lists finished broadcasts.
 - After ending, the same URL plays the replay.
 
 ### Task 16: Video posts
@@ -949,3 +985,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Pre-flight rulings for Task 12: reposts stay as `posts` rows (departs from PLAN §9's `reposts` table; S11); "top" comment sort uses a denormalized `likeCount` (S14, a recorded exception to the sharded-counter rule); repost views show "Post unavailable" without saying why.
 - 2026-11-26 — Owner: Task 13 uses the `@mux/convex` component (with its `@mux/ts` SDK; `@mux/mux-node` removed). Ruling: the component's webhook route isn't registered (Task 14 owns the only Mux webhook), and every payload written to the component goes through `stripSecrets`, because its `raw` fields would otherwise store stream keys.
 - 2026-11-26 — Pre-flight rulings for Task 14: `webhook_events` stores the payload with secrets stripped; reconnect `connected` keeps `reconnecting` (S21); replay post is created when the session has ended and the asset has completed; `posts.liveSessionId` becomes an ID.
+- 2026-11-26 — Pre-flight rulings for Task 15: a block or private session gives `null`, never a denial reason (the plan's "blocked" and "private" reasons are dropped); one shared `sessionAccess` rule; a denormalized `listed` flag replaces `by_status_and_viewers`; thumbnails of restricted sessions need a token.

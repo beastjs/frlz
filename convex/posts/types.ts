@@ -1,11 +1,26 @@
 import type { Id } from "../_generated/dataModel";
-import type { PostStatus, PostType, PostVisibility, ReactionType } from "../lib/validators";
+import type { LiveStatus, PostStatus, PostType, PostVisibility, ReactionType } from "../lib/validators";
+import type { ReplayStatus } from "../live/schema";
 import type { ProfileView } from "../profiles/types";
 
 /** One of a post's images. `url` is null when image storage isn't configured. */
 export type PostMediaView = {
   assetId: Id<"media_assets">;
   url: string | null;
+};
+
+/**
+ * The broadcast behind a `live_announcement` or `replay` post, as far as its card needs:
+ * no playback ID (watching is Task 15, which checks who may play it).
+ */
+export type LivePostInfo = {
+  sessionId: Id<"live_stream_sessions">;
+  title: string;
+  status: LiveStatus;
+  startedAt: number | null;
+  endedAt: number | null;
+  /** The recording as a replay; null before the broadcast has one. */
+  replayStatus: ReplayStatus | null;
 };
 
 /**
@@ -42,4 +57,6 @@ export type PostView = {
    * hidden from the viewer. It never says which.
    */
   repostOf?: PostView | null;
+  /** Present on a live announcement or replay: its broadcast, or null if that is gone. */
+  live?: LivePostInfo | null;
 };

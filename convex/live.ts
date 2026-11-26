@@ -12,7 +12,7 @@ import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
-import { channelOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
+import { channelOf, lastBroadcastOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
 import { muxApiConfigured, requireMuxApi, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
@@ -65,8 +65,8 @@ export const ensureChannel = action({
 });
 
 /**
- * What the Go Live page shows: the RTMP URL, whether the caller has a channel and their
- * open session. Never a stream key. Null when signed out.
+ * What the Go Live page shows: the RTMP URL, whether the caller has a channel, their open
+ * session or else their last broadcast. Never a stream key. Null when signed out.
  */
 export const getBroadcastConfig = query({
   args: {},
@@ -75,6 +75,7 @@ export const getBroadcastConfig = query({
     if (user === null) return null;
     const stream = await channelOf(ctx, user._id);
     const open = stream === null ? null : await openSessionOf(ctx, user._id);
+    const last = stream === null || open !== null ? null : await lastBroadcastOf(ctx, stream._id);
     return {
       rtmpUrl: MUX_RTMP_URL,
       streamingConfigured: muxApiConfigured(),
@@ -83,6 +84,7 @@ export const getBroadcastConfig = query({
       ingestPaused: stream?.ingestDisabledAt !== undefined,
       reopensAt: stream === null ? null : reopensAt(stream),
       activeSession: open === null ? null : await toSessionView(ctx, open),
+      lastSession: last === null ? null : await toSessionView(ctx, last),
     };
   },
 });

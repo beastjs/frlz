@@ -1,6 +1,7 @@
 // What the live queries return. No stream key, ever (Review Focus 5).
 import type { Id } from "../_generated/dataModel";
 import type { LiveStatus, PostVisibility } from "../lib/validators";
+import type { ReplayStatus } from "./schema";
 
 export type ChatMode = "open" | "followers" | "disabled";
 
@@ -16,6 +17,9 @@ export interface SessionView {
   chatMode: ChatMode;
   slowModeSeconds: number;
   startedAt: number | null;
+  endedAt: number | null;
+  /** The recording as a replay; null before the broadcast has one. */
+  replayStatus: ReplayStatus | null;
   createdAt: number;
 }
 
@@ -32,4 +36,6 @@ export interface BroadcastConfig {
   reopensAt: number | null;
   /** The creator's open (not ended or failed) session, if any. */
   activeSession: SessionView | null;
+  /** With no open session: the last broadcast that went live (now ended), else null. */
+  lastSession: SessionView | null;
 }

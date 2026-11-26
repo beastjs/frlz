@@ -18,8 +18,8 @@ export const postsTables = {
      * no media, and is `public` and `published`; it never counts toward post counts.
      */
     repostOfId: v.optional(v.id("posts")),
-    /** The stream a live announcement or replay belongs to. A string until Task 13 adds `live_sessions`. */
-    liveSessionId: v.optional(v.string()),
+    /** The broadcast a `live_announcement` or `replay` post belongs to (one of each per session). */
+    liveSessionId: v.optional(v.id("live_stream_sessions")),
     location: v.optional(v.string()),
     /** When the text last changed after posting. */
     editedAt: v.optional(v.number()),

@@ -2,6 +2,9 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 import { vLiveStatus, vVisibility } from "../lib/validators";
 
+export const vReplayStatus = v.union(v.literal("processing"), v.literal("ready"), v.literal("failed"));
+export type ReplayStatus = "processing" | "ready" | "failed";
+
 export const vChatMode = v.union(v.literal("open"), v.literal("followers"), v.literal("disabled"));
 
 export const liveTables = {
@@ -30,8 +33,8 @@ export const liveTables = {
     .index("by_mux_live_stream", ["muxLiveStreamId"]),
 
   // One row per broadcast on a channel. At most one session per creator is open (not
-  // `ended`/`failed`; see live/status.ts) at a time: prepareSession checks it, and Task 14's
-  // webhook pipeline only opens one when none is open.
+  // `ended`/`failed`; see live/status.ts) at a time: prepareSession checks it, and the webhook
+  // pipeline (live/webhooks.ts) only opens one when none is open.
   live_stream_sessions: defineTable({
     streamId: v.id("live_streams"),
     creatorId: v.id("users"),
@@ -46,13 +49,20 @@ export const liveTables = {
     chatMode: vChatMode,
     /** 0 means slow mode is off. */
     slowModeSeconds: v.number(),
+    /** The recording's Mux asset (`active_asset_id` at `active`). */
     muxAssetId: v.optional(v.string()),
+    /**
+     * The recording as a replay: `processing` from `active`, `ready` once the asset has
+     * finished recording (`video.asset.live_stream_completed`, or `ready` after the session
+     * ended), `failed` on `video.asset.errored` (final). Absent before any asset.
+     */
+    replayStatus: v.optional(vReplayStatus),
     /** S19: the replay asset's two playback IDs (Tasks 14 and 15). */
     replayPublicPlaybackId: v.optional(v.string()),
     replaySignedPlaybackId: v.optional(v.string()),
     startedAt: v.optional(v.number()),
     endedAt: v.optional(v.number()),
-    /** S15: the newest Mux event applied (ms), so older out-of-order events are ignored. */
+    /** S15: the newest Mux event applied (Mux `created_at`, ms), so older out-of-order events are ignored. */
     lastEventAt: v.optional(v.number()),
     /** A snapshot written by a cron (Task 18), not per join. */
     viewerCount: v.number(),

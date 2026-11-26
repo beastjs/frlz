@@ -11,7 +11,7 @@ import { reactionOf } from "../reactions/read";
 import { repostCount } from "../reposts/counters";
 import { repostOf } from "../reposts/read";
 import { POST_MEDIA_MAX } from "./rules";
-import type { PostMediaView, PostView } from "./types";
+import type { LivePostInfo, PostMediaView, PostView } from "./types";
 
 async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaView[]> {
   const rows = await ctx.db
@@ -20,6 +20,20 @@ async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaVi
     .take(POST_MEDIA_MAX);
   rows.sort((a, b) => a.order - b.order);
   return await Promise.all(rows.map(async (row) => ({ assetId: row.assetId, url: await postImageUrl(ctx, row.assetId) })));
+}
+
+/** A live announcement's or replay's broadcast, for its card. */
+async function liveFor(ctx: QueryCtx, sessionId: Id<"live_stream_sessions">): Promise<LivePostInfo | null> {
+  const session = await ctx.db.get("live_stream_sessions", sessionId);
+  if (session === null) return null;
+  return {
+    sessionId: session._id,
+    title: session.title,
+    status: session.status,
+    startedAt: session.startedAt ?? null,
+    endedAt: session.endedAt ?? null,
+    replayStatus: session.replayStatus ?? null,
+  };
 }
 
 /** Per-author access for one viewer (`authorAccessCache`): lists pass theirs so each author is read once per page. */
@@ -73,7 +87,7 @@ export async function toPostView(
 
   // The reaction total only (the per-type split is reactions.summary's); the viewer's own
   // reaction, bookmark and repost are one indexed lookup each, and only when signed in.
-  const [author, media, reactions, comments, reposts, own, bookmark, reposted] = await Promise.all([
+  const [author, media, reactions, comments, reposts, own, bookmark, reposted, live] = await Promise.all([
     profileCard(ctx, post.authorId, viewerId),
     mediaFor(ctx, post._id),
     reactionTotal(ctx, post._id),
@@ -82,6 +96,7 @@ export async function toPostView(
     viewerId === null ? null : reactionOf(ctx, post._id, viewerId),
     viewerId === null ? null : bookmarkOf(ctx, viewerId, post._id),
     viewerId === null ? null : repostOf(ctx, viewerId, post._id),
+    post.liveSessionId === undefined ? undefined : liveFor(ctx, post.liveSessionId),
   ]);
   if (author === null) return null;
   return {
@@ -98,5 +113,6 @@ export async function toPostView(
     ...(own === null ? {} : { viewerReaction: own.type }),
     bookmarked: bookmark !== null,
     viewerReposted: reposted !== null,
+    ...(live === undefined ? {} : { live }),
   };
 }

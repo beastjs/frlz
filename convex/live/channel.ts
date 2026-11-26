@@ -10,6 +10,7 @@ import { requireUser } from "../lib/auth";
 import { fail } from "../lib/errors";
 import { imageUrl } from "../media/assets";
 import { profileForUser } from "../profiles/view";
+import { maybePublishReplay } from "./livePosts";
 import { mirrorLiveStream } from "./providers/mux/sanitize";
 import { isBroadcasting, isFinal, OPEN_STATUSES } from "./status";
 import type { SessionView } from "./types";
@@ -38,6 +39,16 @@ export async function openSessionOf(ctx: QueryCtx, creatorId: Id<"users">): Prom
   return open[0] ?? null;
 }
 
+/** The channel's newest session if it is over and had gone live (a discarded one doesn't count). */
+export async function lastBroadcastOf(ctx: QueryCtx, streamId: Id<"live_streams">): Promise<Doc<"live_stream_sessions"> | null> {
+  const latest = await ctx.db
+    .query("live_stream_sessions")
+    .withIndex("by_stream_and_created", (q) => q.eq("streamId", streamId))
+    .order("desc")
+    .first();
+  return latest !== null && isFinal(latest.status) && latest.startedAt !== undefined ? latest : null;
+}
+
 /** The channel's creator or an admin. */
 export function canManageChannel(user: Doc<"users">, creatorId: Id<"users">): boolean {
   return user._id === creatorId || user.role === "admin";
@@ -55,6 +66,8 @@ export async function toSessionView(ctx: QueryCtx, session: Doc<"live_stream_ses
     chatMode: session.chatMode,
     slowModeSeconds: session.slowModeSeconds,
     startedAt: session.startedAt ?? null,
+    endedAt: session.endedAt ?? null,
+    replayStatus: session.replayStatus ?? null,
     createdAt: session.createdAt,
   };
 }
@@ -177,7 +190,8 @@ export const pauseIngest = internalMutation({
 });
 
 /**
- * Marks the session ended. A no-op once it is final, so a late call never moves it back.
+ * Marks the session ended (and publishes its replay if the recording is already ready). A
+ * no-op once it is final, so a late call never moves it back.
  * With `onlyIfWaiting` (discarding a prepared broadcast, no Mux call made) it leaves a
  * session that has started broadcasting meanwhile alone and says so.
  */
@@ -193,6 +207,8 @@ export const markEnded = internalMutation({
     if (args.onlyIfWaiting && session.status !== "waiting") return "broadcasting";
     const now = Date.now();
     await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, updatedAt: now });
+    // A recording that finished before this landed (Mux went idle once ingest was disabled).
+    await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
     return "ended";
   },
 });

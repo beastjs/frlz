@@ -2,7 +2,7 @@
 // mutations and actions alike), so the Go Live page can say "Streaming isn't set up yet"
 // before anyone clicks. Never returns or logs a value.
 import { fail } from "../../../lib/errors";
-import { MUX_API_ENV, MUX_SIGNING_ENV } from "./types";
+import { MUX_API_ENV, MUX_SIGNING_ENV, MUX_WEBHOOK_ENV } from "./types";
 
 /** The message every "no Mux credentials" error carries; the UI matches on it (src/lib/live). */
 export const STREAMING_NOT_CONFIGURED = "Streaming isn't set up yet";
@@ -32,4 +32,9 @@ export function muxSigningConfigured(): boolean {
 /** `VALIDATION` with PLAYBACK_SIGNING_NOT_CONFIGURED unless the signing key is set. */
 export function requireMuxSigning(): void {
   if (!muxSigningConfigured()) fail("VALIDATION", PLAYBACK_SIGNING_NOT_CONFIGURED);
+}
+
+/** MUX_WEBHOOK_SECRET, or "" when unset (verification then fails closed). Never logged. */
+export function muxWebhookSecret(): string {
+  return (process.env[MUX_WEBHOOK_ENV] ?? "").trim();
 }

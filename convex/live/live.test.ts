@@ -189,6 +189,7 @@ describe("getBroadcastConfig", () => {
       ingestPaused: false,
       reopensAt: null,
       activeSession: null,
+      lastSession: null,
     });
     const { streamId } = await as.action(api.live.ensureChannel, {});
     const config = await as.query(api.live.getBroadcastConfig, {});

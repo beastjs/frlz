@@ -455,18 +455,30 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `reactions` (`postId`, `userId`, `type`, `createdAt`; indexes `by_post_and_user`, `by_user`), counts via sharded counter `post:<id>:reactions` and per type `post:<id>:reaction:<type>`.
 - `reactions.set({ postId, type })` (one per user per post; replaces type), `reactions.clear({ postId })`, `reactions.summary({ postId })` → `{ total, byType: Record<ReactionType, number>, viewerReaction? }`.
 - `bookmarks` (`userId`, `postId`, `createdAt`; indexes `by_user_and_created`, `by_user_and_post`); `bookmarks.add`, `bookmarks.remove`, `bookmarks.list({ paginationOpts })`.
-- `PostView` counts and `viewerReaction` / `bookmarked` now filled.
+- `PostView` counts and `viewerReaction` / `bookmarked` now filled. `counts.reactions` reads only the total counter (no per-type reads in feeds); `byType` is only in `reactions.summary`. `viewerReaction` / `bookmarked` come from one indexed lookup each, and only when the viewer is signed in.
+- Permissions: `reactions.set` / `clear` and `bookmarks.add` / `remove` require `canViewPost` (else `NOT_FOUND`, so a block or private post is never revealed). `reactions.summary` returns `null` for a post the viewer can't see. Setting the same type again, clearing with no reaction, and re-adding a bookmark are no-ops that leave the counters alone. The total and per-type counters change in the same mutation.
+- `bookmarks.list` passes `args.paginationOpts` unchanged, filters after paginating using the memoised `authorAccess` (as `feed.following` does), drops deleted/removed posts and blocked authors, and keeps muted authors (you saved it on purpose).
+- Reactions map to Task 20's single `like` notification type (pre-flight M16); nothing to build for notifications yet.
 
 **Frontend**
 - `ReactionBar` on PostCard: tap = like, long-press/hover = pick from the six reactions; counts update live; bookmark icon.
 - `/bookmarks` page with infinite scroll.
+- The reaction bar answers a tap at once (local pending state, reconciled with the server's result; on error it reverts and shows the error toast). The picker works by keyboard and screen reader, not only long-press/hover. Signed-out users who tap react or bookmark are sent to sign in, the way `FollowButton` does it. Motion (press, picker open, count change) follows `anthropic-skills:animate` and respects `prefers-reduced-motion`.
+- **"New posts" pill fixes (carried from Task 10 review):**
+  - Make the pill threshold match the scroll-anchoring threshold, so a post can never arrive above you unseen (today posts land between 1 and 240 px with no pill).
+  - Don't clear the pill just because the top row you last saw disappeared (deleted or hidden); clear it only when you reach the top or tap it.
+  - The scroll anchor can be up to a frame stale, and it cancels iOS momentum and smooth scrolling. Correct the anchor in the same frame the rows change (before paint), and don't fight a scroll that is in progress (momentum or smooth). Verify in Safari and an iPhone-sized viewport.
+  - Accessibility: announce new posts in a polite live region; when the pill hides while focused, move focus to the first new post (or the feed), not nowhere.
 
 **Tests** (`convex/reactions/reactions.test.ts`, `convex/bookmarks/bookmarks.test.ts`)
 - `set twice keeps one reaction and switches type`; `clear removes it`; `cannot react to invisible post` → `NOT_FOUND`; `bookmark list hides posts that became invisible`.
+- `same type twice leaves counts unchanged`; `total equals sum of byType after switching`; `blocked user cannot react or bookmark` → `NOT_FOUND`; `summary is null for invisible post`; `PostView shows viewer reaction and bookmarked in the feed`; `bookmarks keep muted authors, drop blocked and deleted`.
+- Pill logic: pure helpers in `src/lib/feed/` with `*.vitest.ts` tests for the threshold and clear rules.
 
 **You can test**
 - React from two accounts; counts change live on both. Switch your reaction type; total stays the same.
 - Bookmark three posts; they appear on `/bookmarks` newest first; un-bookmark one.
+- Pill: on B, scroll down just a little (less than a screen) and post from A: the pill appears. With VoiceOver on, new posts are announced.
 
 ### Task 12: Comments and reposts
 
@@ -869,3 +881,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-20 — Owner: all UI work uses the `anthropic-skills:emil-design-eng` and `anthropic-skills:animate` skills (added to Global Constraints).
 - 2026-11-20 — Ruling: the owner's uncommitted `@mux/convex`, `@mux/convex-mux-init`, `@mux/mux-node` dependencies in `package.json`/`bun.lock` are left in place; Task 1's commit will include them because the lockfile can't be split. Task 13 should evaluate `@mux/convex` (a Convex component for Mux) before hand-rolling the provider.
 - 2026-11-20 — Owner: added Task 2b (shell accessibility polish) from Task 2 review minors #1, #2, #3, #8.
+- 2026-11-26 — Owner: the Task 10 "new posts" pill fixes are folded into Task 11. Pre-flight rulings for Task 11: total-only counts in PostView, NOT_FOUND for invisible posts, idempotent no-ops, bookmarks keep muted authors.

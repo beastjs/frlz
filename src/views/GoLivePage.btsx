@@ -6,6 +6,7 @@ module
 import { useState } from 'octane'
 import { api } from '../../convex/_generated/api'
 import ActiveSessionCard from '@/components/live/ActiveSessionCard.btsx'
+import LastBroadcastCard from '@/components/live/LastBroadcastCard.btsx'
 import ObsHelp from '@/components/live/ObsHelp.btsx'
 import PrepareBroadcastForm from '@/components/live/PrepareBroadcastForm.btsx'
 import StreamSettings from '@/components/live/StreamSettings.btsx'
@@ -19,7 +20,8 @@ import { isStreamingNotConfigured, pausedNotice, STREAMING_NOT_CONFIGURED, valid
 import { toast } from '@/lib/toast'
 
 // /creator/go-live: set up your channel once (live.ensureChannel), then the RTMP server
-// and masked stream key for OBS, the next broadcast's details, and how to set OBS up.
+// and masked stream key for OBS, the next broadcast's details (or the running one, its
+// status pill following Mux in real time, with End), and how to set OBS up.
 // Without Mux credentials on the deployment it says streaming isn't set up yet.
 setup
   const { value: config, error } = useQueryState(api.live.getBroadcastConfig, {})
@@ -70,7 +72,10 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
       if config.activeSession
         ActiveSessionCard(session={config.activeSession})
       else
-        PrepareBroadcastForm
+        fragment
+          if config.lastSession
+            LastBroadcastCard(session={config.lastSession})
+          PrepareBroadcastForm
       ObsHelp(rtmpUrl={config.rtmpUrl})
   elseif unavailable
     section(aria-labelledby='go-live-unavailable' className={[CARD_CLASS, 'flex gap-3', ENTER_CLASS]})

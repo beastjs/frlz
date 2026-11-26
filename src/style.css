@@ -75,6 +75,18 @@
   /* Strong curves (also what Tailwind's ease-out / ease-in-out utilities use). */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* The live dot's ring: a slow, faint ping, only while a broadcast is live (StatusPill). */
+  --animate-live-ping: live-ping 2s var(--ease-out) infinite;
+  @keyframes live-ping {
+    from {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    to {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
   --color-invert-foreground: var(--invert-foreground);
   --color-invert: var(--invert);
   --color-warning-foreground: var(--warning-foreground);

@@ -36,13 +36,14 @@ import { fullPostTime, relativePostTime } from '@/lib/posts/time'
 import { audienceLabel } from '@/lib/posts/visibility'
 import { profilePath } from '@/lib/profile/paths'
 import { toast } from '@/lib/toast'
+import LivePostBlock from '@/components/live/LivePostBlock.btsx'
 import EditPostDialog from './EditPostDialog.btsx'
 import PostMediaGrid from './PostMediaGrid.btsx'
 import PostText from './PostText.btsx'
 import ReactionBar from './ReactionBar.btsx'
 
 // One post: who posted it and when, its text with linked #hashtags and @mentions, and
-// its images, then the reaction bar (react, comments, repost, the live total, bookmark).
+// its images (a live announcement or replay shows its broadcast instead), then the reaction bar (react, comments, repost, the live total, bookmark).
 // Its author gets a ⋯ menu with Edit and Delete; nobody else gets a menu yet (reporting
 // comes with moderation). A deleted card folds away (LEAVING_ROW_CLASS) while the delete
 // goes through.
@@ -160,6 +161,7 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
             if card.text
               div(className='mt-1')
                 PostText(text={card.text} large={expanded})
+            LivePostBlock(type={card.type} live={card.live})
             PostMediaGrid(media={card.media} expanded={expanded} href={expanded ? undefined : href})
             if expanded
               p(className='mt-3 text-sm text-muted-foreground')

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { LiveStatus } from '../../../convex/lib/validators'
 import type { LivePostInfo } from '../../../convex/posts/types'
-import { broadcastDuration, broadcastStatus, livePostSummary, replayNote, sessionStatusHint, statusAnnouncement, statusPill, type StatusSession } from './status'
+import { broadcastDuration, broadcastStatus, closedBeforeLive, CLOSED_BEFORE_LIVE, livePostSummary, prepareDefaults, replayNote, sessionStatusHint, statusAnnouncement, statusPill, type StatusSession } from './status'
 
 const ALL: LiveStatus[] = ['waiting', 'connecting', 'live', 'reconnecting', 'ended', 'failed']
 
@@ -118,7 +118,31 @@ const session = (over: Partial<StatusSession> = {}): StatusSession => ({
   status: 'live',
   encoderDropped: false,
   replayStatus: 'processing',
+  endedReason: null,
   ...over,
+})
+
+describe('a broadcast closed before it went live', () => {
+  const closed = { ...session({ status: 'ended', replayStatus: null, endedReason: 'never_live' }), title: 'Trading', description: 'Q&A', visibility: 'followers' as const }
+
+  test('says why, and is announced when the connecting session closes', () => {
+    expect(CLOSED_BEFORE_LIVE).toBe('Your encoder disconnected before you went live, so the broadcast was closed.')
+    expect(closedBeforeLive(closed)).toBe(true)
+    expect(closedBeforeLive(session({ status: 'ended' }))).toBe(false)
+    expect(closedBeforeLive(null)).toBe(false)
+    const text = broadcastStatus(null, closed)?.text
+    expect(text).toBe(`Broadcast closed. ${CLOSED_BEFORE_LIVE}`)
+    const connecting = broadcastStatus(session({ status: 'connecting', encoderDropped: true }), null)
+    expect(statusAnnouncement(connecting, broadcastStatus(null, closed))).toBe(text)
+  })
+
+  test("the Prepare form starts from the closed broadcast's details", () => {
+    expect(prepareDefaults(closed)).toEqual({ title: 'Trading', description: 'Q&A', visibility: 'followers' })
+    expect(prepareDefaults({ ...closed, description: null })).toEqual({ title: 'Trading', description: '', visibility: 'followers' })
+    // A broadcast that went live doesn't prefill the next one.
+    expect(prepareDefaults({ ...closed, endedReason: null })).toBeNull()
+    expect(prepareDefaults(null)).toBeNull()
+  })
 })
 
 describe('broadcastStatus', () => {

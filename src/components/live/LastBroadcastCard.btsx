@@ -6,11 +6,12 @@ module
   }
 
 import { fullPostTime } from '@/lib/posts/time'
-import { broadcastDuration, replayNote } from '@/lib/live/status'
+import { broadcastDuration, CLOSED_BEFORE_LIVE, closedBeforeLive, replayNote } from '@/lib/live/status'
 import StatusPill from './StatusPill.btsx'
 
 // The broadcast that just finished (no open session): it ended, for how long, and where
-// its replay is (GoLivePage's live region announces the end and the replay becoming
+// its replay is; or, for one closed because the encoder dropped before going live, why
+// (the Prepare form below starts from its details) (GoLivePage's live region announces the end and the replay becoming
 // ready). Shown above the form for the next one. It fades in like the other state
 // swaps on this page (200 ms, opacity only).
 props { session }: LastBroadcastCardProps
@@ -19,18 +20,23 @@ setup
   const duration = broadcastDuration(session.startedAt, session.endedAt)
   const note = replayNote(session.replayStatus)
   const endedAt = session.endedAt === null ? null : fullPostTime(session.endedAt)
+  const closedEarly = closedBeforeLive(session)
 
 section(aria-labelledby='last-broadcast-title' className='flex flex-col gap-2 rounded-md border border-border bg-surface p-4 transition-opacity duration-200 ease-out starting:opacity-0')
   div(className='flex flex-wrap items-center gap-2')
     StatusPill(status={session.status})
     span(className='text-xs text-muted-foreground') Last broadcast
   h2#last-broadcast-title(className='text-base font-semibold [overflow-wrap:anywhere]') #{session.title}
-  p(className='text-[13px] leading-5 text-muted-foreground')
-    if duration
-      span #{`Streamed for ${duration}`}
-    if duration && endedAt
-      span(aria-hidden={true}) #{' · '}
-    if endedAt
-      span #{`ended ${endedAt}`}
-  if note
-    p(className='text-[13px] leading-5 text-muted-foreground') #{note}
+  if closedEarly
+    p(className='text-[13px] leading-5 text-muted-foreground') #{`${CLOSED_BEFORE_LIVE} Its details are filled in below, so you can prepare it again.`}
+  else
+    fragment
+      p(className='text-[13px] leading-5 text-muted-foreground')
+        if duration
+          span #{`Streamed for ${duration}`}
+        if duration && endedAt
+          span(aria-hidden={true}) #{' · '}
+        if endedAt
+          span #{`ended ${endedAt}`}
+      if note
+        p(className='text-[13px] leading-5 text-muted-foreground') #{note}

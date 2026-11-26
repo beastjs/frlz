@@ -17,7 +17,7 @@ import { useAction, useQueryState } from '@/lib/convex/hooks'
 import { errorMessage, errorCodeOf } from '@/lib/errors'
 import { useNow } from '@/lib/clock'
 import { isStreamingNotConfigured, pausedNotice, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
-import { broadcastStatus, statusAnnouncement, type BroadcastStatus } from '@/lib/live/status'
+import { broadcastStatus, prepareDefaults, statusAnnouncement, type BroadcastStatus } from '@/lib/live/status'
 import { toast } from '@/lib/toast'
 
 // /creator/go-live: set up your channel once (live.ensureChannel), then the RTMP server
@@ -89,7 +89,7 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
         fragment
           if config.lastSession
             LastBroadcastCard(session={config.lastSession})
-          PrepareBroadcastForm
+          PrepareBroadcastForm(defaults={prepareDefaults(config.lastSession)})
       ObsHelp(rtmpUrl={config.rtmpUrl})
   elseif unavailable
     section(aria-labelledby='go-live-unavailable' className={[CARD_CLASS, 'flex gap-3', ENTER_CLASS]})

@@ -1,6 +1,6 @@
 // How a broadcast's state reads: the status pill on the Go Live page and live post cards,
 // the hint under it, and the line a live announcement or replay card shows. Pure.
-import type { LiveStatus, PostType } from '../../../convex/lib/validators'
+import type { LiveStatus, PostType, PostVisibility } from '../../../convex/lib/validators'
 import type { ReplayStatus } from '../../../convex/live/schema'
 import type { LivePostInfo } from '../../../convex/posts/types'
 
@@ -113,6 +113,26 @@ export interface StatusSession {
   status: LiveStatus
   encoderDropped: boolean
   replayStatus: ReplayStatus | null
+  endedReason: 'never_live' | null
+}
+
+/** Why a broadcast closed on its own before it went live (the encoder dropped while connecting). */
+export const CLOSED_BEFORE_LIVE = 'Your encoder disconnected before you went live, so the broadcast was closed.'
+
+/** True for a last broadcast that was closed because its encoder dropped before going live. */
+export function closedBeforeLive(session: Pick<StatusSession, 'status' | 'endedReason'> | null): boolean {
+  return session !== null && session.status === 'ended' && session.endedReason === 'never_live'
+}
+
+/**
+ * What the Prepare form starts with: the details of a broadcast that closed before it went
+ * live, so trying again takes one click. Null otherwise (the form starts empty).
+ */
+export function prepareDefaults(
+  last: (Pick<StatusSession, 'status' | 'endedReason'> & { title: string; description: string | null; visibility: PostVisibility }) | null,
+): { title: string; description: string; visibility: PostVisibility } | null {
+  if (last === null || !closedBeforeLive(last)) return null
+  return { title: last.title, description: last.description ?? '', visibility: last.visibility }
 }
 
 /** What the Go Live page's status says: about the open session, else the last broadcast. */
@@ -130,6 +150,7 @@ export function broadcastStatus(open: StatusSession | null, last: StatusSession 
     return { sessionId: open.sessionId, open: true, status: open.status, text: `Broadcast status: ${statusPill(open.status).label}.${dropped}` }
   }
   if (last !== null) {
+    if (closedBeforeLive(last)) return { sessionId: last.sessionId, open: false, status: last.status, text: `Broadcast closed. ${CLOSED_BEFORE_LIVE}` }
     const note = replayNote(last.replayStatus)
     return { sessionId: last.sessionId, open: false, status: last.status, text: note === null ? 'Broadcast ended.' : `Broadcast ended. ${note}` }
   }

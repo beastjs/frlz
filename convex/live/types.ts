@@ -1,6 +1,7 @@
 // What the live queries return. No stream key, ever (Review Focus 5).
 import type { Id } from "../_generated/dataModel";
 import type { LiveStatus, PostVisibility } from "../lib/validators";
+import type { ProfileView } from "../profiles/types";
 import type { ReplayStatus } from "./schema";
 
 export type ChatMode = "open" | "followers" | "disabled";
@@ -45,4 +46,95 @@ export interface BroadcastConfig {
    * because its encoder dropped before going live (`endedReason`), else null.
    */
   lastSession: SessionView | null;
+}
+
+/**
+ * What the viewer page does with a session it may watch:
+ * - `upcoming`: prepared or connecting, nothing to play yet;
+ * - `live`: on air (live or reconnecting);
+ * - `replay`: ended, with a ready replay;
+ * - `replay_processing`: ended, the replay is being prepared;
+ * - `replay_unavailable`: ended with no replay (failed, missing, or never live).
+ */
+export type ViewerPhase = "upcoming" | "live" | "replay" | "replay_processing" | "replay_unavailable";
+
+export type StreamType = "live" | "on-demand";
+
+/**
+ * How to play it. `public` carries the public playback ID (a public session on a public
+ * account, and never a token); `signed` carries nothing: the page asks
+ * live.getPlaybackToken, which checks access again, for the signed ID and its tokens.
+ */
+export type ViewerPlayback = { kind: "public"; playbackId: string; streamType: StreamType } | { kind: "signed"; streamType: StreamType };
+
+/** A session as a viewer who may watch it sees it. */
+export interface ViewerSessionView {
+  sessionId: Id<"live_stream_sessions">;
+  title: string;
+  description: string | null;
+  status: LiveStatus;
+  visibility: PostVisibility;
+  thumbnailUrl: string | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  /** A snapshot (Task 18 writes it); the page shows a placeholder until then. */
+  viewerCount: number;
+}
+
+/**
+ * live.getForViewer. Null for a missing session, and also for one the viewer must not
+ * know about (a block either way, a private session, one that never went live), so the
+ * two can't be told apart. A denial carries the creator's card and nothing about the
+ * session.
+ */
+export type ViewerResult =
+  | {
+      access: "granted";
+      session: ViewerSessionView;
+      creator: ProfileView;
+      /** The viewer is the creator (they may manage it from Go Live). */
+      isCreator: boolean;
+      phase: ViewerPhase;
+      /** Null unless there is something to play (`live` or `replay`). */
+      playback: ViewerPlayback | null;
+    }
+  | { access: "denied"; reason: "followers_only" | "banned"; creator: ProfileView }
+  | null;
+
+/** live.getPlaybackToken: the signed playback ID and its three tokens. Never stored or logged. */
+export interface PlaybackTokens {
+  playbackId: string;
+  tokens: { playback: string; thumbnail: string; storyboard: string };
+  /** When the tokens run out (ms); the page asks for a fresh set before then. */
+  expiresAt: number;
+}
+
+/** A card on the /live grid. */
+export interface LiveCard {
+  sessionId: Id<"live_stream_sessions">;
+  title: string;
+  status: LiveStatus;
+  startedAt: number | null;
+  viewerCount: number;
+  thumbnailUrl: string | null;
+  creator: ProfileView;
+}
+
+/** The profile's Live badge and Live tab: the creator's session on air, if the viewer may watch it. */
+export interface LiveNow {
+  sessionId: Id<"live_stream_sessions">;
+  title: string;
+  status: LiveStatus;
+  startedAt: number | null;
+  viewerCount: number;
+  thumbnailUrl: string | null;
+}
+
+/** A row on the profile's Replays tab. */
+export interface ReplayCard {
+  sessionId: Id<"live_stream_sessions">;
+  title: string;
+  startedAt: number | null;
+  endedAt: number | null;
+  thumbnailUrl: string | null;
 }

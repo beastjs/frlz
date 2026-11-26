@@ -8,11 +8,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
 import { requireUser } from "../lib/auth";
 import { fail } from "../lib/errors";
-import { imageUrl } from "../media/assets";
 import { profileForUser } from "../profiles/view";
 import { maybePublishReplay } from "./livePosts";
 import { mirrorLiveStream } from "./providers/mux/sanitize";
 import { isBroadcasting, isFinal, OPEN_STATUSES } from "./status";
+import { sessionThumbnailUrl } from "./thumbnails";
 import type { SessionView } from "./types";
 
 /** The creator's channel, or null before live.ensureChannel. */
@@ -67,7 +67,7 @@ export async function toSessionView(ctx: QueryCtx, session: Doc<"live_stream_ses
     status: session.status,
     encoderDropped: session.status === "connecting" && session.lastEvent === "disconnected",
     thumbnailAssetId: session.thumbnailAssetId ?? null,
-    thumbnailUrl: await imageUrl(ctx, session.thumbnailAssetId),
+    thumbnailUrl: await sessionThumbnailUrl(ctx, session.thumbnailAssetId),
     chatMode: session.chatMode,
     slowModeSeconds: session.slowModeSeconds,
     startedAt: session.startedAt ?? null,
@@ -212,7 +212,7 @@ export const markEnded = internalMutation({
     if (isFinal(session.status)) return "already_final";
     if (args.onlyIfWaiting && session.status !== "waiting") return "broadcasting";
     const now = Date.now();
-    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, updatedAt: now });
+    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now });
     // A recording that finished before this landed (Mux went idle once ingest was disabled).
     await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
     return "ended";

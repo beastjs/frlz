@@ -23,7 +23,8 @@ export interface StreamResult {
 export interface PlaybackTokenOptions {
   /** Defaults to 3600. */
   expiresInSeconds?: number;
-  type: "video" | "thumbnail";
+  /** `aud` "v", "t" or "s". */
+  type: "video" | "thumbnail" | "storyboard";
 }
 
 export interface DirectUploadInput {

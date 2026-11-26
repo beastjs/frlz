@@ -5,20 +5,24 @@
 // Stream keys (Review Focus 5): never stored in Convex, never returned by a query. Only
 // getStreamKey and resetStreamKey return one, fetched from Mux inside the action, to the
 // channel's creator or an admin. They don't write it, schedule it or log it.
+import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, mutation, query, type MutationCtx } from "./_generated/server";
+import { authorAccessCache } from "./lib/visibility";
+import { sessionAccess } from "./live/access";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
 import { channelOf, lastBroadcastOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
-import { muxApiConfigured, requireMuxApi, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
+import { muxApiConfigured, requireMuxApi, requireMuxSigning, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
 import { followSessionVisibility } from "./live/livePosts";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
-import { isFinal } from "./live/status";
-import type { BroadcastConfig } from "./live/types";
+import { isFinal, isListed, isOnAir } from "./live/status";
+import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
+import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
 import { requireOwnReadyImage } from "./media/assets";
 
 export { isFinal };
@@ -165,6 +169,7 @@ export const prepareSession = mutation({
       ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId }),
       status: "waiting",
       visibility: args.visibility,
+      listed: false,
       chatMode: "open",
       slowModeSeconds: 0,
       viewerCount: 0,
@@ -209,7 +214,7 @@ export const updateSession = mutation({
     await ctx.db.patch("live_stream_sessions", session._id, {
       ...(args.title === undefined ? {} : { title: cleanTitle(args.title) }),
       ...(args.description === undefined ? {} : { description: cleanDescription(args.description) }),
-      ...(args.visibility === undefined ? {} : { visibility: args.visibility }),
+      ...(args.visibility === undefined ? {} : { visibility: args.visibility, listed: isListed(session.status, args.visibility) }),
       ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId ?? undefined }),
       updatedAt: Date.now(),
     });
@@ -246,5 +251,117 @@ export const endSession = action({
     });
     await ctx.runMutation(internal.live.channel.markEnded, { sessionId: args.sessionId, onlyIfWaiting: false });
     return null;
+  },
+});
+
+// ---------------------------------------------------------------------------------------
+// Watching (Task 15). Who may watch: live/access.ts. What they get: live/viewer.ts.
+
+/**
+ * The viewer page's subscription. Granted: the session, the creator's card, and how to
+ * play it (a public playback ID, or `signed`: ask getPlaybackToken). Denied
+ * (`followers_only`, `banned`): the creator's card only. Null for a missing session and,
+ * indistinguishably, for a block either way, a private session (anyone but the creator)
+ * or one that never went live. Reactive: an unfollow, a ban or a visibility change flips
+ * it, and the page removes the player.
+ */
+export const getForViewer = query({
+  args: { sessionId: v.id("live_stream_sessions") },
+  handler: async (ctx, args): Promise<ViewerResult> => {
+    const viewer = await getCurrentUser(ctx);
+    return await viewerResult(ctx, viewer, await ctx.db.get("live_stream_sessions", args.sessionId));
+  },
+});
+
+/** How long playback tokens last; the page asks for a fresh set before they run out. */
+export const PLAYBACK_TOKEN_SECONDS = 3600;
+
+/**
+ * Signed playback for a restricted session or replay: access is checked again (as for
+ * getForViewer), then the signed playback ID and its playback, thumbnail and storyboard
+ * tokens, valid for an hour. A public session never gets a token (`VALIDATION`). Tokens are
+ * never stored or logged. `VALIDATION` "Private playback isn't set up yet" without signing keys.
+ */
+export const getPlaybackToken = action({
+  args: { sessionId: v.id("live_stream_sessions") },
+  handler: async (ctx, args): Promise<PlaybackTokens> => {
+    const { playbackId } = await ctx.runQuery(internal.live.viewer.playbackTarget, args);
+    requireMuxSigning();
+    const expiresAt = Date.now() + PLAYBACK_TOKEN_SECONDS * 1000;
+    const tokens = await ctx.runAction(internal.live.providers.mux.client.createPlaybackTokens, {
+      playbackId,
+      expiresInSeconds: PLAYBACK_TOKEN_SECONDS,
+    });
+    return { playbackId, tokens, expiresAt };
+  },
+});
+
+/**
+ * What's live now (/live): public sessions on air, most watched first (`by_listed_and_viewers`).
+ * Sessions whose creator the caller can't see (a block, a private account they don't
+ * follow, a ban) are left out, so a page can come back shorter than asked. Public.
+ */
+export const listLive = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<LiveCard>> => {
+    const viewer = await getCurrentUser(ctx);
+    const access = authorAccessCache(ctx, viewer?._id ?? null);
+    const now = Date.now();
+    const result = await ctx.db
+      .query("live_stream_sessions")
+      .withIndex("by_listed_and_viewers", (q) => q.eq("listed", true))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const cards = await Promise.all(
+      result.page.map(async (session) =>
+        liveCardFor(ctx, viewer, session, await sessionAccess(ctx, viewer, session, { access: await access(session.creatorId), now })),
+      ),
+    );
+    return { ...result, page: cards.filter((card) => card !== null) };
+  },
+});
+
+/**
+ * `userId`'s broadcast on air now (live or reconnecting), if the caller may watch it, else
+ * null: the profile's Live badge and Live tab. Public.
+ */
+export const liveNow = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<LiveNow | null> => {
+    const viewer = await getCurrentUser(ctx);
+    const open = await openSessionOf(ctx, args.userId);
+    if (open === null || !isOnAir(open.status)) return null;
+    const access = await sessionAccess(ctx, viewer, open);
+    return access.kind === "granted" ? await liveNowView(ctx, open) : null;
+  },
+});
+
+/**
+ * `userId`'s finished broadcasts with a ready replay that the caller may watch, newest
+ * first (the profile's Replays tab). A page can come back shorter than asked. Public.
+ */
+export const listReplays = query({
+  args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<ReplayCard>> => {
+    const viewer = await getCurrentUser(ctx);
+    const access = authorAccessCache(ctx, viewer?._id ?? null);
+    const creatorAccess = await access(args.userId);
+    if (!creatorAccess.canViewContent && viewer?.role !== "admin") {
+      return { page: [], isDone: true, continueCursor: args.paginationOpts.cursor ?? "" };
+    }
+    const now = Date.now();
+    const result = await ctx.db
+      .query("live_stream_sessions")
+      .withIndex("by_creator_and_status", (q) => q.eq("creatorId", args.userId).eq("status", "ended"))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const cards = await Promise.all(
+      result.page.map(async (session) => {
+        if (session.replayStatus !== "ready") return null;
+        const verdict = await sessionAccess(ctx, viewer, session, { access: creatorAccess, now });
+        return verdict.kind === "granted" ? await replayCardOf(ctx, session) : null;
+      }),
+    );
+    return { ...result, page: cards.filter((card) => card !== null) };
   },
 });

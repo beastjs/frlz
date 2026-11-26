@@ -89,7 +89,7 @@ export function createMuxProvider(mux: Mux, options: MuxProviderOptions = {}): S
 
     async createPlaybackToken(playbackId: string, opts: PlaybackTokenOptions): Promise<string> {
       // RS256 with MUX_SIGNING_KEY_ID / MUX_SIGNING_PRIVATE_KEY, given to the client in
-      // client.ts. `aud` is "v" for video and "t" for a thumbnail; `kid` and `sub` are set.
+      // client.ts. `aud` is "v" for video, "t" for a thumbnail and "s" for a storyboard; `kid` and `sub` are set.
       const seconds = opts.expiresInSeconds ?? DEFAULT_TOKEN_SECONDS;
       return await mux.jwt.signPlaybackId(playbackId, { type: opts.type, expiration: `${seconds}s` });
     },

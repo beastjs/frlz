@@ -92,7 +92,7 @@ export const resetStreamKey = internalAction({
 export const createPlaybackToken = internalAction({
   args: {
     playbackId: v.string(),
-    type: v.union(v.literal("video"), v.literal("thumbnail")),
+    type: v.union(v.literal("video"), v.literal("thumbnail"), v.literal("storyboard")),
     expiresInSeconds: v.optional(v.number()),
   },
   returns: v.string(),
@@ -102,6 +102,24 @@ export const createPlaybackToken = internalAction({
       type: args.type,
       expiresInSeconds: args.expiresInSeconds,
     });
+  },
+});
+
+/**
+ * The three tokens Mux Player needs for a signed playback ID (video, poster, storyboard),
+ * for live.getPlaybackToken after it re-checked access. Signed locally: no Mux API call.
+ * The tokens go back to that caller only; nothing stores, schedules or logs them.
+ */
+export const createPlaybackTokens = internalAction({
+  args: { playbackId: v.string(), expiresInSeconds: v.number() },
+  returns: v.object({ playback: v.string(), thumbnail: v.string(), storyboard: v.string() }),
+  handler: async (_ctx, args): Promise<{ playback: string; thumbnail: string; storyboard: string }> => {
+    requireMuxSigning();
+    const provider = muxProvider();
+    const sign = (type: "video" | "thumbnail" | "storyboard") =>
+      provider.createPlaybackToken(args.playbackId, { type, expiresInSeconds: args.expiresInSeconds });
+    const [playback, thumbnail, storyboard] = await Promise.all([sign("video"), sign("thumbnail"), sign("storyboard")]);
+    return { playback, thumbnail, storyboard };
   },
 });
 

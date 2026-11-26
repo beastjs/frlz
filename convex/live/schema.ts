@@ -71,6 +71,12 @@ export const liveTables = {
     lastEventAt: v.optional(v.number()),
     /** Which event that was: a `connecting` session whose last event is `disconnected` lost its encoder before going live. */
     lastEvent: v.optional(vMuxLiveEvent),
+    /**
+     * M20: on the /live list (`isListed` in live/status.ts: public and live or reconnecting).
+     * Set by every write that changes status or visibility. Optional so rows written before
+     * Task 15 stay valid: absent reads as not listed (they were all off air or are ended).
+     */
+    listed: v.optional(v.boolean()),
     /** A snapshot written by a cron (Task 18), not per join. */
     viewerCount: v.number(),
     peakViewerCount: v.number(),
@@ -80,7 +86,10 @@ export const liveTables = {
     .index("by_creator_and_status", ["creatorId", "status"])
     .index("by_stream_and_created", ["streamId", "createdAt"])
     .index("by_status_and_started", ["status", "startedAt"])
-    .index("by_mux_asset", ["muxAssetId"]),
+    .index("by_mux_asset", ["muxAssetId"])
+    .index("by_listed_and_viewers", ["listed", "viewerCount"])
+    // /img/ asks whether an image is a restricted session's thumbnail (media.servableImage).
+    .index("by_thumbnail", ["thumbnailAssetId"]),
 
   // S18: a creator's chat moderators (Task 19).
   live_stream_moderators: defineTable({

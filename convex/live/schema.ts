@@ -65,6 +65,8 @@ export const liveTables = {
     replaySignedPlaybackId: v.optional(v.string()),
     startedAt: v.optional(v.number()),
     endedAt: v.optional(v.number()),
+    /** `never_live`: closed because the encoder dropped before Mux went live (live/webhooks.ts). */
+    endedReason: v.optional(v.literal("never_live")),
     /** S15: the newest Mux event applied (Mux `created_at`, ms), so older out-of-order events are ignored. */
     lastEventAt: v.optional(v.number()),
     /** Which event that was: a `connecting` session whose last event is `disconnected` lost its encoder before going live. */

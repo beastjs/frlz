@@ -39,14 +39,18 @@ export async function openSessionOf(ctx: QueryCtx, creatorId: Id<"users">): Prom
   return open[0] ?? null;
 }
 
-/** The channel's newest session if it is over and had gone live (a discarded one doesn't count). */
+/**
+ * The channel's newest session if it is over and either had gone live or was closed
+ * because its encoder dropped before going live. A discarded one doesn't count.
+ */
 export async function lastBroadcastOf(ctx: QueryCtx, streamId: Id<"live_streams">): Promise<Doc<"live_stream_sessions"> | null> {
   const latest = await ctx.db
     .query("live_stream_sessions")
     .withIndex("by_stream_and_created", (q) => q.eq("streamId", streamId))
     .order("desc")
     .first();
-  return latest !== null && isFinal(latest.status) && latest.startedAt !== undefined ? latest : null;
+  if (latest === null || !isFinal(latest.status)) return null;
+  return latest.startedAt !== undefined || latest.endedReason === "never_live" ? latest : null;
 }
 
 /** The channel's creator or an admin. */
@@ -68,6 +72,7 @@ export async function toSessionView(ctx: QueryCtx, session: Doc<"live_stream_ses
     slowModeSeconds: session.slowModeSeconds,
     startedAt: session.startedAt ?? null,
     endedAt: session.endedAt ?? null,
+    endedReason: session.endedReason ?? null,
     replayStatus: session.replayStatus ?? null,
     createdAt: session.createdAt,
   };

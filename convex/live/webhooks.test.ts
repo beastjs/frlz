@@ -687,8 +687,12 @@ describe("fix round 1", () => {
     expect(session.startedAt).toBeUndefined();
     expect(session.endedAt).toBeTypeOf("number");
     expect(await livePosts(t, sessionId)).toHaveLength(0);
-    // Never live: not a "last broadcast".
-    expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({ activeSession: null, lastSession: null });
+    expect(session.endedReason).toBe("never_live");
+    // The Go Live page says why it closed, with what the creator prepared.
+    expect(await as.query(api.live.getBroadcastConfig, {})).toMatchObject({
+      activeSession: null,
+      lastSession: { sessionId, status: "ended", endedReason: "never_live", title: "Trading live session", description: "Market analysis", visibility: "public", startedAt: null },
+    });
   });
 
   test("an encoder that reconnects within the grace period keeps the session (M2)", async () => {
@@ -757,6 +761,20 @@ describe("fix round 1", () => {
     await deliver(t, assetEvent("live_stream_completed", T0 + 71_000, { createdAt: T0 + 2_000 }));
     expect(await onlySession(t)).toMatchObject({ muxAssetId: ASSET, replayStatus: "ready" });
     expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+  });
+
+  test("an older ended session doesn't take a newer broadcast's asset (round 2, B)", async () => {
+    const t = setup();
+    // A went live without an asset ID and ended at T0 + 70 s; it never got an asset.
+    await prepared(t);
+    await deliverAll(t, [liveEvent("connected", T0 + 1_000), liveEvent("active", T0 + 2_000), liveEvent("idle", T0 + 70_000)]);
+    const a = await onlySession(t);
+    expect(a.muxAssetId).toBeUndefined();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    // The next broadcast's asset (created at T0 + 500 s) lands before its auto-created session.
+    await deliver(t, assetEvent("created", T0 + 500_000, { assetId: "asset-b", createdAt: T0 + 500_000 }));
+    expect((await onlySession(t)).muxAssetId).toBeUndefined();
+    expect((await webhookRows(t)).at(-1)).toMatchObject({ outcome: "unknown_asset" });
   });
 
   test("an older broadcast's asset is not adopted by a newly prepared session (hardening)", async () => {

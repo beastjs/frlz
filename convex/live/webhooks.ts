@@ -263,8 +263,8 @@ export const CONNECT_GRACE_MS = 90_000;
 
 /**
  * Ends a session whose encoder dropped before Mux went live, if nothing has happened since
- * (still `connecting`, same last event). It never went live: no `startedAt`, no posts, and
- * it isn't shown as a last broadcast.
+ * (still `connecting`, same last event). It never went live: no `startedAt` and no posts.
+ * `endedReason: "never_live"` lets Go Live say why it closed and offer its details again.
  */
 export const expireDroppedConnection = internalMutation({
   args: { sessionId: v.id("live_stream_sessions"), lastEventAt: v.number() },
@@ -274,7 +274,7 @@ export const expireDroppedConnection = internalMutation({
     if (session === null || session.status !== "connecting") return null;
     if (session.lastEventAt !== args.lastEventAt || session.lastEvent !== "disconnected") return null;
     const now = Date.now();
-    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, updatedAt: now });
+    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", endedAt: now, endedReason: "never_live", updatedAt: now });
     console.log(`${LOG} session ${session._id} ended: the encoder dropped before going live`);
     return null;
   },
@@ -305,9 +305,9 @@ const ASSET_TIME_SLACK_MS = 1_000;
 /**
  * The session an asset event is about: the one whose `muxAssetId` it is. Failing that (an
  * asset event that beat `active` here, or an `active` without `active_asset_id`), the
- * channel's newest session created before the asset, if it has no asset yet and isn't a
- * broadcast that ended without going live. A session prepared after the asset was created
- * never takes it.
+ * channel's newest session created before the asset, if it has no asset yet. An ended one
+ * must have gone live and ended after the asset was created. A session prepared after the
+ * asset was created never takes it.
  */
 async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<string, unknown>): Promise<Doc<"live_stream_sessions"> | null> {
   const owner = await ctx.db
@@ -326,7 +326,12 @@ async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<s
     .take(5);
   const candidate = recent.find((session) => createdAt === undefined || session.createdAt <= createdAt + ASSET_TIME_SLACK_MS);
   if (candidate === undefined || candidate.muxAssetId !== undefined) return null;
-  if (isFinal(candidate.status) && candidate.startedAt === undefined) return null;
+  if (isFinal(candidate.status)) {
+    // An ended session takes it only if it went live and was still open when the asset
+    // was created; otherwise the asset belongs to a newer broadcast not recorded here yet.
+    if (candidate.startedAt === undefined || createdAt === undefined) return null;
+    if ((candidate.endedAt ?? 0) < createdAt) return null;
+  }
   await ctx.db.patch("live_stream_sessions", candidate._id, {
     muxAssetId: assetId,
     replayStatus: candidate.replayStatus ?? "processing",

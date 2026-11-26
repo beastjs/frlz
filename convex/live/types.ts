@@ -20,6 +20,8 @@ export interface SessionView {
   slowModeSeconds: number;
   startedAt: number | null;
   endedAt: number | null;
+  /** `never_live` when it was closed because the encoder dropped before going live. */
+  endedReason: "never_live" | null;
   /** The recording as a replay; null before the broadcast has one. */
   replayStatus: ReplayStatus | null;
   createdAt: number;
@@ -38,6 +40,9 @@ export interface BroadcastConfig {
   reopensAt: number | null;
   /** The creator's open (not ended or failed) session, if any. */
   activeSession: SessionView | null;
-  /** With no open session: the last broadcast that went live (now ended), else null. */
+  /**
+   * With no open session: the last broadcast that went live (now ended), or one closed
+   * because its encoder dropped before going live (`endedReason`), else null.
+   */
   lastSession: SessionView | null;
 }

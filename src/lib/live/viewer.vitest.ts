@@ -130,14 +130,42 @@ describe('tokenRetryDelay (M1)', () => {
 describe('resumeAfterTokenSwap (I1)', () => {
   test('a replay goes back to where it was, playing only if it was', async () => {
     const { resumeAfterTokenSwap } = await import('./muxPlayer')
-    expect(resumeAfterTokenSwap({ currentTime: 754.2, paused: false }, 'on-demand')).toEqual({ seekTo: 754.2, play: true })
-    expect(resumeAfterTokenSwap({ currentTime: 754.2, paused: true }, 'on-demand')).toEqual({ seekTo: 754.2, play: false })
-    expect(resumeAfterTokenSwap({ currentTime: 0, paused: true }, 'on-demand')).toEqual({ seekTo: null, play: false })
+    expect(resumeAfterTokenSwap({ currentTime: 754.2, paused: false }, 'on-demand')).toEqual({ seekTo: 754.2, play: true, holdAutoplay: false })
+    expect(resumeAfterTokenSwap({ currentTime: 754.2, paused: true }, 'on-demand')).toEqual({ seekTo: 754.2, play: false, holdAutoplay: true })
+    expect(resumeAfterTokenSwap({ currentTime: 0, paused: true }, 'on-demand')).toEqual({ seekTo: null, play: false, holdAutoplay: true })
   })
 
   test('live rejoins the live edge (no seek), playing if it was', async () => {
     const { resumeAfterTokenSwap } = await import('./muxPlayer')
-    expect(resumeAfterTokenSwap({ currentTime: 3600, paused: false }, 'live')).toEqual({ seekTo: null, play: true })
-    expect(resumeAfterTokenSwap({ currentTime: 3600, paused: true }, 'live')).toEqual({ seekTo: null, play: false })
+    expect(resumeAfterTokenSwap({ currentTime: 3600, paused: false }, 'live')).toEqual({ seekTo: null, play: true, holdAutoplay: false })
+    expect(resumeAfterTokenSwap({ currentTime: 3600, paused: true }, 'live')).toEqual({ seekTo: null, play: false, holdAutoplay: true })
+  })
+})
+
+describe('isPermanentTokenError (round 2 m2)', () => {
+  test('a refusal from the server is final; network and unknown errors are worth retrying', async () => {
+    const { isPermanentTokenError } = await import('./viewer')
+    for (const code of ['VALIDATION', 'NOT_FOUND', 'FORBIDDEN', 'BANNED', 'UNAUTHENTICATED']) {
+      expect(isPermanentTokenError({ data: { code } }), code).toBe(true)
+    }
+    expect(isPermanentTokenError(new TypeError('Failed to fetch'))).toBe(false)
+    expect(isPermanentTokenError(new Error('Server Error'))).toBe(false)
+    expect(isPermanentTokenError({ data: { code: 'RATE_LIMITED' } })).toBe(false)
+    expect(isPermanentTokenError(undefined)).toBe(false)
+  })
+})
+
+describe('autoplay across a token swap (round 2 m5)', () => {
+  test('a paused player holds autoplay through the swap; a playing one keeps it', async () => {
+    const { resumeAfterTokenSwap } = await import('./muxPlayer')
+    expect(resumeAfterTokenSwap({ currentTime: 10, paused: true }, 'live')).toMatchObject({ play: false, holdAutoplay: true })
+    expect(resumeAfterTokenSwap({ currentTime: 10, paused: false }, 'live')).toMatchObject({ play: true, holdAutoplay: false })
+  })
+
+  test('with autoplay held, a live player gets no autoplay attribute', async () => {
+    const { playerAttributes } = await import('./muxPlayer')
+    const base = { playbackId: 'pb', streamType: 'live' as const, title: 'T', accentColor: null, tokens: null }
+    expect(playerAttributes({ ...base, holdAutoplay: true }).autoplay).toBeNull()
+    expect(playerAttributes(base).autoplay).toBe('any')
   })
 })

@@ -32,13 +32,15 @@ export function playerAttributes(opts: {
   title: string
   accentColor: string | null
   tokens: MuxPlayerTokens | null
+  /** Leave autoplay off for now: a paused player's token swap mustn't start it. */
+  holdAutoplay?: boolean
 }): Record<string, string | null> {
   return {
     'stream-type': opts.streamType,
     'metadata-video-title': opts.title,
     'accent-color': opts.accentColor,
     // Live joins at once (muted if the browser won't allow sound); a replay waits for Play.
-    autoplay: opts.streamType === 'live' ? 'any' : null,
+    autoplay: opts.streamType === 'live' && opts.holdAutoplay !== true ? 'any' : null,
     playsinline: '',
     'disable-cookies': '',
     'playback-token': opts.tokens?.playback ?? null,
@@ -60,7 +62,11 @@ export interface PlaybackSnapshot {
  * reloads it (I1): a replay goes back to where it was; live rejoins the live edge. Either
  * plays again only if it was playing.
  */
-export function resumeAfterTokenSwap(snapshot: PlaybackSnapshot, streamType: 'live' | 'on-demand'): { seekTo: number | null; play: boolean } {
+export function resumeAfterTokenSwap(
+  snapshot: PlaybackSnapshot,
+  streamType: 'live' | 'on-demand',
+): { seekTo: number | null; play: boolean; holdAutoplay: boolean } {
   const seekTo = streamType === 'on-demand' && snapshot.currentTime > 0 ? snapshot.currentTime : null
-  return { seekTo, play: !snapshot.paused }
+  // A paused live viewer stays paused: autoplay is held off until the new media is ready.
+  return { seekTo, play: !snapshot.paused, holdAutoplay: snapshot.paused }
 }

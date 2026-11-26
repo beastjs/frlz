@@ -8,7 +8,7 @@ import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import type { PlaybackTokens } from '../../../convex/live/types'
 import { useAction } from '../convex/hooks'
-import { playbackErrorMessage, tokenRefreshDelay, tokenRetryDelay } from './viewer'
+import { isPermanentTokenError, playbackErrorMessage, tokenRefreshDelay, tokenRetryDelay } from './viewer'
 
 export interface PlaybackTokenState {
   value: PlaybackTokens | null
@@ -44,9 +44,10 @@ export function usePlaybackTokens(sessionId: Id<'live_stream_sessions'>, key: st
         if (cancelled) return
         // M1: try again on a backoff (5 s, 15 s, 60 s, then every 60 s). A refresh keeps the
         // current set playing while it lasts and gives up when it runs out; a first fetch
-        // shows why it failed and keeps trying.
+        // shows why it failed and keeps trying. A refusal (no access, nothing to play,
+        // private playback not set up) is final: no more tries.
         const now = Date.now()
-        const wait = tokenRetryDelay(failures++, now, latest?.expiresAt ?? null)
+        const wait = isPermanentTokenError(error) ? null : tokenRetryDelay(failures++, now, latest?.expiresAt ?? null)
         const stillValid = latest !== null && latest.expiresAt > now
         if (!stillValid) setState({ for: target, value: null, error: playbackErrorMessage(error) })
         if (wait !== null) timer = setTimeout(() => void fetchTokens(), wait)

@@ -71,6 +71,18 @@ export function playbackErrorMessage(error: unknown): string {
   return validationMessage(error) ?? errorMessage(errorCodeOf(error))
 }
 
+/** The server's refusals: trying again won't change the answer. */
+const PERMANENT_TOKEN_ERRORS: ReadonlySet<string> = new Set(['VALIDATION', 'NOT_FOUND', 'FORBIDDEN', 'BANNED', 'UNAUTHENTICATED'])
+
+/**
+ * True when live.getPlaybackToken refused for good (a ConvexError with one of those
+ * codes): stop retrying and say why. A network or unknown error is worth another try.
+ */
+export function isPermanentTokenError(error: unknown): boolean {
+  const code = errorCodeOf(error)
+  return code !== undefined && PERMANENT_TOKEN_ERRORS.has(code)
+}
+
 /** Waits between tries when live.getPlaybackToken fails; after the last, every 60 s. */
 export const TOKEN_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000]
 

@@ -94,8 +94,8 @@ describe('floatMotion', () => {
       expect(motion.rise).toBeLessThanOrEqual(200)
       expect(Math.abs(motion.drift)).toBeLessThanOrEqual(28)
       expect(Math.abs(motion.turn)).toBeLessThanOrEqual(16)
-      expect(motion.duration).toBeGreaterThanOrEqual(1300)
-      expect(motion.duration).toBeLessThanOrEqual(1700)
+      expect(motion.duration).toBeGreaterThanOrEqual(1200)
+      expect(motion.duration).toBeLessThanOrEqual(1500)
       expect(motion.startScale).toBeGreaterThanOrEqual(0.8)
       expect(motion.startScale).toBeLessThanOrEqual(0.9)
     }

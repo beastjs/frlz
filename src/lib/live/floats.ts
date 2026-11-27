@@ -17,6 +17,8 @@
 import { emojiOf, floatMotion, type LiveReactionType } from './reactions'
 
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'
+/** easeOutSine (easings.net): a gentle slow-down for the rise. */
+const EASE_OUT_SINE = 'cubic-bezier(0.61, 1, 0.88, 1)'
 
 export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -56,16 +58,18 @@ export function spawnFloat(layer: HTMLElement, type: LiveReactionType, x: number
   const timing = { duration: motion.duration, delay, easing: 'linear', fill: 'both' } as const
   const rise = float.animate(
     [
-      { transform: `translate(0, 0) rotate(0deg) scale(${motion.startScale})`, easing: EASE_OUT },
-      { transform: `translate(${motion.drift}px, ${-motion.rise}px) rotate(${motion.turn}deg) scale(1)` },
+      // easeOutSine: still climbing while it fades, so it never hangs at the top.
+      { transform: `translate(0, 0) rotate(0deg) scale(${motion.startScale})`, easing: EASE_OUT_SINE },
+      { transform: `translate(${motion.drift}px, ${-motion.rise}px) rotate(${motion.turn}deg) scale(0.95)` },
     ],
     timing,
   )
   float.animate(
     [
-      { opacity: 0, easing: 'ease' },
-      { opacity: 1, offset: 0.12 },
-      { opacity: 1, offset: 0.6, easing: 'ease' },
+      // In fast, then an even fade over the last third while it still rises.
+      { opacity: 0, easing: EASE_OUT },
+      { opacity: 1, offset: 0.08 },
+      { opacity: 1, offset: 0.62, easing: 'linear' },
       { opacity: 0 },
     ],
     timing,

@@ -110,7 +110,7 @@ export function floatMotion(random: () => number = Math.random): FloatMotion {
     rise: Math.round(140 + random() * 60),
     drift: Math.round((random() * 2 - 1) * 28),
     turn: Math.round((random() * 2 - 1) * 16),
-    duration: Math.round(1300 + random() * 400),
+    duration: Math.round(1200 + random() * 300),
     startScale: 0.8 + random() * 0.1,
   }
 }

@@ -18,7 +18,7 @@ component Tiles
   props { media, layout, single }: { media: PostMediaView[]; layout: ReturnType<typeof mediaGrid>; single: boolean }
   div(className={cn('overflow-hidden rounded-md border border-border bg-sunken', layout.className)})
     each tile in layout.tiles key media[tile.index].assetId
-      div(className={cn('relative min-h-0 overflow-hidden bg-surface-2', tile.className)})
+      div(className={cn('relative min-h-0 overflow-hidden bg-black max-h-[34vh] w-full', tile.className)})
         PostImage(url={media[tile.index].url} alt={`Image ${tile.index + 1} of ${media.length}`} fit={single ? 'contain' : 'cover'})
         if tile.more > 0
           fragment

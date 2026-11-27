@@ -26,7 +26,7 @@ module
   const PICKER_ITEM_CLASS = 'group grid size-11 cursor-default select-none place-items-center rounded-full outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent aria-checked:bg-accent/15'
   const PICKER_EMOJI_CLASS = 'text-[24px] leading-none transition-transform duration-150 ease-out group-hover:scale-110 motion-reduce:group-hover:scale-100'
 
-import { useEffect, useLayoutEffect, useRef } from 'octane'
+import { RefObject, useEffect, useLayoutEffect, useRef } from 'octane'
 import { Popover } from '@octanejs/base-ui/popover'
 import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
@@ -38,13 +38,14 @@ import { commentCountLabel } from '@/lib/comments/comments'
 import { popIn, rollCount } from '@/lib/motion'
 import { postPath } from '@/lib/posts/paths'
 import { repostAvailability, repostButtonLabel } from '@/lib/posts/reposts'
-import { REACTIONS, reactionBreakdown, reactionButtonLabel, reactionCountLabel, reactionMeta, tapReaction, type ReactionType } from '@/lib/posts/reactions'
-import { useBookmark, useReaction, useRepost } from '@/lib/posts/usePostActions'
+import { REACTIONS, type ReactionMeta, reactionBreakdown, reactionButtonLabel, reactionCountLabel, reactionMeta, tapReaction, type ReactionType } from '@/lib/posts/reactions'
+import { useBookmark, useReaction, UseReactionResult, useRepost } from '@/lib/posts/usePostActions'
 import { radioIndexAfterKey } from '@/lib/posts/picker'
-import { useReactionPicker } from '@/lib/posts/useReactionPicker'
+import { useReactionPicker, type ReactionPicker } from '@/lib/posts/useReactionPicker'
 import { useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { useSession } from '@/stores/session'
+import { LiveReactionMeta } from '@/lib/live/reactions';
 
 // Under every post: react (a tap likes, or takes your reaction off; resting the mouse on
 // the bar previews the six reactions without moving focus, holding a finger on Like opens
@@ -54,8 +55,59 @@ import { useSession } from '@/stores/session'
 // (only public posts on public accounts; pressed again, it undoes). Like, repost and save
 // answer a tap at once and go back if the server says no (a toast says why). Signed out,
 // they lead to sign in.
+module
+  type LikeButtonProps = {
+    barRef: RefObject<HTMLDivElement|null>
+    likeRef: RefObject<HTMLButtonElement|null>
+    countRef: RefObject<HTMLSpanElement|null>
+    signIn: string
+    signedIn: boolean
+    picker: ReactionPicker
+    shown: ReactionMeta | null
+    handleTap: VoidFunction
+    reaction: UseReactionResult
+  }
+component LikeButton
+  props {barRef, likeRef, signIn, signedIn, picker, shown, handleTap, reaction, countRef}: LikeButtonProps
+  div(
+    ~ ref={barRef}
+    ~ role='group'
+    ~ aria-label='Reactions'
+    ~ className='flex items-center gap-2'
+    ~ onPointerEnter={signedIn ? picker.hover.onPointerEnter : undefined}
+    ~ onPointerLeave={signedIn ? picker.hover.onPointerLeave : undefined}
+    ~ )
+    if signedIn
+      fragment
+        button(
+          ~ ref={likeRef}
+          ~ type='button'
+          ~ className={cn(ACTION_CLASS, shown && 'text-foreground')}
+          ~ aria-pressed={shown !== null}
+          ~ aria-label={`${reactionButtonLabel(reaction.reaction)}, ${reactionCountLabel(reaction.count)}`}
+          ~ title={shown ? 'Remove your reaction' : 'Like'}
+          ~ onClick={handleTap}
+          ~ onPointerDown={picker.press.onPointerDown}
+          ~ onPointerMove={picker.press.onPointerMove}
+          ~ onPointerUp={picker.press.onPointerUp}
+          ~ onPointerCancel={picker.press.onPointerCancel}
+          ~ onContextMenu={picker.press.onContextMenu}
+          ~ )
+          each glyph in [reaction.reaction ?? 'none'] key glyph
+            span(aria-hidden={true} className={GLYPH_CLASS})
+              if shown
+                | #{shown.emoji}
+              else
+                Icon(name='thumbs-up' size={18})
+          span(className='inline-flex overflow-hidden')
+            span(ref={countRef} aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
+    else
+      Link(href={signIn} className={ACTION_CLASS} aria-label={`Sign in to react, ${reactionCountLabel(reaction.count)}`})
+        span(aria-hidden={true} className={GLYPH_CLASS})
+          Icon(name='thumbs-up' size={18})
+          span(aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
+// ROOT
 props { post, expanded = false, onComment }: ReactionBarProps
-
 setup
   const { me } = useSession()
   const signedIn = me !== null
@@ -140,72 +192,36 @@ setup
     pickerItems()[checkedIndex]?.focus()
   }, [picker.openedBy])
 
-div(className='mt-2 flex flex-wrap items-center')
-  div(
-    ~ ref={barRef}
-    ~ role='group'
-    ~ aria-label='Reactions'
-    ~ className='-ml-2 flex items-center gap-0.5'
-    ~ onPointerEnter={signedIn ? picker.hover.onPointerEnter : undefined}
-    ~ onPointerLeave={signedIn ? picker.hover.onPointerLeave : undefined}
-    ~ )
-    if signedIn
-      fragment
-        button(
-          ~ ref={likeRef}
-          ~ type='button'
-          ~ className={cn(ACTION_CLASS, shown && 'text-foreground')}
-          ~ aria-pressed={shown !== null}
-          ~ aria-label={`${reactionButtonLabel(reaction.reaction)}, ${reactionCountLabel(reaction.count)}`}
-          ~ title={shown ? 'Remove your reaction' : 'Like'}
-          ~ onClick={handleTap}
-          ~ onPointerDown={picker.press.onPointerDown}
-          ~ onPointerMove={picker.press.onPointerMove}
-          ~ onPointerUp={picker.press.onPointerUp}
-          ~ onPointerCancel={picker.press.onPointerCancel}
-          ~ onContextMenu={picker.press.onContextMenu}
+div(className='mt-2 flex items-center justify-between')
+  LikeButton(barRef={barRef} likeRef={likeRef} countRef={countRef} signIn={signIn} signedIn={signedIn} picker={picker} shown={shown} handleTap={handleTap} reaction={reaction} )
+  Popover.Root(open={picker.open} onOpenChange={picker.onOpenChange} modal={false})
+    Popover.Trigger(className={ACTION_CLASS} aria-label='Choose a reaction' title='Choose a reaction')
+      Icon(name='smile-plus' size={18})
+    Popover.Portal
+      Popover.Positioner(anchor={barRef} side='top' align='start' sideOffset={6} className='z-50 outline-none')
+        Popover.Popup(
+          ~ ref={pickerRef}
+          ~ initialFocus={picker.focus.initial}
+          ~ finalFocus={picker.focus.final}
+          ~ aria-label='Reactions'
+          ~ className={PICKER_CLASS}
+          ~ onPointerEnter={picker.hover.onPointerEnter}
+          ~ onPointerLeave={picker.hover.onPointerLeave}
           ~ )
-          each glyph in [glyphKey] key glyph
-            span(aria-hidden={true} className={GLYPH_CLASS})
-              if shown
-                | #{shown.emoji}
-              else
-                Icon(name='thumbs-up' size={18})
-          span(className='inline-flex overflow-hidden')
-            span(ref={countRef} aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
-        Popover.Root(open={picker.open} onOpenChange={picker.onOpenChange} modal={false})
-          Popover.Trigger(className={ACTION_CLASS} aria-label='Choose a reaction' title='Choose a reaction')
-            Icon(name='smile-plus' size={18})
-          Popover.Portal
-            Popover.Positioner(anchor={barRef} side='top' align='start' sideOffset={6} className='z-50 outline-none')
-              Popover.Popup(
-                ~ ref={pickerRef}
-                ~ initialFocus={picker.focus.initial}
-                ~ finalFocus={picker.focus.final}
-                ~ aria-label='Reactions'
-                ~ className={PICKER_CLASS}
-                ~ onPointerEnter={picker.hover.onPointerEnter}
-                ~ onPointerLeave={picker.hover.onPointerLeave}
+          div(role='menu' aria-orientation='horizontal' aria-label='Choose a reaction' className='flex items-center gap-0.5' onKeyDown={handlePickerKey})
+            each option, index in REACTIONS key option.type
+              button(
+                ~ type='button'
+                ~ role='menuitemradio'
+                ~ aria-checked={reaction.reaction === option.type}
+                ~ aria-label={option.label}
+                ~ title={option.label}
+                ~ tabIndex={index === checkedIndex ? 0 : -1}
+                ~ className={PICKER_ITEM_CLASS}
+                ~ onPointerDown={keepFocus}
+                ~ onClick={() => handlePick(option.type)}
                 ~ )
-                div(role='menu' aria-orientation='horizontal' aria-label='Choose a reaction' className='flex items-center gap-0.5' onKeyDown={handlePickerKey})
-                  each option, index in REACTIONS key option.type
-                    button(
-                      ~ type='button'
-                      ~ role='menuitemradio'
-                      ~ aria-checked={reaction.reaction === option.type}
-                      ~ aria-label={option.label}
-                      ~ title={option.label}
-                      ~ tabIndex={index === checkedIndex ? 0 : -1}
-                      ~ className={PICKER_ITEM_CLASS}
-                      ~ onPointerDown={keepFocus}
-                      ~ onClick={() => handlePick(option.type)}
-                      ~ )
-                      span(aria-hidden={true} className={PICKER_EMOJI_CLASS}) #{option.emoji}
-    else
-      Link(href={signIn} className={ACTION_CLASS} aria-label={`Sign in to react, ${reactionCountLabel(reaction.count)}`})
-        span(aria-hidden={true} className={GLYPH_CLASS})
-          Icon(name='thumbs-up' size={18})
-        span(aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
+                span(aria-hidden={true} className={PICKER_EMOJI_CLASS}) #{option.emoji}
   if onComment
     button(type='button' className={ACTION_CLASS} aria-label={commentLabel} title='Comment' onClick={onComment})
       span(aria-hidden={true} className={GLYPH_CLASS})
@@ -223,6 +239,7 @@ div(className='mt-2 flex flex-wrap items-center')
       span(aria-hidden={true} className={GLYPH_CLASS})
         Icon(name='repeat-2' size={18})
       span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
+
   elseif signedIn
     button(
       ~ ref={repostRef}
@@ -243,14 +260,7 @@ div(className='mt-2 flex flex-wrap items-center')
       span(aria-hidden={true} className={GLYPH_CLASS})
         Icon(name='repeat-2' size={18})
       span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
-  if breakdown.length > 0
-    ul(aria-label='Reactions by type' className='order-last mt-1 flex w-full items-center gap-2 text-xs text-muted-foreground')
-      each item in breakdown key item.type
-        li(className='flex items-center gap-1' title={item.label})
-          span(aria-hidden={true}) #{item.emoji}
-          span(className='tabular-nums') #{countLabel(item.count)}
-          span(className='sr-only') #{item.label}
-  div(className='-mr-2 ml-auto')
+  div(className='')
     if signedIn
       button(
         ~ ref={bookmarkRef}
@@ -267,3 +277,10 @@ div(className='mt-2 flex flex-wrap items-center')
     else
       Link(href={signIn} className={ACTION_CLASS} aria-label='Sign in to bookmark')
         Icon(name='bookmark' size={18})
+  if breakdown.length > 0
+    ul(aria-label='Reactions by type' className='order-last mt-1 flex w-full items-center gap-2 text-xs text-muted-foreground')
+      each item in breakdown key item.type
+        li(className='flex items-center gap-1' title={item.label})
+          span(aria-hidden={true}) #{item.emoji}
+          span(className='tabular-nums') #{countLabel(item.count)}
+          span(className='sr-only') #{item.label}

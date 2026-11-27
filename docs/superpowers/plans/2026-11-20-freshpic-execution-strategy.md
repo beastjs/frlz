@@ -799,11 +799,51 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - Register Presence. `live.heartbeat({ sessionId, sessionToken })` every 10 s, `live.leave(...)`; cron `snapshotViewerCounts` every 10 s writes `viewerCount` and raises `peakViewerCount` for `live`/`reconnecting` sessions.
 - `reactions.sendLive({ sessionId, reaction: LiveReactionType })` — 5 per second per user; sharded counter `live:<sessionId>:<reaction>`; `reactions.liveTotals({ sessionId })` → `Record<LiveReactionType, number>`.
 
+**Pre-flight rulings (Task 18)**
+- **Presence:**
+  - Add `@convex-dev/presence`, pinned exactly to a release at least two weeks old.
+  - Register it in `convex/convex.config.ts` and in `registerComponents`.
+  - Wrap it in our own `live.heartbeat` / `live.leave` mutations. They re-check `sessionAccess` (Task 15) and only accept sessions that aren't final.
+  - Clients never call the component directly.
+  - Octane can't use the component's React hook, so write a small heartbeat loop in `src/lib/live/`. It beats on mount, every 10 s, and when the tab becomes visible again, and calls `leave` on unmount and `pagehide` (best effort).
+- **Who counts:**
+  - A signed-in viewer counts as their user ID, so several tabs count once.
+  - A signed-out viewer of a public session counts as an anonymous per-tab ID (`anon:<random>`) from `sessionStorage`.
+  - Inflating the count with many anonymous IDs is a known risk; it's noted for Task 26's limits.
+  - No query ever returns *who* is watching, only the number.
+- **Snapshot cron (Task 17 carry):**
+  - `snapshotViewerCounts` runs every 10 s over `live` and `reconnecting` sessions, in bounded batches, with continuation if there are more.
+  - It patches `viewerCount` **only when the number changed**, and `peakViewerCount` only when it rises. Writing the session row re-runs every viewer's chat and access queries, so unchanged numbers must not be written.
+  - When a session becomes final, its room is cleared and `viewerCount` is set to 0. `peakViewerCount` is kept.
+- **Testing presence (M22):** test our snapshot logic with the presence count stubbed. Don't test the component's own timeout.
+- **Live reactions:**
+  - Add `liveReaction` to `convex/lib/rateLimits.ts`: a token bucket of rate 5/s, capacity 5, per user. The 6th within a second gets `RATE_LIMITED` with `retryAfter`.
+  - Signed-in only.
+  - `reactions.sendLive` needs `sessionAccess` granted and status `live` or `reconnecting`. Otherwise:
+    - no access → `NOT_FOUND`;
+    - access denied as `followers_only` / `banned` → `FORBIDDEN` / `BANNED`;
+    - session not live → `FORBIDDEN` "Reactions are closed".
+  - A reaction type that isn't in `LiveReactionType` → `VALIDATION`.
+  - Use a separate `ShardedCounter` for keys `live:<sessionId>:<reaction>`, with 16 shards (reactions are hot).
+  - `reactions.liveTotals` returns `null` without watch access.
+- **Cost note for Task 28:** every reaction write re-runs `liveTotals` for every viewer. That's fine for the MVP; Task 28's load script must measure it and, if needed, move totals to a cron snapshot.
+- **Floating reactions:**
+  - Your own taps float at once.
+  - Other people's reactions come from the change in `liveTotals` between updates, minus your own taps still in flight.
+  - Show at most about 12 floats at once and drop the rest.
+  - Motion follows `animate`: transform and opacity only, randomised drift, interruptible. Under `prefers-reduced-motion` there are no floats; the totals tick instead.
+  - Buttons are 44 px targets with accessible names and pressed feedback. A rate-limited tap gives subtle feedback, not a toast per tap.
+- **`ViewerCount`:**
+  - Shown on the viewer page, the Go Live page and `/live` cards.
+  - Compact formatting (1.2K).
+  - Updates without layout shift (tabular numbers).
+  - Not announced on every change.
+
 **Frontend**
 - `ViewerCount` on viewer page, Go Live page and live cards; `LiveReactionBar` (❤️ love, 🔥 fire, 👏 clap) with floating animation driven by `liveTotals` deltas.
 
 **Tests** (`convex/live/presence.test.ts`, `convex/reactions/live.test.ts`)
-- `snapshot only raises peak`; `snapshot ignores ended sessions`; `count excludes viewers silent > 30 s`; `rejects non-live reaction types` → `VALIDATION`; `rejects when session not live`; `rate limited at 6/s`; `totals sum per type`.
+- `snapshot only raises peak`; `snapshot ignores ended sessions`; `snapshot writes nothing when the count is unchanged`; `ending a session clears its room and zeroes viewerCount`; `count excludes viewers silent > 30 s` (via our snapshot with a stubbed count, M22); `heartbeat refused without watch access` (blocked → NOT_FOUND); `two tabs of one user count once`; `no query returns viewer identities`; `rejects non-live reaction types` → `VALIDATION`; `rejects when session not live` → `FORBIDDEN`; `rate limited at 6/s`; `totals sum per type`; `liveTotals null without access`.
 
 **You can test**
 - Open the stream in three windows: the count reaches 3 within ~10 s; close one and it drops.
@@ -1059,3 +1099,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Ruling (Task 15 re-review): replay tokens last the replay's length plus 1 hour, capped at 12 hours, so long replays don't reload mid-play. A copied replay token keeps working up to that long after the viewer loses access, but the page itself removes the player at once. Live tokens stay at 1 hour. Task 29: recreate any channel created before the signed-only ruling before beta.
 - 2026-11-26 — Pre-flight rulings for Task 16: video playback is signed through `posts.getVideoPlayback`; `APP_ORIGINS` is an allowlist for Mux upload CORS; post counters and fan-out apply to `published` posts only; upload URLs are stripped from the Mux mirror.
 - 2026-11-26 — Pre-flight rulings for Task 17: chat reuses `sessionAccess` with Task 15's no-leak rules; one shared `convex/lib/rateLimits.ts`; slow mode and followers mode exempt the creator and moderators, but the token bucket applies to everyone; usernames and avatar asset IDs are denormalised onto messages.
+- 2026-11-26 — Pre-flight rulings for Task 18: presence goes through our own access-checked mutations and only ever yields a count; the snapshot writes only when a number changes (the Task 17 carry); live reactions use a 16-shard counter and the shared `liveReaction` limit.

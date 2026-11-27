@@ -71,6 +71,10 @@ describe('clipboard and paused channel helpers', () => {
       'Reopening your channel for this broadcast. If OBS can’t connect yet, wait a moment and try again.',
     )
     expect(pausedNotice({ reopensAt: null, now, sessionStatus: null })).toBeNull()
+    expect(pausedNotice({ reopensAt: null, now, sessionStatus: null, held: true })).toBe(
+      'An admin ended your last broadcast. Your channel stays closed until you prepare a new broadcast.',
+    )
+    expect(pausedNotice({ reopensAt: null, now, sessionStatus: 'waiting', held: true })).toBeNull()
     // A failed End leaves the broadcast running: no "reopening" notice beside it.
     for (const status of ['connecting', 'live', 'reconnecting'] as const) {
       expect(pausedNotice({ reopensAt: now + 60_000, now, sessionStatus: status })).toBeNull()

@@ -106,7 +106,9 @@ export function isClipboardUnavailable(error: unknown): boolean {
  * is the least it says before reopening. Nothing beside a session that is still
  * broadcasting: that is a failed End, and the error toast already said so.
  */
-export function pausedNotice({ reopensAt, now, sessionStatus }: { reopensAt: number | null; now: number; sessionStatus: LiveStatus | null }): string | null {
+export function pausedNotice({ reopensAt, now, sessionStatus, held = false }: { reopensAt: number | null; now: number; sessionStatus: LiveStatus | null; held?: boolean }): string | null {
+  // An admin ended the last broadcast (Task 19): no automatic reopening.
+  if (held && sessionStatus === null) return 'An admin ended your last broadcast. Your channel stays closed until you prepare a new broadcast.'
   if (reopensAt === null) return null
   if (sessionStatus !== null && isBroadcasting(sessionStatus)) return null
   if (sessionStatus !== null) return 'Reopening your channel for this broadcast. If OBS can’t connect yet, wait a moment and try again.'

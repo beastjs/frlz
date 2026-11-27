@@ -1,5 +1,6 @@
 module
   import type { ChatMessageView } from '../../../convex/chat/types'
+  import type { MessageMenu } from '@/lib/live/moderation'
 
   export interface ChatMessageProps {
     /** The row's key in the list (stays the same from sending to sent), for focusing it. */
@@ -9,9 +10,12 @@ module
     pending: boolean
     /** Arrived after the chat first showed: it fades in. Rows there from the start don't. */
     entering: boolean
-    /** Shows Remove (the creator and moderators). */
-    canRemove: boolean
+    /** The ⋯ menu (lib/live/moderation.ts `messageMenu`): null hides it. */
+    menu: MessageMenu | null
     onRemove: (message: ChatMessageView) => void
+    onTimeout: (message: ChatMessageView, seconds: number) => void
+    /** Ban pressed: the panel asks first. */
+    onBan: (message: ChatMessageView) => void
     /** The row's height changed on its own: Show more appeared, or was pressed (after the DOM has it, before paint). */
     onResize: () => void
   }
@@ -23,18 +27,26 @@ module
   const ROW_CLASS = 'group relative flex gap-2.5 rounded-sm px-2 py-1.5 outline-none transition-[opacity,translate] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent [@media(hover:hover)]:hover:bg-surface'
   const ENTERING_CLASS = 'starting:translate-y-1 starting:opacity-0 motion-reduce:starting:translate-y-0'
   // A backstop for very tall messages (500 characters on a phone): 8 lines, then Show more.
-  // Always visible on touch; on a mouse, on hover or focus.
-  const REMOVE_CLASS = 'absolute right-1 top-1 grid size-7 place-items-center rounded-sm bg-background/80 text-muted-foreground outline-none transition-[opacity,color] duration-150 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100'
+  // The ⋯ trigger: always visible on touch; on a mouse, on hover or focus, and while its
+  // menu is open. 28 px to the eye, 44 px to the finger (::after). Press: 0.97.
+  const TRIGGER_CLASS = 'absolute right-1 top-1 grid size-7 place-items-center rounded-sm bg-background/80 text-muted-foreground outline-none transition-[opacity,color,background-color,scale] duration-150 ease-out after:absolute after:-inset-2 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground data-[popup-open]:opacity-100 motion-reduce:active:scale-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100'
+  const GROUP_LABEL_CLASS = 'px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground'
+  const BADGE_CLASS = 'mr-1.5 inline-flex h-4 items-center rounded-sm px-1 align-[1px] text-[10px] font-semibold uppercase tracking-wide'
 
 import { useLayoutEffect, useRef, useState } from 'octane'
+import { Menu } from '@octanejs/base-ui/menu'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
+import { MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
 import Icon from '@/lib/icons/Icon.btsx'
+import { durationLabel } from '@/lib/live/moderation'
 import { profilePath } from '@/lib/profile/paths'
 
-// One chat message: avatar, name (a Creator badge on the broadcaster's), and the text as
-// typed: plain text, line breaks kept, no markdown or link previews.
-props { rowKey, message, pending, entering, canRemove, onRemove, onResize }: ChatMessageProps
+// One chat message: avatar, name (a Creator or Mod badge), and the text as typed: plain
+// text, line breaks kept, no markdown or link previews. For the creator, moderators and
+// admins, a ⋯ menu with Remove, Time out (1, 5 or 10 minutes) and Ban, shown only where
+// the rules allow it (Task 19).
+props { rowKey, message, pending, entering, menu, onRemove, onTimeout, onBan, onResize }: ChatMessageProps
 
 setup
   const [expanded, setExpanded] = useState(false)
@@ -64,12 +76,37 @@ li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} classNa
     div(ref={bodyRef} className={expanded ? undefined : 'line-clamp-[8]'})
       Link(href={profilePath(message.username)} className='mr-1.5 rounded-sm font-semibold text-foreground/90 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') #{message.username}
       if message.byCreator
-        span(className='mr-1.5 inline-flex h-4 items-center rounded-sm bg-accent/15 px-1 align-[1px] text-[10px] font-semibold uppercase tracking-wide text-accent') Creator
+        span(className={[BADGE_CLASS, 'bg-accent/15 text-accent']}) Creator
+      elseif message.authorIsModerator
+        span(title='Moderator' className={[BADGE_CLASS, 'bg-surface-2 text-foreground/80']})
+          span(aria-hidden={true}) Mod
+          span(className='sr-only') Moderator
       span(className='whitespace-pre-line break-words text-foreground') #{message.content}
       if pending
         span(className='sr-only') (sending)
     if overflows || expanded
       button(type='button' onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className='mt-0.5 rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent') #{expanded ? 'Show less' : 'Show more'}
-  if canRemove && !pending
-    button(type='button' onClick={() => onRemove(message)} aria-label={`Remove message from @${message.username}`} title='Remove' className={REMOVE_CLASS})
-      Icon(name='trash' size={14})
+  if menu !== null
+    Menu.Root
+      Menu.Trigger(className={TRIGGER_CLASS} aria-label={`Moderate message from @${message.username}`})
+        Icon(name='ellipsis' size={16})
+      Menu.Portal
+        Menu.Positioner(side='bottom' align='end' sideOffset={4} className='z-50 outline-none')
+          Menu.Popup(className={MENU_POPUP_CLASS})
+            if menu.remove
+              Menu.Item(className={MENU_ITEM_CLASS} onClick={() => onRemove(message)})
+                Icon(name='trash' size={16} className='text-muted-foreground')
+                | Remove message
+            if menu.timeouts.length > 0
+              Menu.Group
+                Menu.GroupLabel(className={GROUP_LABEL_CLASS}) #{`Time out @${message.username}`}
+                each seconds in menu.timeouts key seconds
+                  Menu.Item(className={MENU_ITEM_CLASS} onClick={() => onTimeout(message, seconds)})
+                    Icon(name='volume-x' size={16} className='text-muted-foreground')
+                    | #{durationLabel(seconds)}
+            if menu.ban
+              fragment
+                Menu.Separator(className='-mx-1 my-1 h-px bg-border')
+                Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => onBan(message)})
+                  Icon(name='ban' size={16})
+                  | Ban from channel…

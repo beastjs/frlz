@@ -8,6 +8,7 @@ import { api } from '../../convex/_generated/api'
 import ActiveSessionCard from '@/components/live/ActiveSessionCard.btsx'
 import ChatPanel from '@/components/live/ChatPanel.btsx'
 import LastBroadcastCard from '@/components/live/LastBroadcastCard.btsx'
+import ModerationManager from '@/components/live/ModerationManager.btsx'
 import ObsHelp from '@/components/live/ObsHelp.btsx'
 import PrepareBroadcastForm from '@/components/live/PrepareBroadcastForm.btsx'
 import StreamSettings from '@/components/live/StreamSettings.btsx'
@@ -24,7 +25,8 @@ import { useSession } from '@/stores/session'
 
 // /creator/go-live: set up your channel once (live.ensureChannel), then the RTMP server
 // and masked stream key for OBS, the next broadcast's details (or the running one, its
-// status pill following Mux in real time, with End, and its live chat), and how to set OBS up.
+// status pill following Mux in real time, with End, and its live chat), the channel's
+// moderation (moderators, banned, log), and how to set OBS up.
 // Without Mux credentials on the deployment it says streaming isn't set up yet.
 setup
   const { value: config, error } = useQueryState(api.live.getBroadcastConfig, {})
@@ -38,7 +40,7 @@ setup
   const now = useNow()
   // After a broadcast is ended from here, ingest is paused for a cool-down (Mux refuses OBS).
   const paused = config?.ingestPaused === true
-    ? pausedNotice({ reopensAt: config.reopensAt, now, sessionStatus: config.activeSession?.status ?? null })
+    ? pausedNotice({ reopensAt: config.reopensAt, now, sessionStatus: config.activeSession?.status ?? null, held: config.ingestHeld })
     : null
 
   // One polite live region for the broadcast's status (both cards): what changed since the
@@ -99,6 +101,7 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
           if config.lastSession
             LastBroadcastCard(session={config.lastSession})
           PrepareBroadcastForm(defaults={prepareDefaults(config.lastSession)})
+      ModerationManager
       ObsHelp(rtmpUrl={config.rtmpUrl})
   elseif unavailable
     section(aria-labelledby='go-live-unavailable' className={[CARD_CLASS, 'flex gap-3', ENTER_CLASS]})

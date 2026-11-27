@@ -3,7 +3,7 @@
 // how a refusal reads (with its countdown), where your own messages sit while the server
 // catches up, and when the list follows new messages. Pure, so it is typechecked and tested.
 import type { ChatMessageView, ChatView } from '../../../convex/chat/types'
-import { CHAT_MESSAGE_MAX, chatContentLength, chatContentProblem, cleanChatContent, hasVisibleText } from '../../../convex/chat/rules'
+import { CHAT_MESSAGE_MAX, TIMED_OUT, chatContentLength, chatContentProblem, cleanChatContent, hasVisibleText } from '../../../convex/chat/rules'
 import { ERROR_MESSAGES, errorCodeOf, errorMessage } from '../errors'
 import type { CounterLevel } from '../posts/composer'
 
@@ -60,10 +60,10 @@ export function chatNotice(view: Pick<ChatView, 'state' | 'mode' | 'role' | 'fol
   return null
 }
 
-/** Why you can't send for a while: slow mode, or the token bucket. `until` is client time (ms). */
+/** Why you can't send for a while: slow mode, the token bucket, or a timeout (Task 19). `until` is client time (ms). */
 export interface Cooldown {
   until: number
-  reason: 'slow' | 'fast'
+  reason: 'slow' | 'fast' | 'timeout'
 }
 
 export type SendFailure = { kind: 'cooldown'; cooldown: Cooldown } | { kind: 'message'; text: string }
@@ -105,8 +105,12 @@ export function sendFailure(error: unknown, now: number): SendFailure {
     }
     case 'FORBIDDEN':
       return { kind: 'message', text: (message !== undefined ? FORBIDDEN_COPY[message] : undefined) ?? CANT_CHAT }
-    case 'BANNED':
+    case 'BANNED': {
+      // A timeout (not a ban) says so, with how long it has left.
+      const retryAfter = retryAfterOf(error)
+      if (message === TIMED_OUT && retryAfter !== undefined) return { kind: 'cooldown', cooldown: { until: now + retryAfter, reason: 'timeout' } }
       return { kind: 'message', text: CANT_CHAT }
+    }
     case 'NOT_FOUND':
       return { kind: 'message', text: "This broadcast isn't available." }
     case 'VALIDATION':
@@ -123,6 +127,7 @@ export function secondsLeft(until: number, now: number): number {
 
 export function cooldownCopy(reason: Cooldown['reason'], seconds: number): string {
   const wait = seconds === 1 ? '1 second' : `${seconds} seconds`
+  if (reason === 'timeout') return `You're timed out. You can send again in ${wait}.`
   return reason === 'slow' ? `Slow mode is on. You can send again in ${wait}.` : `You're sending messages quickly. Try again in ${wait}.`
 }
 

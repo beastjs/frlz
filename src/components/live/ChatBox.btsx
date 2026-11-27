@@ -4,6 +4,8 @@ module
     onSend: (text: string) => Promise<boolean>
     /** Cooling down: you can type, not send. */
     blocked: boolean
+    /** Timed out (Task 19): the box itself is off until it ends. */
+    disabled?: boolean
     placeholder: string
     /** Describes the box: the cooldown or slow-mode line under it. */
     describedBy?: string
@@ -11,7 +13,7 @@ module
 
   // One line that grows to ~4, then scrolls. Same field treatment as the comment box.
   const TEXTAREA_CLASS = 'block max-h-28 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground'
-  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md border border-border bg-surface transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
+  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md border border-border bg-surface transition-[border-color,box-shadow,opacity] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
 
 import { useLayoutEffect, useRef, useState } from 'octane'
 import Button from '@/components/ui/Button.btsx'
@@ -23,12 +25,12 @@ import { CHAT_MESSAGE_MAX, chatBoxSummary } from '@/lib/live/chat'
 // Enter is a new line and Send sends), never mid-IME composition (the comment box's
 // guard). A live count (500 max) once you start. The box empties as you send, since the
 // message shows at once; if the server refuses it, your text comes back.
-props { onSend, blocked, placeholder, describedBy }: ChatBoxProps
+props { onSend, blocked, disabled = false, placeholder, describedBy }: ChatBoxProps
 
 setup
   const [text, setText] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const summary = chatBoxSummary(text, blocked)
+  const summary = chatBoxSummary(text, blocked || disabled)
 
   // Height follows the text, before paint.
   useLayoutEffect(() => {
@@ -59,7 +61,7 @@ setup
 
 form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat message')
   div(className='flex items-end gap-2')
-    div(className={FIELD_CLASS})
+    div(className={[FIELD_CLASS, disabled && 'opacity-60']})
       textarea(
         ~ ref={textareaRef}
         ~ value={text}
@@ -71,7 +73,8 @@ form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat m
         ~ aria-describedby={describedBy}
         ~ aria-invalid={summary.level === 'over' || undefined}
         ~ placeholder={placeholder}
-        ~ className={TEXTAREA_CLASS}
+        ~ disabled={disabled}
+        ~ className={[TEXTAREA_CLASS, disabled && 'cursor-not-allowed']}
         ~ )
     Button(type='submit' size='sm' disabled={!summary.canSend} className='h-10') Send
   if summary.problem || summary.length > 0

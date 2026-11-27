@@ -138,10 +138,15 @@ export type LogEntry = {
   reason?: string;
 };
 
-/** Writes the action's one `moderation_logs` row. Call it in the action's own mutation. */
+/**
+ * Writes the action's one `moderation_logs` row. Call it in the action's own mutation.
+ * Records whether the actor is an admin now (`byStaff`), for listLog's anonymity.
+ */
 export async function logAction(ctx: MutationCtx, entry: LogEntry): Promise<void> {
+  const actor = await ctx.db.get("users", entry.moderatorId);
+  const byStaff = actor?.role === "admin";
   // Optional fields are left out rather than written as undefined.
-  const fields = Object.entries({ ...entry, createdAt: Date.now() }).filter(([, value]) => value !== undefined);
+  const fields = Object.entries({ ...entry, byStaff, createdAt: Date.now() }).filter(([, value]) => value !== undefined);
   await ctx.db.insert("moderation_logs", Object.fromEntries(fields) as Omit<Doc<"moderation_logs">, "_id" | "_creationTime">);
 }
 

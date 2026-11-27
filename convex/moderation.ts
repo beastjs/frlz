@@ -310,11 +310,12 @@ export const holdIngest = internalAction({
       if (wait !== undefined) await ctx.scheduler.runAfter(wait, internal.moderation.holdIngest, { ...args, attempt: args.attempt + 1 });
       return null;
     }
-    // The creator may have prepared a broadcast while Mux was disabling, and its
-    // re-enable finished first (live.reenableIngest's own "after" check, mirrored): the
-    // hold is gone, so this disable is stale. Turn ingest back on.
+    // live.reenableIngest's "after" check, mirrored: if the channel was re-enabled while
+    // Mux was disabling (the creator prepared a broadcast and its re-enable finished
+    // first), this disable is stale, so turn ingest back on. If a newer pause replaced
+    // the hold instead, leave Mux disabled: that pause's own re-enable reopens it.
     const after = await ctx.runQuery(internal.live.channel.streamById, { streamId: args.streamId });
-    if (after !== null && after.ingestDisabledAt !== args.disabledAt) {
+    if (after !== null && after.ingestDisabledAt === null) {
       await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, { muxLiveStreamId: after.muxLiveStreamId, enabled: true });
     }
     return null;
@@ -373,8 +374,8 @@ export const listBans = query({
 
 /**
  * The channel's moderation log (`creatorId`, default your own), newest first. The creator
- * and admins only. An action taken by an admin shows as `{ staff: true }` to anyone but an
- * admin: staff are never named to creators.
+ * and admins only. An action taken by an admin (`byStaff`, fixed when it was logged) shows
+ * as `{ staff: true }` to anyone but an admin: staff are never named to creators.
  */
 export const listLog = query({
   args: { ...vChannel, paginationOpts: paginationOptsValidator },
@@ -399,14 +400,15 @@ export const listLog = query({
       }
       return role;
     };
-    const actorOf = async (userId: Id<"users">): Promise<LogPerson> =>
-      !viewerIsStaff && (await roleOf(userId)) === "admin" ? { staff: true } : await person(userId);
+    // `byStaff` was fixed when the row was written; older rows use the actor's current role.
+    const actorOf = async (userId: Id<"users">, byStaff: boolean | undefined): Promise<LogPerson> =>
+      !viewerIsStaff && (byStaff ?? (await roleOf(userId)) === "admin") ? { staff: true } : await person(userId);
     const page = await Promise.all(
       result.page.map(
         async (row): Promise<LogEntry> => ({
           logId: row._id,
           action: row.action,
-          moderator: await actorOf(row.moderatorId),
+          moderator: await actorOf(row.moderatorId, row.byStaff),
           target: row.targetUserId === undefined ? null : await person(row.targetUserId),
           targetType: row.targetType ?? null,
           detail: row.detail ?? null,

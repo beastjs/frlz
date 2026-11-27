@@ -105,11 +105,12 @@ export const viewerPresence = {
 
   /**
    * Takes a signed-in viewer out of the room now (every tab), e.g. when they are banned:
-   * they leave the count at once, not after PRESENCE_TIMEOUT_MS. Nothing if they aren't in it.
+   * they leave the count at once, not after PRESENCE_TIMEOUT_MS. The component's
+   * removeRoomUser is a no-op (with a console warning) for someone not in the room, so it
+   * is called directly: no listing of the viewer's rooms that could miss this one.
    */
   async removeViewer(ctx: MutationCtx, sessionId: RoomId, userId: Id<"users">): Promise<void> {
-    const rooms = await presence.listUser(ctx, userId, false, ROOMS_PER_VIEWER_READ);
-    if (rooms.some((room) => room.roomId === sessionId)) await presence.removeRoomUser(ctx, sessionId, userId);
+    await presence.removeRoomUser(ctx, sessionId, userId);
   },
 
   /** Rows the room still holds, online or not (tests check a cleared room is empty). */

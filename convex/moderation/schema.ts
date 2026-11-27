@@ -45,6 +45,12 @@ export const moderationTables = {
     action: vModerationAction,
     detail: v.optional(vModerationDetail),
     reason: v.optional(v.string()),
+    /**
+     * The actor was an admin when it was logged (Task 19 fix round 2): moderation.listLog
+     * shows such rows to non-admins as staff. Fixed at write time, so a later change of
+     * role never renames past rows. Absent on rows written before it: the actor's current role decides.
+     */
+    byStaff: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_creator_and_created", ["creatorId", "createdAt"])

@@ -748,6 +748,43 @@ describe("emergency end", () => {
     void creator;
   });
 
+  test("a newer pause during the hold's disable keeps Mux disabled", async () => {
+    const t = setup();
+    const { sessionId, streamId } = await broadcast(t);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    // While the disable is in flight, a newer pause replaces the hold (its own re-enable will reopen).
+    mux.state.onDisable = async () => {
+      await t.run((ctx) => ctx.db.patch("live_streams", streamId, { ingestDisabledAt: Date.now() + 1, ingestHeld: undefined }));
+    };
+    await admin.as.mutation(api.moderation.emergencyEnd, { sessionId, reason: "Unsafe" });
+    await runDue(t, 10);
+    expect(mux.paths()).toEqual(["PUT /video/v1/live-streams/ls-creator_one/disable"]);
+  });
+
+  test("preparing during a hold and ending at once pauses as usual", async () => {
+    const t = setup();
+    const { creator, sessionId, streamId } = await broadcast(t);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    await admin.as.mutation(api.moderation.emergencyEnd, { sessionId, reason: "Unsafe" });
+    const held = (await t.run((ctx) => ctx.db.get("live_streams", streamId)))!;
+    // The creator prepares (its re-enable is scheduled but hasn't run), goes live and ends.
+    const { sessionId: next } = await creator.as.mutation(api.live.prepareSession, { title: "Again", visibility: "public" });
+    vi.advanceTimersByTime(5);
+    await t.run((ctx) => ctx.db.patch("live_stream_sessions", next, { status: "live", startedAt: Date.now() }));
+    await creator.as.action(api.live.endSession, { sessionId: next });
+    const paused = (await t.run((ctx) => ctx.db.get("live_streams", streamId)))!;
+    expect(paused.ingestHeld).toBeUndefined();
+    expect(paused.ingestDisabledAt).toBeGreaterThan(held.ingestDisabledAt!);
+    const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(
+      scheduled.some((job) => job.name.includes("reenableIngest") && (job.args[0] as { disabledAt: number }).disabledAt === paused.ingestDisabledAt),
+    ).toBe(true);
+    // The pause's own re-enable reopens the channel after the cool-down.
+    await runDue(t, INGEST_COOLDOWN_MS + 1000);
+    expect(mux.paths().at(-1)).toBe("PUT /video/v1/live-streams/ls-creator_one/enable");
+    expect((await t.run((ctx) => ctx.db.get("live_streams", streamId)))?.ingestDisabledAt).toBeUndefined();
+  });
+
   test("a failed disable is retried", async () => {
     const t = setup();
     const { sessionId } = await broadcast(t);
@@ -833,6 +870,34 @@ describe("moderation log", () => {
     // Without creatorId it is your own (empty) channel log.
     expect((await moderator.as.query(api.moderation.listLog, { paginationOpts: page })).page).toEqual([]);
     expect((await admin.as.query(api.moderation.listLog, { creatorId: creator.userId, paginationOpts: page })).page.length).toBe(3);
+  });
+
+  test("staff anonymity is fixed when the action is logged", async () => {
+    const t = setup();
+    const { creator, viewer, sessionId } = await room(t);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    const later = await signUp(t, "later_admin");
+    await creator.as.mutation(api.live.addModerator, { userId: later.userId });
+    await admin.as.mutation(api.moderation.timeout, { sessionId, userId: viewer.userId, seconds: 60 });
+    await later.as.mutation(api.moderation.setSlowMode, { sessionId, seconds: 5 });
+    // Roles change afterwards: the admin steps down, the moderator becomes an admin.
+    await t.run(async (ctx) => {
+      await ctx.db.patch("users", admin.userId, { role: "user" });
+      await ctx.db.patch("users", later.userId, { role: "admin" });
+    });
+    const rows = await logs(t);
+    expect(rows.find((row) => row.action === "timeout")?.byStaff).toBe(true);
+    expect(rows.find((row) => row.action === "set_slow_mode")?.byStaff).toBe(false);
+    const own = await creator.as.query(api.moderation.listLog, { paginationOpts: { numItems: 10, cursor: null } });
+    expect(own.page.find((entry) => entry.action === "timeout")?.moderator).toEqual({ staff: true });
+    expect(own.page.find((entry) => entry.action === "set_slow_mode")?.moderator).toEqual({ userId: later.userId, username: "later_admin" });
+    // A row written before byStaff existed falls back to the actor's current role.
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("moderation_logs").collect()).find((r) => r.action === "set_slow_mode")!;
+      await ctx.db.patch("moderation_logs", row._id, { byStaff: undefined });
+    });
+    const fallback = await creator.as.query(api.moderation.listLog, { paginationOpts: { numItems: 10, cursor: null } });
+    expect(fallback.page.find((entry) => entry.action === "set_slow_mode")?.moderator).toEqual({ staff: true });
   });
 
   test("listLog never names an admin to anyone but an admin", async () => {

@@ -856,11 +856,47 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Backend**
 - `moderation_logs` (PLAN §13 shape). `live.addModerator({ userId })`, `live.removeModerator`, `moderation.timeout({ sessionId, userId, seconds: 60 | 300 | 600 })`, `moderation.banFromStream({ userId })`, `moderation.unban`, `moderation.setChatMode`, `moderation.setSlowMode({ seconds: 0 | 5 | 10 | 30 | 60 })`, `moderation.emergencyEnd({ sessionId, reason })` (admin; calls `endSession`). Every action writes `moderation_logs`.
 
+**Pre-flight rulings (Task 19)**
+- **`moderation_logs`** follows PLAN §13 plus a scope field.
+  - Fields: `moderatorId`, `targetUserId?`, `targetType?` (`"post" | "comment" | "live_session" | "chat_message" | "user"`), `targetId?`, `creatorId?` (the channel it happened in), `action` (a validated union of the actions below), `reason?`, `createdAt`.
+  - Indexes: `by_creator_and_created`, `by_target_user`, `by_moderator`.
+  - Every action writes exactly one row, in the same mutation: the ones listed in this task, Task 17's `chat.remove`, and a lifted timeout or ban.
+- **Bans and timeouts (S18 + Task 15 carry):**
+  - Add `kind: "ban" | "timeout"` to `live_stream_bans`. Existing rows without it count as bans.
+  - A **ban** is channel-wide (no `sessionId`, no `expiresAt`). It denies playback, chat, reactions and presence. Update `sessionAccess` so that **only bans** count there.
+  - A **timeout** is a row with `sessionId` and `expiresAt` (60, 300 or 600 s). It blocks chat and live reactions for that session, **not playback**.
+  - `chat.send` / `reactions.sendLive` during a timeout → `BANNED` with `retryAfter`, and the message "You're timed out".
+  - When a timeout is written, schedule a job at `expiresAt` that deletes the row (clean-up plus a reactive update). A new timeout for the same user and session replaces the old one.
+- **Who may do what:**
+  - **Creator only (or admin):** `addModerator` / `removeModerator`.
+    - You can't add yourself.
+    - Adding someone blocked either way, or missing → `NOT_FOUND`.
+    - At most 50 moderators.
+  - **Creator or channel moderator:** `timeout`, `banFromStream`, `unban`, `clearTimeout`, `setChatMode`, `setSlowMode`, `chat.remove`.
+    - These can't target the creator, an admin, or yourself.
+    - A moderator can't act on another moderator; only the creator can.
+    - `setChatMode` / `setSlowMode` take `sessionId` and refuse a final session.
+  - **Admin only:** `emergencyEnd({ sessionId, reason })`.
+    - Per M23, it schedules an internal end action and doesn't call the public `endSession`.
+    - It ends the session and disables ingest **without** the 5-minute automatic re-enable. The creator can still re-enable by preparing a new broadcast. Suspensions are Task 25's stronger tool.
+    - The reason is logged.
+- **Reading moderation state:**
+  - `chat.listRecent`'s viewer object gains `timedOutUntil?` (the viewer's own only), `isModerator`, and a per-message `authorIsModerator` badge flag. Moderators are public.
+  - Creator and moderators see `moderation.listModerators`, `moderation.listBans` and `moderation.listLog({ paginationOpts })` for their channel. `listLog` is creator-only.
+- **UI:**
+  - **ChatPanel (creator and moderators):** a per-message menu with Remove, Timeout 1, 5 or 10 min, and Ban from channel. Ban asks for confirmation. The menu is hidden where the rules forbid the action.
+  - **Chat settings popover:** mode (Open / Followers / Off) and slow mode (Off / 5 / 10 / 30 / 60 s).
+  - **Go Live page:** a Moderators manager (add by username search, remove), a Banned users list with Unban, and the moderation log.
+  - **Timed-out viewer:** sees a "You're timed out for N s" banner with a live countdown, and the input is disabled.
+  - **Banned viewer:** gets the existing banned state, and the player is removed reactively.
+  - Follow `emil-design-eng` and `animate`.
+
 **Frontend**
 - In ChatPanel for creator/moderators: per-message menu (delete, timeout, ban), chat settings (mode, slow mode), moderators manager on Go Live page; "You are timed out for N s" banner for the affected viewer.
 
 **Tests** (`convex/moderation/live.test.ts`)
 - `moderator can delete messages, viewer cannot`; `timeout blocks chat until expiry`; `ban denies playback and chat`; `every action writes a log row`.
+- `timeout does not deny playback`; `timeout row removed at expiry`; `timed-out user's reactions refused`; `moderator cannot act on creator, admin, self, or another moderator`; `only creator adds moderators`; `adding a blocked user is NOT_FOUND`; `setChatMode refused on a final session`; `emergencyEnd is admin-only, disables ingest, schedules no re-enable, logs the reason`; `chat.remove writes a log row`; `listLog creator-only`; `legacy ban rows without kind still deny`.
 
 **You can test**
 - As creator, make account B a moderator; B deletes C's message and times C out; C sees the banner and cannot chat for the duration.
@@ -1100,3 +1136,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Pre-flight rulings for Task 16: video playback is signed through `posts.getVideoPlayback`; `APP_ORIGINS` is an allowlist for Mux upload CORS; post counters and fan-out apply to `published` posts only; upload URLs are stripped from the Mux mirror.
 - 2026-11-26 — Pre-flight rulings for Task 17: chat reuses `sessionAccess` with Task 15's no-leak rules; one shared `convex/lib/rateLimits.ts`; slow mode and followers mode exempt the creator and moderators, but the token bucket applies to everyone; usernames and avatar asset IDs are denormalised onto messages.
 - 2026-11-26 — Pre-flight rulings for Task 18: presence goes through our own access-checked mutations and only ever yields a count; the snapshot writes only when a number changes (the Task 17 carry); live reactions use a 16-shard counter and the shared `liveReaction` limit.
+- 2026-11-26 — Pre-flight rulings for Task 19: timeouts block chat and reactions but not playback (a `kind` field on `live_stream_bans`; only bans count in `sessionAccess`); expired timeouts are deleted by a job scheduled at expiry; emergency end disables ingest with no automatic re-enable; every action writes one `moderation_logs` row, `chat.remove` included.

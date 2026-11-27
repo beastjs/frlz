@@ -4,6 +4,8 @@ module
 
   export interface AccountListProps {
     title: string
+    /** The title's heading level: 2 on its own page, 3 inside a card that has its own h2. */
+    headingLevel?: 2 | 3
     description: string
     emptyText: string
     items: ProfileView[]
@@ -24,7 +26,7 @@ import { toast } from '@/lib/toast'
 // One section of /settings/blocked: a heading, what it means, and the accounts with one
 // action each. The list is live; a row starts leaving as soon as you press its button
 // and comes back if the action fails.
-props { title, description, emptyText, items, status, onLoadMore, actionLabel, onAction }: AccountListProps
+props { title, headingLevel = 2, description, emptyText, items, status, onLoadMore, actionLabel, onAction }: AccountListProps
 
 setup
   const [leaving, setLeaving] = useState<readonly string[]>([])
@@ -43,7 +45,10 @@ setup
 
 section(aria-label={title} className='border-b border-border pb-2 pt-5')
   div(className='px-4')
-    h2(className='text-sm font-semibold') #{title}
+    if headingLevel === 3
+      h3(className='text-sm font-semibold') #{title}
+    else
+      h2(className='text-sm font-semibold') #{title}
     p(className='mt-1 text-[13px] leading-5 text-muted-foreground') #{description}
   if status === 'loading'
     div(aria-busy={true} aria-label={`Loading ${title.toLowerCase()}`} className='mt-2 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')

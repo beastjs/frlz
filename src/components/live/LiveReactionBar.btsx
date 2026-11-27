@@ -23,6 +23,7 @@ import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQueryState } from '@/lib/convex/hooks'
 import { activeFloats, clearFloats, floatsAllowed, spawnFloat } from '@/lib/live/floats'
 import { createTapBucket, floatsToSpawn, LIVE_REACTIONS, NO_TOTALS, OTHERS_STAGGER_MS, reconcileTotals, shownTotals, TAP_COOLDOWN_SPOKEN, tapFailure } from '@/lib/live/reactions'
+import { useCooldown } from '@/lib/live/useCooldown'
 import { compactCount } from '@/lib/live/viewer'
 import { useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -35,7 +36,9 @@ import { cn } from '@/lib/utils'
 // region says so once per pause. Each pill's name stays "Send love"; its count is the
 // description (aria-describedby), so a changing total never renames it. Signed out, the pills lead to sign in. Under reduced motion
 // nothing floats: the counts tick instead. Until the totals first load the pills can't
-// be pressed: a tap then couldn't be told apart from the totals. Floats:
+// be pressed: a tap then couldn't be told apart from the totals. While you're timed out
+// (Task 19: chat.listRecent's `timedOutUntil`, the chat panel's own subscription) the
+// bar dims and the pills are off, so no tap floats only to be refused. Floats:
 // src/lib/live/floats.ts.
 props { sessionId, signedIn, className }: LiveReactionBarProps
 
@@ -43,6 +46,11 @@ setup
   const { path, search } = useRoute()
   const signIn = signInPath(path + search)
   const { value: totals } = useQueryState(api.reactions.liveTotals, { sessionId })
+  // The same query and arguments as the chat panel's, so the client shares one subscription.
+  const { value: chat } = useQueryState(api.chat.listRecent, signedIn ? { sessionId } : 'skip')
+  const timeoutUntil = chat?.timedOutUntil ?? null
+  const timeout = useMemo(() => (timeoutUntil === null ? null : { until: timeoutUntil, reason: 'timeout' as const }), [timeoutUntil])
+  const timedOut = useCooldown(timeout) > 0
   const sendLive = useMutation(api.reactions.sendLive)
   const barRef = useRef<HTMLDivElement | null>(null)
   const layerRef = useRef<HTMLDivElement | null>(null)
@@ -149,15 +157,17 @@ if totals !== null
     // Floats rise from here, over whatever is above (the player): never in the way of a tap.
     div(ref={layerRef} aria-hidden={true} className='pointer-events-none absolute inset-x-0 bottom-full z-10 h-0')
     p(role='status' aria-live='polite' className='sr-only') #{spoken}
+    if timedOut
+      span(id={`${countId}-timeout`} className='sr-only') You're timed out from reacting for now.
     each reaction in LIVE_REACTIONS key reaction.type
       span(data-reaction={reaction.type} className='contents')
         if signedIn
           button(
             ~ type='button'
-            ~ disabled={totals === undefined}
+            ~ disabled={totals === undefined || timedOut}
             ~ aria-label={reaction.label}
-            ~ aria-describedby={`${countId}-${reaction.type}`}
-            ~ className={cn(PILL_CLASS, cooling && 'opacity-50')}
+            ~ aria-describedby={timedOut ? `${countId}-${reaction.type} ${countId}-timeout` : `${countId}-${reaction.type}`}
+            ~ className={cn(PILL_CLASS, (cooling || timedOut) && 'opacity-50', timedOut && 'cursor-not-allowed')}
             ~ onClick={() => tap(reaction.type)}
             ~ )
             span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}

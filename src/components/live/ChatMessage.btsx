@@ -43,9 +43,9 @@ import { durationLabel } from '@/lib/live/moderation'
 import { profilePath } from '@/lib/profile/paths'
 
 // One chat message: avatar, name (a Creator or Mod badge), and the text as typed: plain
-// text, line breaks kept, no markdown or link previews. For the creator, moderators and
-// admins, a ⋯ menu with Remove, Time out (1, 5 or 10 minutes) and Ban, shown only where
-// the rules allow it (Task 19).
+// text, line breaks kept, no markdown or link previews. A ⋯ menu (Task 19): Delete on
+// your own message; for the creator, moderators and admins, Remove, Time out (1, 5 or 10
+// minutes) and Ban on others', each shown only where the rules allow it.
 props { rowKey, message, pending, entering, menu, onRemove, onTimeout, onBan, onResize }: ChatMessageProps
 
 setup
@@ -88,7 +88,7 @@ li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} classNa
       button(type='button' onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className='mt-0.5 rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent') #{expanded ? 'Show less' : 'Show more'}
   if menu !== null
     Menu.Root
-      Menu.Trigger(className={TRIGGER_CLASS} aria-label={`Moderate message from @${message.username}`})
+      Menu.Trigger(className={TRIGGER_CLASS} aria-label={menu.own ? 'Your message options' : `Moderate message from @${message.username}`})
         Icon(name='ellipsis' size={16})
       Menu.Portal
         Menu.Positioner(side='bottom' align='end' sideOffset={4} className='z-50 outline-none')
@@ -96,7 +96,7 @@ li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} classNa
             if menu.remove
               Menu.Item(className={MENU_ITEM_CLASS} onClick={() => onRemove(message)})
                 Icon(name='trash' size={16} className='text-muted-foreground')
-                | Remove message
+                | #{menu.own ? 'Delete message' : 'Remove message'}
             if menu.timeouts.length > 0
               Menu.Group
                 Menu.GroupLabel(className={GROUP_LABEL_CLASS}) #{`Time out @${message.username}`}

@@ -10,6 +10,9 @@ import {
   chatSettingsChip,
   chatSettingsSummary,
   countdownText,
+  isTimedOut,
+  sameTimeout,
+  logIcon,
   logLine,
   messageMenu,
   timedOutBanner,
@@ -29,26 +32,59 @@ const message = (extra: Partial<ChatMessageView> = {}): ChatMessageView => ({
   authorIsModerator: false,
   isOwn: false,
   moderatable: true,
+  removable: true,
   ...extra,
 })
 
 describe('messageMenu', () => {
   test('nothing for anyone who cannot moderate, or a message they may not act on', () => {
+    expect(messageMenu({ canModerate: false, state: 'open' }, message({ moderatable: false, removable: false }), false)).toBeNull()
+    // A stale flag never shows moderation to someone who can't moderate.
     expect(messageMenu({ canModerate: false, state: 'open' }, message(), false)).toBeNull()
-    expect(messageMenu({ canModerate: true, state: 'open' }, message({ moderatable: false }), false)).toBeNull()
-    // Your own message is never moderatable, even if the flag said so.
-    expect(messageMenu({ canModerate: true, state: 'open' }, message({ isOwn: true }), false)).toBeNull()
-    expect(messageMenu({ canModerate: true, state: 'open' }, message({ byCreator: true }), false)).toBeNull()
+    expect(messageMenu({ canModerate: true, state: 'open' }, message({ moderatable: false, removable: false }), false)).toBeNull()
     // A message still on its way has no menu.
     expect(messageMenu({ canModerate: true, state: 'open' }, message(), true)).toBeNull()
+    expect(messageMenu({ canModerate: false, state: 'open' }, message({ isOwn: true }), true)).toBeNull()
+  })
+
+  test('your own message: Delete only, whoever you are', () => {
+    const own = { own: true, remove: true, timeouts: [], ban: false }
+    expect(messageMenu({ canModerate: false, state: 'open' }, message({ isOwn: true, moderatable: false }), false)).toEqual(own)
+    expect(messageMenu({ canModerate: true, state: 'open' }, message({ isOwn: true, byCreator: true, moderatable: false }), false)).toEqual(own)
+    expect(messageMenu({ canModerate: false, state: 'ended' }, message({ isOwn: true, moderatable: false }), false)).toEqual(own)
   })
 
   test('remove, the three timeouts and ban while the chat is open', () => {
-    expect(messageMenu({ canModerate: true, state: 'open' }, message(), false)).toEqual({ remove: true, timeouts: [60, 300, 600], ban: true })
+    expect(messageMenu({ canModerate: true, state: 'open' }, message(), false)).toEqual({ own: false, remove: true, timeouts: [60, 300, 600], ban: true })
   })
 
   test('no timeouts once the broadcast has ended: remove and ban still work', () => {
-    expect(messageMenu({ canModerate: true, state: 'ended' }, message(), false)).toEqual({ remove: true, timeouts: [], ban: true })
+    expect(messageMenu({ canModerate: true, state: 'ended' }, message(), false)).toEqual({ own: false, remove: true, timeouts: [], ban: true })
+  })
+
+  test('an admin on the creator: remove only', () => {
+    expect(messageMenu({ canModerate: true, state: 'open' }, message({ byCreator: true, moderatable: false }), false)).toEqual({
+      own: false,
+      remove: true,
+      timeouts: [],
+      ban: false,
+    })
+  })
+})
+
+describe('timed out', () => {
+  test('only while the end is still ahead', () => {
+    expect(isTimedOut(null, 1000)).toBe(false)
+    expect(isTimedOut(1000, 1000)).toBe(false)
+    expect(isTimedOut(1001, 1000)).toBe(true)
+  })
+
+  test('said once per timeout: the same end, or one within a few seconds, is the same timeout', () => {
+    expect(sameTimeout(null, 10_000)).toBe(false)
+    expect(sameTimeout(10_000, 10_000)).toBe(true)
+    // The refusal's client-time end and the server's own differ by a moment.
+    expect(sameTimeout(10_000, 12_000)).toBe(true)
+    expect(sameTimeout(10_000, 70_000)).toBe(false)
   })
 })
 
@@ -133,6 +169,25 @@ describe('logLine', () => {
     expect(logLine(entry({ action: 'emergency_end', target: { userId: 'u3' as Id<'users'>, username: 'creator' } }))).toBe(
       'An admin ended a broadcast',
     )
+  })
+
+  test('staff are never named', () => {
+    expect(logLine(entry({ action: 'ban', moderator: { staff: true } }))).toBe('An admin banned @cee')
+    expect(logLine(entry({ moderator: { staff: true }, detail: { seconds: 60 } }))).toBe('An admin timed out @cee for 1 minute')
+    expect(logLine(entry({ action: 'emergency_end', moderator: { staff: true } }))).toBe('An admin ended a broadcast')
+  })
+
+  test('each action has its icon', () => {
+    expect(logIcon('emergency_end')).toBe('circle-alert')
+    expect(logIcon('ban')).toBe('ban')
+    expect(logIcon('unban')).toBe('ban')
+    expect(logIcon('timeout')).toBe('volume-x')
+    expect(logIcon('clear_timeout')).toBe('volume-x')
+    expect(logIcon('remove_chat_message')).toBe('trash')
+    expect(logIcon('add_moderator')).toBe('users')
+    expect(logIcon('remove_moderator')).toBe('users')
+    expect(logIcon('set_chat_mode')).toBe('settings')
+    expect(logIcon('set_slow_mode')).toBe('settings')
   })
 
   test('a deleted account reads as one', () => {

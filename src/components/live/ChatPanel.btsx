@@ -45,7 +45,7 @@ import { useMutation, useQueryState } from '@/lib/convex/hooks'
 import { errorCodeOf, errorMessage } from '@/lib/errors'
 import { NOTICE_COPY, anchorCorrection, arrivedFromOthers, chatNotice, chatRows, cleanChatContent, cooldownCopy, isAtBottom, newMessagesLabel, secondsLeft, sendFailure, settleLocal, type RowPosition } from '@/lib/live/chat'
 import { useEnteringRows } from '@/lib/enteringRows'
-import { CHAT_MODE_OPTIONS, SLOW_MODE_OPTIONS, chatSettingsChip, chatSettingsSummary, durationLabel, messageMenu, timedOutBanner, timedOutSpoken } from '@/lib/live/moderation'
+import { CHAT_MODE_OPTIONS, SLOW_MODE_OPTIONS, chatSettingsChip, chatSettingsSummary, durationLabel, messageMenu, sameTimeout, timedOutBanner, timedOutSpoken } from '@/lib/live/moderation'
 import { useCooldown } from '@/lib/live/useCooldown'
 import { useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
@@ -169,9 +169,20 @@ setup
   }
   useEffect(() => () => cancelAnimationFrame(speakFrame.current), [])
 
-  // Said once when a timeout starts; the banner then counts down without being re-read.
+  // The server says the timeout is gone (it ran out, or a moderator lifted it): drop what
+  // a refusal told us, so the banner goes at once.
+  const serverUntil = view?.timedOutUntil
   useEffect(() => {
-    if (timeoutUntil > Date.now()) say(timedOutSpoken(secondsLeft(timeoutUntil, Date.now())))
+    if (serverUntil === null) setRefusedUntil(0)
+  }, [serverUntil])
+
+  // Said once per timeout: a refusal and the server's own report of the same timeout
+  // differ by a moment, so they count as one. The banner then counts down unread.
+  const spokenTimeout = useRef<number | null>(null)
+  useEffect(() => {
+    if (timeoutUntil <= Date.now() || sameTimeout(spokenTimeout.current, timeoutUntil)) return
+    spokenTimeout.current = timeoutUntil
+    say(timedOutSpoken(secondsLeft(timeoutUntil, Date.now())))
   }, [timeoutUntil])
 
   // Before paint: at the end, new rows are followed with no visible jump. Scrolled up,
@@ -262,7 +273,10 @@ setup
       content: cleanChatContent(text),
       createdAt: Date.now(),
       byCreator: view.role === 'creator',
+      authorIsModerator: view.isModerator,
       isOwn: true,
+      moderatable: false,
+      removable: true,
     }
     // You sent it: follow it to the end whatever you were reading.
     stuck.current = true
@@ -303,7 +317,7 @@ setup
         next.delete(id)
         return next
       })
-      toast.failure("Couldn't remove that message", errorMessage(errorCodeOf(error)))
+      toast.failure(message.isOwn ? "Couldn't delete that message" : "Couldn't remove that message", errorMessage(errorCodeOf(error)))
     }
   }
 

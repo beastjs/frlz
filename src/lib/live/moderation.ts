@@ -12,6 +12,8 @@ import { retryAfterOf } from './chat'
 
 /** What a message's ⋯ menu offers. */
 export interface MessageMenu {
+  /** Your own message: the menu says Delete (it isn't moderation) and offers nothing else. */
+  own: boolean
   remove: boolean
   /** The timeouts on offer (seconds): none once the broadcast has ended. */
   timeouts: readonly number[]
@@ -19,13 +21,32 @@ export interface MessageMenu {
 }
 
 /**
- * The menu for `message`, or null when there is none: you can't moderate this chat, the
- * rules forbid acting on its author (yourself, the creator, an admin, another moderator
- * for a moderator: the server's `moderatable`), or it is still on its way.
+ * The menu for `message`, or null when there is none (still on its way, or nothing you
+ * may do to it).
+ * - Your own message: Delete, for anyone (it isn't moderation).
+ * - Someone else's, when you can moderate: Remove when the server says `removable` (an
+ *   admin removes anything), and Time out and Ban when it says `moderatable` (never the
+ *   creator, an admin, or for a moderator another moderator). No timeouts once it ended.
  */
 export function messageMenu(view: Pick<ChatView, 'canModerate' | 'state'>, message: ChatMessageView, pending: boolean): MessageMenu | null {
-  if (!view.canModerate || pending || !message.moderatable || message.isOwn || message.byCreator) return null
-  return { remove: true, timeouts: view.state === 'open' ? TIMEOUT_SECONDS : [], ban: true }
+  if (pending) return null
+  if (message.isOwn) return { own: true, remove: true, timeouts: [], ban: false }
+  if (!view.canModerate || !(message.removable || message.moderatable)) return null
+  const act = message.moderatable && !message.byCreator
+  return { own: false, remove: message.removable, timeouts: act && view.state === 'open' ? TIMEOUT_SECONDS : [], ban: act }
+}
+
+/** Whether a timeout ending at `until` (ms; null for none) still holds at `now`. */
+export function isTimedOut(until: number | null, now: number): boolean {
+  return until !== null && until > now
+}
+
+/** How far apart two ends of one timeout can be (a refusal's client-time end against the server's). */
+const SAME_TIMEOUT_MS = 5000
+
+/** Whether `until` is the timeout already announced (`said`), so it isn't said twice. */
+export function sameTimeout(said: number | null, until: number): boolean {
+  return said !== null && Math.abs(said - until) < SAME_TIMEOUT_MS
 }
 
 const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`
@@ -98,7 +119,10 @@ export function timeoutFailure(error: unknown, now: number): { until: number } |
   return retryAfter === undefined ? null : { until: now + retryAfter }
 }
 
-const who = (person: LogPerson | null) => (person === null || person.username === null ? 'a deleted account' : `@${person.username}`)
+const who = (person: LogPerson | null) => {
+  if (person !== null && 'staff' in person) return 'an admin'
+  return person === null || person.username === null ? 'a deleted account' : `@${person.username}`
+}
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** One line of the moderation log: who did what, to whom. */
@@ -132,5 +156,27 @@ export function logLine(entry: LogEntry): string {
     case 'emergency_end':
       // Staff stay anonymous to creators; the reason is shown beside it.
       return 'An admin ended a broadcast'
+  }
+}
+
+/** The icon beside a log line. */
+export function logIcon(action: LogEntry['action']): 'circle-alert' | 'ban' | 'volume-x' | 'trash' | 'users' | 'settings' {
+  switch (action) {
+    case 'emergency_end':
+      return 'circle-alert'
+    case 'ban':
+    case 'unban':
+      return 'ban'
+    case 'timeout':
+    case 'clear_timeout':
+      return 'volume-x'
+    case 'remove_chat_message':
+      return 'trash'
+    case 'add_moderator':
+    case 'remove_moderator':
+      return 'users'
+    case 'set_chat_mode':
+    case 'set_slow_mode':
+      return 'settings'
   }
 }

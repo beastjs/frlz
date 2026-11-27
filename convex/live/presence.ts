@@ -6,12 +6,16 @@
 // - Clients never call the component: live.heartbeat / live.leave (convex/live.ts) check
 //   `sessionAccess` first and call `viewerPresence` here.
 // - Who counts: a signed-in viewer is their user ID, so several tabs count once; a
-//   signed-out viewer is `anon:<tab token>`, one per tab. The creator doesn't count.
-//   Many anonymous tabs can inflate the count: Task 26's limits.
+//   signed-out viewer is `anon:<tab token>`, one per tab. The creator and admins never
+//   count (an admin reviewing a private broadcast must not show up as "1 watching").
+//   Many anonymous tabs can inflate the count: Task 26's limits. A background tab the
+//   browser throttles may miss beats, drop out and rejoin: accepted.
 // - Only the number ever leaves the server: no query returns the room, a user ID in it,
 //   a tab token or the component's own tokens.
 // - The snapshot writes a session only when its count changed (and raises the peak only
-//   when it rose): a write re-runs every viewer's chat and access queries.
+//   when it rose): a write re-runs every viewer's chat and access queries. Each session
+//   is snapshotted in its own transaction, so one busy room's conflicts or failure never
+//   hold up the others.
 // - When a session becomes final its room is cleared and `viewerCount` set to 0
 //   (`closeViewerRoom`, with FINAL_VIEWER_FIELDS in the same patch). The peak stays.
 import { Presence } from "@convex-dev/presence";
@@ -20,9 +24,9 @@ import { components, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { isOnAir } from "./status";
-import { HEARTBEAT_INTERVAL_MS, isTabToken } from "./viewerRules";
+import { HEARTBEAT_INTERVAL_MS, isTabToken, VIEWER_COUNT_CAP } from "./viewerRules";
 
-export { HEARTBEAT_INTERVAL_MS, isTabToken };
+export { HEARTBEAT_INTERVAL_MS, isTabToken, VIEWER_COUNT_CAP };
 
 /**
  * How long a silent tab stays counted: the component drops a session that misses
@@ -30,15 +34,15 @@ export { HEARTBEAT_INTERVAL_MS, isTabToken };
  */
 export const PRESENCE_TIMEOUT_MS = HEARTBEAT_INTERVAL_MS * 2.5;
 
-/**
- * The most viewers one session's count reads (the component lists a room's online users
- * up to a limit; it has no count). A bigger audience shows as this many. Task 28's load
- * script decides whether that needs an aggregate instead.
- */
-export const VIEWER_COUNT_CAP = 5_000;
+/** Sessions on air read per pass of the cron; each is then snapshotted on its own. */
+export const SNAPSHOT_PAGE = 25;
 
-/** Sessions per snapshot transaction: VIEWER_COUNT_CAP reads each, at worst. */
-const SNAPSHOT_BATCH = 4;
+/**
+ * How many of a viewer's online rooms `leave` reads to see whether they are in this one.
+ * A signed-in user is online in one room per broadcast they have open; an anonymous key
+ * is a single tab.
+ */
+const ROOMS_PER_VIEWER_READ = 50;
 
 /** Users removed per transaction when a finished session's room is cleared. */
 const CLEAR_BATCH = 100;
@@ -82,13 +86,21 @@ export const viewerPresence = {
    * in this transaction. The viewer stays counted while another tab of theirs beats.
    */
   async leave(ctx: MutationCtx, sessionId: RoomId, viewer: ViewerKey, tabToken: string): Promise<void> {
+    // A viewer who isn't online here has nothing to leave (this tab never joined, or
+    // already timed out): no beat, so no row is ever written for them.
+    const rooms = await presence.listUser(ctx, viewer, true, ROOMS_PER_VIEWER_READ);
+    if (!rooms.some((room) => room.roomId === sessionId)) return;
     const { sessionToken } = await presence.heartbeat(ctx, sessionId, viewer, tabSessionId(sessionId, viewer, tabToken), HEARTBEAT_INTERVAL_MS);
     await presence.disconnect(ctx, sessionToken);
   },
 
-  /** How many distinct viewers are watching now, up to VIEWER_COUNT_CAP. */
-  async count(ctx: QueryCtx | MutationCtx, sessionId: RoomId): Promise<number> {
-    return (await presence.listRoom(ctx, sessionId, true, VIEWER_COUNT_CAP)).length;
+  /**
+   * How many distinct viewers are watching now, read up to VIEWER_COUNT_CAP: `capped`
+   * when there are more than that.
+   */
+  async count(ctx: QueryCtx | MutationCtx, sessionId: RoomId): Promise<{ count: number; capped: boolean }> {
+    const online = (await presence.listRoom(ctx, sessionId, true, VIEWER_COUNT_CAP + 1)).length;
+    return { count: Math.min(online, VIEWER_COUNT_CAP), capped: online > VIEWER_COUNT_CAP };
   },
 
   /** Rows the room still holds, online or not (tests check a cleared room is empty). */
@@ -130,37 +142,52 @@ export const clearViewerRoom = internalMutation({
 });
 
 /**
- * The cron (convex/crons.ts, every 10 s): each session on air (`live`, `reconnecting`)
- * gets its room's count. `viewerCount` is patched only when it changed, `peakViewerCount`
- * only when it rose; an unchanged session isn't written at all. A batch of sessions per
- * transaction, continuing until every session on air is done.
+ * The cron (convex/crons.ts, every 10 s): reads a page of the sessions on air (`live`,
+ * `reconnecting`) and schedules snapshotSession for each, then the next page. It writes
+ * no session itself.
  */
 export const snapshotViewerCounts = internalMutation({
   args: { cursor: v.optional(v.string()) },
-  returns: v.object({ checked: v.number(), written: v.number() }),
+  returns: v.object({ scheduled: v.number() }),
   handler: async (ctx, args) => {
     // `live` and `reconnecting` are neighbours in the index's string order, so one range
     // covers both; isOnAir still guards each row.
     const page = await ctx.db
       .query("live_stream_sessions")
       .withIndex("by_status_and_started", (q) => q.gte("status", "live").lte("status", "reconnecting"))
-      .paginate({ numItems: SNAPSHOT_BATCH, cursor: args.cursor ?? null });
-    let checked = 0;
-    let written = 0;
+      .paginate({ numItems: SNAPSHOT_PAGE, cursor: args.cursor ?? null });
+    let scheduled = 0;
     for (const session of page.page) {
       if (!isOnAir(session.status)) continue;
-      checked += 1;
-      const count = await viewerPresence.count(ctx, session._id);
-      const changes: { viewerCount?: number; peakViewerCount?: number } = {};
-      if (count !== session.viewerCount) changes.viewerCount = count;
-      if (count > session.peakViewerCount) changes.peakViewerCount = count;
-      if (changes.viewerCount === undefined && changes.peakViewerCount === undefined) continue;
-      await ctx.db.patch("live_stream_sessions", session._id, changes);
-      written += 1;
+      await ctx.scheduler.runAfter(0, internal.live.presence.snapshotSession, { sessionId: session._id });
+      scheduled += 1;
     }
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.live.presence.snapshotViewerCounts, { cursor: page.continueCursor });
     }
-    return { checked, written };
+    return { scheduled };
+  },
+});
+
+/**
+ * One session's snapshot, in a transaction of its own. `viewerCount` is patched only when
+ * it changed, `peakViewerCount` only when it rose; otherwise nothing is written. A room
+ * over VIEWER_COUNT_CAP is stored as VIEWER_COUNT_CAP + 1, which the UI shows as "5K+".
+ * Returns whether it wrote.
+ */
+export const snapshotSession = internalMutation({
+  args: { sessionId: v.id("live_stream_sessions") },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null || !isOnAir(session.status)) return false;
+    const { count, capped } = await viewerPresence.count(ctx, session._id);
+    const stored = capped ? VIEWER_COUNT_CAP + 1 : count;
+    const changes: { viewerCount?: number; peakViewerCount?: number } = {};
+    if (stored !== session.viewerCount) changes.viewerCount = stored;
+    if (stored > session.peakViewerCount) changes.peakViewerCount = stored;
+    if (changes.viewerCount === undefined && changes.peakViewerCount === undefined) return false;
+    await ctx.db.patch("live_stream_sessions", session._id, changes);
+    return true;
   },
 });

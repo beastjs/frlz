@@ -383,7 +383,7 @@ function checkTabToken(token: string): void {
  * Access is checked again each time, as for getForViewer: hidden (missing, private, a
  * block, never went live) → NOT_FOUND; followers only → FORBIDDEN; banned → BANNED; a
  * finished broadcast → FORBIDDEN. Signed in, you count once however many tabs; signed
- * out, each tab counts. The creator isn't counted. Returns nothing.
+ * out, each tab counts. The creator and admins aren't counted. Returns nothing.
  */
 export const heartbeat = mutation({
   args: vViewerBeat,
@@ -396,7 +396,8 @@ export const heartbeat = mutation({
     if (access.kind === "hidden") return fail("NOT_FOUND");
     if (access.kind === "denied") return access.reason === "banned" ? fail("BANNED") : fail("FORBIDDEN");
     if (isFinal(session.status)) return fail("FORBIDDEN", "This broadcast has ended.");
-    if (access.isCreator) return null;
+    // Neither the creator nor an admin counts as a viewer.
+    if (access.isCreator || viewer?.role === "admin") return null;
     await viewerPresence.join(ctx, session._id, viewerKeyOf(viewer, args.sessionToken), args.sessionToken);
     return null;
   },
@@ -404,8 +405,9 @@ export const heartbeat = mutation({
 
 /**
  * "This tab stopped watching" (the page closed or the tab hid), best effort: a tab that
- * never says so drops out after PRESENCE_TIMEOUT_MS. Nothing to check or reveal: it is
- * a no-op for a missing or finished broadcast (whose room is already cleared).
+ * never says so drops out after PRESENCE_TIMEOUT_MS. It always answers null, and does
+ * nothing for a missing or finished broadcast (whose room is already cleared), one the
+ * caller may not watch, or a tab that isn't in the room.
  */
 export const leave = mutation({
   args: vViewerBeat,
@@ -413,7 +415,9 @@ export const leave = mutation({
     checkTabToken(args.sessionToken);
     const viewer = await getCurrentUser(ctx);
     const session = await ctx.db.get("live_stream_sessions", args.sessionId);
-    if (session === null || isFinal(session.status) || viewer?._id === session.creatorId) return null;
+    if (session === null || isFinal(session.status) || viewer?._id === session.creatorId || viewer?.role === "admin") return null;
+    // Only someone who may watch it can have joined: anyone else gets the same silent null.
+    if ((await sessionAccess(ctx, viewer, session)).kind !== "granted") return null;
     await viewerPresence.leave(ctx, session._id, viewerKeyOf(viewer, args.sessionToken), args.sessionToken);
     return null;
   },

@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
-import { HEARTBEAT_INTERVAL_MS, PRESENCE_TIMEOUT_MS, viewerPresence } from "./presence";
+import { HEARTBEAT_INTERVAL_MS, PRESENCE_TIMEOUT_MS, SNAPSHOT_PAGE, viewerPresence } from "./presence";
 import { isListed } from "./status";
+import { VIEWER_COUNT_CAP } from "./viewerRules";
 
 const T0 = Date.parse("2026-11-27T12:00:00.000Z");
 
@@ -66,20 +67,44 @@ async function sessionOf(t: Test, sessionId: Id<"live_stream_sessions">): Promis
 
 /** The number Presence reports for a session now (the real component). */
 async function realCount(t: Test, sessionId: Id<"live_stream_sessions">): Promise<number> {
-  return await t.run((ctx) => viewerPresence.count(ctx, sessionId));
+  return (await t.run((ctx) => viewerPresence.count(ctx, sessionId))).count;
 }
 
-/** Stubs Presence's count: `counts` decides what each session has. */
+async function roomSize(t: Test, sessionId: Id<"live_stream_sessions">): Promise<number> {
+  return await t.run((ctx) => viewerPresence.roomSize(ctx, sessionId));
+}
+
+/** Stubs Presence's count: `counts` decides what each session has (never over the cap). */
 function stubCounts(counts: Map<Id<"live_stream_sessions">, number>) {
-  return vi.spyOn(viewerPresence, "count").mockImplementation(async (_ctx, sessionId) => counts.get(sessionId) ?? 0);
+  return vi
+    .spyOn(viewerPresence, "count")
+    .mockImplementation(async (_ctx, sessionId) => ({ count: counts.get(sessionId) ?? 0, capped: false }));
 }
 
-/** Runs one snapshot and returns how many documents its transaction wrote. */
-async function snapshot(t: Test): Promise<{ written: number; documentsWritten: number }> {
+/**
+ * Runs what is due now: the snapshot's per-session mutations (scheduled at 0 ms, which
+ * convex-test measures from a transaction clock a few ms ahead) and any continuation.
+ * Presence's own worker waits on a 1 s debounce, so it never runs here.
+ */
+async function runDueNow(t: Test): Promise<void> {
+  for (let round = 0; round < 6; round += 1) {
+    vi.advanceTimersByTime(10);
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
+/** One cron tick: the pass over sessions on air, then each session's own snapshot. */
+async function snapshot(t: Test): Promise<void> {
+  await t.mutation(internal.live.presence.snapshotViewerCounts, {});
+  await runDueNow(t);
+}
+
+/** One session's snapshot on its own, with how many documents its transaction wrote. */
+async function snapshotOne(t: Test, sessionId: Id<"live_stream_sessions">): Promise<{ written: boolean; documentsWritten: number }> {
   return await t.run(async (ctx) => {
-    const result: { checked: number; written: number } = await ctx.runMutation(internal.live.presence.snapshotViewerCounts, {});
+    const written: boolean = await ctx.runMutation(internal.live.presence.snapshotSession, { sessionId });
     const metrics = await ctx.meta.getTransactionMetrics();
-    return { written: result.written, documentsWritten: metrics.documentsWritten.used };
+    return { written, documentsWritten: metrics.documentsWritten.used };
   });
 }
 
@@ -139,13 +164,18 @@ describe("snapshotViewerCounts", () => {
     ]);
     stubCounts(counts);
     // Nothing changed: not a single document is written, so no viewer's query re-runs.
-    expect(await snapshot(t)).toEqual({ written: 0, documentsWritten: 0 });
+    expect(await snapshotOne(t, a.sessionId)).toEqual({ written: false, documentsWritten: 0 });
+    expect(await snapshotOne(t, b.sessionId)).toEqual({ written: false, documentsWritten: 0 });
     // A count that went down under the peak writes viewerCount alone: one document.
     counts.set(a.sessionId, 5);
-    expect(await snapshot(t)).toEqual({ written: 1, documentsWritten: 1 });
+    expect(await snapshotOne(t, a.sessionId)).toEqual({ written: true, documentsWritten: 1 });
     expect(await sessionOf(t, a.sessionId)).toMatchObject({ viewerCount: 5, peakViewerCount: 6 });
     // And the next unchanged round writes nothing again.
-    expect(await snapshot(t)).toEqual({ written: 0, documentsWritten: 0 });
+    expect(await snapshotOne(t, a.sessionId)).toEqual({ written: false, documentsWritten: 0 });
+    // The pass over sessions writes no session either: only the per-session jobs it schedules.
+    const before = await sessionOf(t, b.sessionId);
+    await snapshot(t);
+    expect(await sessionOf(t, b.sessionId)).toEqual(before);
   });
 
   test("count excludes viewers silent > 30 s", async () => {
@@ -161,9 +191,10 @@ describe("snapshotViewerCounts", () => {
       ["b", T0],
       ["c", T0],
     ]);
-    vi.spyOn(viewerPresence, "count").mockImplementation(
-      async () => [...lastBeat.values()].filter((at) => Date.now() - at < PRESENCE_TIMEOUT_MS).length,
-    );
+    vi.spyOn(viewerPresence, "count").mockImplementation(async () => ({
+      count: [...lastBeat.values()].filter((at) => Date.now() - at < PRESENCE_TIMEOUT_MS).length,
+      capped: false,
+    }));
     await snapshot(t);
     expect(await sessionOf(t, sessionId)).toMatchObject({ viewerCount: 3, peakViewerCount: 3 });
     // a and b keep beating; c goes quiet.
@@ -177,14 +208,47 @@ describe("snapshotViewerCounts", () => {
     expect(await sessionOf(t, sessionId)).toMatchObject({ viewerCount: 2, peakViewerCount: 3 });
   });
 
-  test("continues over every session on air, a batch at a time", async () => {
+  test("continues over every session on air, a page at a time, one session per transaction", async () => {
     const t = setup();
-    const ids: Id<"live_stream_sessions">[] = [];
-    for (let i = 0; i < 11; i += 1) ids.push((await broadcast(t, { status: i % 3 === 0 ? "reconnecting" : "live" })).sessionId);
+    const { creator, sessionId: first } = await broadcast(t);
+    const ids: Id<"live_stream_sessions">[] = [first];
+    await t.run(async (ctx) => {
+      const template = (await ctx.db.get("live_stream_sessions", first))!;
+      const { _id, _creationTime, ...copy } = template;
+      for (let i = 1; i < SNAPSHOT_PAGE + 3; i += 1) {
+        const status = i % 3 === 0 ? "reconnecting" : "live";
+        ids.push(await ctx.db.insert("live_stream_sessions", { ...copy, creatorId: creator.userId, status }));
+      }
+    });
     stubCounts(new Map(ids.map((id, i) => [id, i + 1])));
-    await t.mutation(internal.live.presence.snapshotViewerCounts, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await snapshot(t);
     for (const [i, id] of ids.entries()) expect((await sessionOf(t, id)).viewerCount).toBe(i + 1);
+  });
+
+  test("one room failing doesn't hold up the others", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = setup();
+    const busy = await broadcast(t);
+    const calm = await broadcast(t);
+    vi.spyOn(viewerPresence, "count").mockImplementation(async (_ctx, sessionId) => {
+      if (sessionId === busy.sessionId) throw new Error("too busy");
+      return { count: 4, capped: false };
+    });
+    await snapshot(t);
+    expect((await sessionOf(t, calm.sessionId)).viewerCount).toBe(4);
+    expect((await sessionOf(t, busy.sessionId)).viewerCount).toBe(0);
+  });
+
+  test("a room over the cap is stored just over it, which reads as 5K+", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    vi.spyOn(viewerPresence, "count").mockImplementation(async () => ({ count: VIEWER_COUNT_CAP, capped: true }));
+    await snapshot(t);
+    expect(await sessionOf(t, sessionId)).toMatchObject({ viewerCount: VIEWER_COUNT_CAP + 1, peakViewerCount: VIEWER_COUNT_CAP + 1 });
+    // Exactly at the cap is exact.
+    vi.spyOn(viewerPresence, "count").mockImplementation(async () => ({ count: VIEWER_COUNT_CAP, capped: false }));
+    await snapshot(t);
+    expect(await sessionOf(t, sessionId)).toMatchObject({ viewerCount: VIEWER_COUNT_CAP, peakViewerCount: VIEWER_COUNT_CAP + 1 });
   });
 });
 
@@ -209,7 +273,7 @@ describe("ending a session", () => {
     expect(await realCount(t, sessionId)).toBe(0);
     // A late leave doesn't leave anything behind in the cleared room either.
     await leave(two.as, sessionId, TAB_B);
-    expect(await t.run((ctx) => viewerPresence.roomSize(ctx, sessionId))).toBe(0);
+    expect(await roomSize(t, sessionId)).toBe(0);
   });
 
   test("the webhook's idle ends it the same way", async () => {
@@ -339,6 +403,48 @@ describe("live.heartbeat", () => {
       expect(await errorCode(beat(t, sessionId, token))).toBe("VALIDATION");
       expect(await errorCode(leave(t, sessionId, token))).toBe("VALIDATION");
     }
+  });
+
+  test("admins are never counted, even reviewing a private broadcast", async () => {
+    const t = setup();
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    const pub = await broadcast(t);
+    const priv = await broadcast(t, { visibility: "private" });
+    expect(await beat(admin.as, pub.sessionId, TAB_A)).toBeNull();
+    expect(await beat(admin.as, priv.sessionId, TAB_A)).toBeNull();
+    await leave(admin.as, priv.sessionId, TAB_A);
+    expect(await roomSize(t, pub.sessionId)).toBe(0);
+    expect(await roomSize(t, priv.sessionId)).toBe(0);
+  });
+
+  test("leave from a viewer who can't see the broadcast leaves no trace", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const blocked = await signUp(t, "blocked_one");
+    await creator.as.mutation(api.blocks.block, { userId: blocked.userId });
+    await leave(blocked.as, sessionId, TAB_A);
+    const priv = await broadcast(t, { visibility: "private" });
+    await leave(blocked.as, priv.sessionId, TAB_A);
+    await leave(t, priv.sessionId, TAB_B);
+    const followers = await broadcast(t, { visibility: "followers" });
+    await leave(t, followers.sessionId, TAB_B);
+    expect(await roomSize(t, sessionId)).toBe(0);
+    expect(await roomSize(t, priv.sessionId)).toBe(0);
+    expect(await roomSize(t, followers.sessionId)).toBe(0);
+  });
+
+  test("leave from a tab that never joined leaves the room as it was", async () => {
+    const t = setup();
+    const { sessionId } = await broadcast(t);
+    const viewer = await signUp(t, "viewer_one");
+    await leave(viewer.as, sessionId, TAB_A);
+    await leave(t, sessionId, TAB_B);
+    expect(await roomSize(t, sessionId)).toBe(0);
+    // A second tab of a viewer who is watching: they stay, and no row is added.
+    await beat(viewer.as, sessionId, TAB_A);
+    await leave(viewer.as, sessionId, TAB_C);
+    expect(await realCount(t, sessionId)).toBe(1);
+    expect(await roomSize(t, sessionId)).toBe(1);
   });
 
   test("no query returns viewer identities", async () => {

@@ -21,6 +21,7 @@ import { followSessionVisibility } from "./live/livePosts";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
 import { isFinal, isListed, isOnAir } from "./live/status";
+import { isTabToken, viewerKeyOf, viewerPresence } from "./live/presence";
 import { thumbnailImageProblem } from "./live/thumbnails";
 import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
 import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
@@ -361,5 +362,59 @@ export const listReplays = query({
       }),
     );
     return { ...result, page: cards.filter((card) => card !== null) };
+  },
+});
+
+// ---------------------------------------------------------------------------------------
+// Viewers (Task 18). Presence and the count: live/presence.ts.
+
+const vViewerBeat = {
+  sessionId: v.id("live_stream_sessions"),
+  /** The tab's random token (src/lib/live/heartbeat.ts, kept in sessionStorage). */
+  sessionToken: v.string(),
+};
+
+function checkTabToken(token: string): void {
+  if (!isTabToken(token)) fail("VALIDATION", "Invalid viewer token.");
+}
+
+/**
+ * "This tab is watching": every HEARTBEAT_INTERVAL_MS while the watch page is open.
+ * Access is checked again each time, as for getForViewer: hidden (missing, private, a
+ * block, never went live) → NOT_FOUND; followers only → FORBIDDEN; banned → BANNED; a
+ * finished broadcast → FORBIDDEN. Signed in, you count once however many tabs; signed
+ * out, each tab counts. The creator isn't counted. Returns nothing.
+ */
+export const heartbeat = mutation({
+  args: vViewerBeat,
+  handler: async (ctx, args): Promise<null> => {
+    checkTabToken(args.sessionToken);
+    const viewer = await getCurrentUser(ctx);
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null) return fail("NOT_FOUND");
+    const access = await sessionAccess(ctx, viewer, session);
+    if (access.kind === "hidden") return fail("NOT_FOUND");
+    if (access.kind === "denied") return access.reason === "banned" ? fail("BANNED") : fail("FORBIDDEN");
+    if (isFinal(session.status)) return fail("FORBIDDEN", "This broadcast has ended.");
+    if (access.isCreator) return null;
+    await viewerPresence.join(ctx, session._id, viewerKeyOf(viewer, args.sessionToken), args.sessionToken);
+    return null;
+  },
+});
+
+/**
+ * "This tab stopped watching" (the page closed or the tab hid), best effort: a tab that
+ * never says so drops out after PRESENCE_TIMEOUT_MS. Nothing to check or reveal: it is
+ * a no-op for a missing or finished broadcast (whose room is already cleared).
+ */
+export const leave = mutation({
+  args: vViewerBeat,
+  handler: async (ctx, args): Promise<null> => {
+    checkTabToken(args.sessionToken);
+    const viewer = await getCurrentUser(ctx);
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null || isFinal(session.status) || viewer?._id === session.creatorId) return null;
+    await viewerPresence.leave(ctx, session._id, viewerKeyOf(viewer, args.sessionToken), args.sessionToken);
+    return null;
   },
 });

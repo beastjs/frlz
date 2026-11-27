@@ -35,6 +35,7 @@ import { verifyMuxWebhook, WebhookPayloadError, WebhookSignatureError } from "./
 import type { WebhookEvent } from "./providers/types";
 import { SESSION_TITLE_MAX } from "./rules";
 import { isStaleEvent, muxLiveEventOf, nextStatus, type MuxLiveEvent } from "./stateMachine";
+import { closeViewerRoom, FINAL_VIEWER_FIELDS } from "./presence";
 import { isFinal, isListed } from "./status";
 
 const LOG = "webhooks/mux:";
@@ -256,9 +257,11 @@ async function applyLiveEvent(
     updatedAt: Date.now(),
     ...(firstLive ? { startedAt: occurredAt } : {}),
     ...(next === "ended" ? { endedAt: occurredAt } : {}),
+    ...(isFinal(next) ? FINAL_VIEWER_FIELDS : {}),
     ...(assetId === undefined ? {} : { muxAssetId: assetId, replayStatus: session.replayStatus ?? "processing" }),
   });
   const updated = (await ctx.db.get("live_stream_sessions", session._id))!;
+  if (isFinal(next)) await closeViewerRoom(ctx, session._id);
   if (firstLive) {
     await ensureLivePost(ctx, updated, "live_announcement");
     await liveHooks.onLiveStarted(ctx, updated._id);
@@ -283,7 +286,15 @@ export const expireDroppedConnection = internalMutation({
     if (session === null || session.status !== "connecting") return null;
     if (session.lastEventAt !== args.lastEventAt || session.lastEvent !== "disconnected") return null;
     const now = Date.now();
-    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, endedReason: "never_live", updatedAt: now });
+    await ctx.db.patch("live_stream_sessions", session._id, {
+      status: "ended",
+      listed: false,
+      endedAt: now,
+      endedReason: "never_live",
+      updatedAt: now,
+      ...FINAL_VIEWER_FIELDS,
+    });
+    await closeViewerRoom(ctx, session._id);
     console.log(`${LOG} session ${session._id} ended: the encoder dropped before going live`);
     return null;
   },

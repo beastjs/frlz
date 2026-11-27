@@ -11,6 +11,7 @@ import { fail } from "../lib/errors";
 import { profileForUser } from "../profiles/view";
 import { maybePublishReplay } from "./livePosts";
 import { mirrorLiveStream } from "./providers/mux/sanitize";
+import { closeViewerRoom, FINAL_VIEWER_FIELDS } from "./presence";
 import { isBroadcasting, isFinal, OPEN_STATUSES } from "./status";
 import { sessionThumbnailUrl } from "./thumbnails";
 import type { SessionView } from "./types";
@@ -74,6 +75,8 @@ export async function toSessionView(ctx: QueryCtx, session: Doc<"live_stream_ses
     endedAt: session.endedAt ?? null,
     endedReason: session.endedReason ?? null,
     replayStatus: session.replayStatus ?? null,
+    viewerCount: session.viewerCount,
+    peakViewerCount: session.peakViewerCount,
     createdAt: session.createdAt,
   };
 }
@@ -241,7 +244,8 @@ export const markEnded = internalMutation({
     if (isFinal(session.status)) return "already_final";
     if (args.onlyIfWaiting && session.status !== "waiting") return "broadcasting";
     const now = Date.now();
-    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now });
+    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now, ...FINAL_VIEWER_FIELDS });
+    await closeViewerRoom(ctx, session._id);
     // A recording that finished before this landed (Mux went idle once ingest was disabled).
     await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
     return "ended";

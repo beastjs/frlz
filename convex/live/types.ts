@@ -25,6 +25,10 @@ export interface SessionView {
   endedReason: "never_live" | null;
   /** The recording as a replay; null before the broadcast has one. */
   replayStatus: ReplayStatus | null;
+  /** Viewers now (the Task 18 snapshot, every ~10 s while on air; 0 once it has ended). */
+  viewerCount: number;
+  /** The most viewers it had at once. */
+  peakViewerCount: number;
   createdAt: number;
 }
 
@@ -77,7 +81,7 @@ export interface ViewerSessionView {
   thumbnailUrl: string | null;
   startedAt: number | null;
   endedAt: number | null;
-  /** A snapshot (Task 18 writes it); the page shows a placeholder until then. */
+  /** Viewers now: a snapshot written every ~10 s while on air (live/presence.ts), 0 once ended. */
   viewerCount: number;
 }
 

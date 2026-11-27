@@ -1,4 +1,5 @@
 import mux from "@mux/convex/convex.config.js";
+import presence from "@convex-dev/presence/convex.config.js";
 import r2 from "@convex-dev/r2/convex.config.js";
 import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import shardedCounter from "@convex-dev/sharded-counter/convex.config.js";
@@ -20,5 +21,8 @@ app.use(workpool, { name: "feedPool" });
 app.use(mux, { name: "mux" });
 // Per-user quotas (convex/lib/rateLimits.ts): chat sends now, more limits later.
 app.use(rateLimiter);
+// Who is watching a broadcast (convex/live/presence.ts). Clients never call it: our
+// live.heartbeat / live.leave check access first, and only a count ever leaves the server.
+app.use(presence);
 
 export default app;

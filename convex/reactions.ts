@@ -3,10 +3,19 @@
 // the mutation that changes the row. Reacting needs `canViewPost`; a post you may not
 // see is NOT_FOUND to write and null to read, so nobody learns it exists or that they
 // were blocked. Reactions become Task 20's `like` notification (pre-flight M16).
+//
+// Live reactions (Task 18) are separate: taps on a broadcast with no rows, only totals
+// (sendLive, liveTotals, at the end of this file).
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
-import { type ReactionType, vReactionType } from "./lib/validators";
+import { fail } from "./lib/errors";
+import { rateLimiter } from "./lib/rateLimits";
+import { type LiveReactionType, type ReactionType, vReactionType } from "./lib/validators";
+import { sessionAccess } from "./live/access";
+import { isOnAir } from "./live/status";
+import { liveReactionCounter, liveReactionKey, liveReactionTotals } from "./reactions/liveCounters";
+import { isLiveReactionType } from "./reactions/liveRules";
 import { canViewPost } from "./lib/visibility";
 import { requireVisibleTarget } from "./posts/access";
 import { reactionCounter, reactionCountsByType, reactionTotal, reactionTotalKey, reactionTypeKey } from "./reactions/counters";
@@ -77,5 +86,54 @@ export const summary = query({
       viewerId === null ? null : reactionOf(ctx, post._id, viewerId),
     ]);
     return own === null ? { total, byType } : { total, byType, viewerReaction: own.type };
+  },
+});
+
+// ---------------------------------------------------------------------------------------
+// Live reactions (Task 18): taps on a broadcast, counted per type on a 16-shard counter
+// (reactions/liveCounters.ts). There are no rows: a tap is anonymous and only the totals
+// exist. Viewers see other people's taps as the change in liveTotals.
+
+/**
+ * Taps a reaction on a broadcast. Signed in only. Checked in this order:
+ * 1. the reaction is one of LIVE_REACTION_TYPES → else VALIDATION;
+ * 2. watch access (sessionAccess): hidden (missing, private, a block, never went live) →
+ *    NOT_FOUND; followers only → FORBIDDEN; banned → BANNED;
+ * 3. the broadcast is on air (live or reconnecting) → else FORBIDDEN "Reactions are closed";
+ * 4. the `liveReaction` bucket, 5 a second per user → RATE_LIMITED with `retryAfter`.
+ */
+export const sendLive = mutation({
+  args: { sessionId: v.id("live_stream_sessions"), reaction: v.string() },
+  handler: async (ctx, args): Promise<null> => {
+    const user = await requireUser(ctx);
+    if (!isLiveReactionType(args.reaction)) return fail("VALIDATION", "Unknown reaction.");
+    const reaction: LiveReactionType = args.reaction;
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null) return fail("NOT_FOUND");
+    const access = await sessionAccess(ctx, user, session);
+    if (access.kind === "hidden") return fail("NOT_FOUND");
+    if (access.kind === "denied") return access.reason === "banned" ? fail("BANNED") : fail("FORBIDDEN");
+    if (!isOnAir(session.status)) return fail("FORBIDDEN", "Reactions are closed");
+    const limit = await rateLimiter.limit(ctx, "liveReaction", { key: user._id });
+    if (!limit.ok) return fail("RATE_LIMITED", undefined, { retryAfter: limit.retryAfter });
+    await liveReactionCounter.inc(ctx, liveReactionKey(session._id, reaction));
+    return null;
+  },
+});
+
+/**
+ * How many of each live reaction a broadcast has had, for anyone who may watch it
+ * (signed out included, ended broadcasts included). Null without watch access, however
+ * it is denied, exactly like a missing session. Public.
+ */
+export const liveTotals = query({
+  args: { sessionId: v.id("live_stream_sessions") },
+  handler: async (ctx, args): Promise<Record<LiveReactionType, number> | null> => {
+    const viewer = await getCurrentUser(ctx);
+    const session = await ctx.db.get("live_stream_sessions", args.sessionId);
+    if (session === null) return null;
+    const access = await sessionAccess(ctx, viewer, session);
+    if (access.kind !== "granted") return null;
+    return await liveReactionTotals(ctx, session._id);
   },
 });

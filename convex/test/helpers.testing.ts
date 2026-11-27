@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 // Shared convex-test harness. The `.testing.ts` name (two dots) keeps this file
 // out of `convex dev`/`convex deploy` pushes, like `*.test.ts`.
+import presenceTest from "@convex-dev/presence/test";
 import r2Test from "@convex-dev/r2/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import shardedCounterTest from "@convex-dev/sharded-counter/test";
@@ -32,6 +33,7 @@ function registerComponents(t: Test): void {
   shardedCounterTest.register(t);
   workpoolTest.register(t, "feedPool");
   rateLimiterTest.register(t);
+  presenceTest.register(t);
 }
 
 /** A fresh in-memory backend per test. convex-test finds `convex/` itself. */

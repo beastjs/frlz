@@ -55,6 +55,7 @@ import type * as live_status from "../live/status.js";
 import type * as live_thumbnails from "../live/thumbnails.js";
 import type * as live_types from "../live/types.js";
 import type * as live_viewer from "../live/viewer.js";
+import type * as live_viewerRules from "../live/viewerRules.js";
 import type * as live_webhooks from "../live/webhooks.js";
 import type * as media from "../media.js";
 import type * as media_assets from "../media/assets.js";
@@ -150,6 +151,7 @@ declare const fullApi: ApiFromModules<{
   "live/thumbnails": typeof live_thumbnails;
   "live/types": typeof live_types;
   "live/viewer": typeof live_viewer;
+  "live/viewerRules": typeof live_viewerRules;
   "live/webhooks": typeof live_webhooks;
   media: typeof media;
   "media/assets": typeof media_assets;

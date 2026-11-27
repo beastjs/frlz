@@ -15,13 +15,14 @@ import { endFailureCopy } from '@/lib/live/goLive'
 import { broadcastDuration, sessionStatusHint } from '@/lib/live/status'
 import { useNow } from '@/lib/clock'
 import StatusPill from './StatusPill.btsx'
+import ViewerCount from './ViewerCount.btsx'
 import { VISIBILITY_OPTIONS } from '@/lib/posts/visibility'
 import { toast } from '@/lib/toast'
 
 // The prepared (or running) broadcast. Its status comes from the server: Mux's webhooks
 // move it from waiting to connecting, live and reconnecting, and the pill follows in real
 // time (GoLivePage's live region announces the change). Ending needs a confirm: it
-// disconnects the encoder.
+// disconnects the encoder. On air it shows how many are watching (Task 18).
 props { session }: ActiveSessionCardProps
 
 setup
@@ -58,6 +59,9 @@ section(aria-labelledby='active-session-title' className='overflow-hidden rounde
       StatusPill(status={session.status})
       if liveFor
         span(className='text-xs tabular-nums text-muted-foreground') #{`for ${liveFor}`}
+      // How many are watching (you aren't counted), with the most at once: every ~10 s.
+      if onAir
+        ViewerCount(count={session.viewerCount} peak={session.peakViewerCount})
       if audience
         span(className='inline-flex items-center gap-1 text-xs text-muted-foreground')
           Icon(name={audience.icon} size={12})

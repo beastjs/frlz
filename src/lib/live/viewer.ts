@@ -42,9 +42,32 @@ export function deniedCopy(reason: 'followers_only' | 'banned', username: string
 
 const COUNT = new Intl.NumberFormat('en-US')
 
-/** "1,240 watching", or null while the count is 0 (viewer counts arrive with Task 18). */
-export function viewerCountLabel(count: number): string | null {
-  return count > 0 ? `${COUNT.format(count)} watching` : null
+const COMPACT_UNITS = [
+  { size: 1e9, suffix: 'B' },
+  { size: 1e6, suffix: 'M' },
+  { size: 1e3, suffix: 'K' },
+] as const
+
+/**
+ * A count in at most four characters: 999, 1.2K, 12K, 120K, 1.2M. One decimal only under
+ * 10 of a unit, and always rounded down, so a count never shows more than it is.
+ */
+export function compactCount(count: number): string {
+  const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+  for (const unit of COMPACT_UNITS) {
+    if (n < unit.size) continue
+    const value = n / unit.size
+    const shown = value < 10 ? Math.floor(value * 10) / 10 : Math.floor(value)
+    return `${shown}${unit.suffix}`
+  }
+  return String(n)
+}
+
+
+/** The whole number, for screen readers: "1,240 people watching". */
+export function viewerCountSpoken(count: number): string {
+  if (count <= 0) return 'No one watching'
+  return count === 1 ? '1 person watching' : `${COUNT.format(count)} people watching`
 }
 
 /** The line under a broadcast's title: how long it has been on, or how long it ran. */
@@ -96,4 +119,10 @@ export function tokenRetryDelay(attempt: number, now: number, expiresAt: number 
   if (expiresAt === null) return wait
   const left = expiresAt - now
   return left <= 0 ? null : Math.min(wait, left)
+}
+
+/** The last broadcast's audience on Go Live: "Peak 1,240 viewers", or null if no one came. */
+export function peakViewersLabel(peak: number): string | null {
+  if (peak <= 0) return null
+  return peak === 1 ? 'Peak 1 viewer' : `Peak ${COUNT.format(peak)} viewers`
 }

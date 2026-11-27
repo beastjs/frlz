@@ -69,7 +69,7 @@ export interface Cooldown {
 export type SendFailure = { kind: 'cooldown'; cooldown: Cooldown } | { kind: 'message'; text: string }
 
 /** The server's `retryAfter` (ms) on a RATE_LIMITED error, when there is one. */
-function retryAfterOf(error: unknown): number | undefined {
+export function retryAfterOf(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('data' in error)) return undefined
   const { data } = error as { data: unknown }
   if (typeof data !== 'object' || data === null || !('retryAfter' in data)) return undefined

@@ -11,17 +11,15 @@ import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
 import { watchPath } from '@/lib/live/status'
-import { sessionMeta, viewerCountLabel } from '@/lib/live/viewer'
+import { sessionMeta } from '@/lib/live/viewer'
 import StatusPill from './StatusPill.btsx'
+import ViewerCount from './ViewerCount.btsx'
 
 // One stream on the /live grid: its thumbnail (16:9) with the live pill and viewer count
 // on it, then the title and the creator. The whole card is one link to the watch page.
 // The thumbnail lifts a little on hover (Tailwind's hover only fires where a pointer hovers); pressing scales
 // the card down slightly. Reduced motion keeps both still.
 props { card, now }: LiveCardProps
-
-setup
-  const viewers = viewerCountLabel(card.viewerCount)
 
 Link(
   ~ href={watchPath(card.sessionId)}
@@ -36,8 +34,7 @@ Link(
         Icon(name='broadcast' size={28})
     div(className='pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-2')
       StatusPill(status={card.status})
-      if viewers
-        span(className='rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white') #{viewers}
+      ViewerCount(count={card.viewerCount} tone='overlay' hideZero={true})
   div(className='mt-2.5 flex min-w-0 gap-2.5')
     Avatar(src={card.creator.avatarUrl} name={card.creator.displayName} size='sm' decorative={true})
     div(className='min-w-0')

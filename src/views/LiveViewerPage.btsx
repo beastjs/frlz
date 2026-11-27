@@ -19,8 +19,10 @@ import { useEffect, useRef, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
 import ChatPanel from '@/components/live/ChatPanel.btsx'
 import CreatorFollow from '@/components/live/CreatorFollow.btsx'
+import LiveReactionBar from '@/components/live/LiveReactionBar.btsx'
 import MuxPlayer from '@/components/live/MuxPlayer.btsx'
 import StatusPill from '@/components/live/StatusPill.btsx'
+import ViewerCount from '@/components/live/ViewerCount.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
@@ -30,7 +32,8 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { useNow } from '@/lib/clock'
 import { useQueryState } from '@/lib/convex/hooks'
 import { usePlaybackTokens } from '@/lib/live/usePlaybackTokens'
-import { deniedCopy, phaseNotice, sessionMeta, viewerCountLabel, viewerTitle } from '@/lib/live/viewer'
+import { useViewerHeartbeat } from '@/lib/live/useViewerHeartbeat'
+import { deniedCopy, phaseNotice, sessionMeta, viewerTitle } from '@/lib/live/viewer'
 import { setPageTitle } from '@/lib/pageTitle'
 import { profilePath } from '@/lib/profile/paths'
 import { useRoute } from '@/lib/router'
@@ -45,6 +48,9 @@ import { useSession } from '@/stores/session'
 //   on a backoff; a refresh resumes where the video was (MuxPlayer).
 // - Denied: the creator's card and why, with Follow for a followers-only broadcast.
 // - Null (missing, private, a block): one neutral "isn't available", whatever the cause.
+// - Viewers (Task 18): while it is upcoming or live, this tab heartbeats (unless you are
+//   its creator), and on air the row under the player shows how many are watching and
+//   the reaction bar, whose floats rise over the player.
 setup
   const { params } = useRoute()
   const sessionId = (params.sessionId ?? '') as Id<'live_stream_sessions'>
@@ -61,6 +67,8 @@ setup
   const now = useNow()
   const notice = granted ? phaseNotice(granted.phase) : null
   const title = granted ? viewerTitle(granted.session.title, granted.creator.displayName) : null
+  const watching = granted !== null && !granted.isCreator && (granted.phase === 'upcoming' || granted.phase === 'live')
+  useViewerHeartbeat(sessionId, watching, me?.user._id ?? null)
 
   useEffect(() => {
     setPageTitle(title)
@@ -149,6 +157,10 @@ fragment
         if result.phase === 'live'
           div(className='pointer-events-none absolute left-3 top-3')
             StatusPill(status={result.session.status})
+      if result.phase === 'live'
+        div(className='flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-3')
+          ViewerCount(count={result.session.viewerCount} hideZero={true})
+          LiveReactionBar(sessionId={sessionId} signedIn={signedIn} className='ml-auto')
       div(className='px-4 pb-4 pt-3')
         div(className='flex items-center justify-between gap-3')
           Link(href={profilePath(result.creator.username)} className='flex min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent')
@@ -163,10 +175,6 @@ fragment
           if result.phase !== 'live'
             StatusPill(status={result.phase === 'replay' ? 'replay' : result.session.status})
           span #{sessionMeta(result.session, now)}
-          if result.phase === 'live' && viewerCountLabel(result.session.viewerCount)
-            fragment
-              span(aria-hidden={true}) ·
-              span #{viewerCountLabel(result.session.viewerCount)}
         if result.session.description
           p(className='mt-3 whitespace-pre-line break-words text-sm leading-6 text-foreground/90') #{result.session.description}
       div(className='border-t border-border px-4 pb-8 pt-5')

@@ -1,0 +1,38 @@
+module
+  export interface ViewerCountProps {
+    /** The session's snapshot (live/presence.ts, every ~10 s while on air). */
+    count: number
+    /** `overlay`: a dark pill on a thumbnail; `inline`: muted text in a line of metadata. */
+    tone?: 'inline' | 'overlay'
+    /** Show nothing at 0 (a viewer's page before the first snapshot); the creator sees 0. */
+    hideZero?: boolean
+    /** The most at once, after the count (Go Live). */
+    peak?: number | null
+    className?: string
+  }
+
+  const TONES = {
+    inline: 'text-xs text-muted-foreground',
+    overlay: 'rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white',
+  } as const
+
+import Icon from '@/lib/icons/Icon.btsx'
+import { compactCount, peakViewersLabel, viewerCountSpoken } from '@/lib/live/viewer'
+import { cn } from '@/lib/utils'
+
+// How many are watching: an eye and a compact number (1.2K). Tabular figures, so a
+// changing count doesn't nudge what's next to it. It is not a live region: the number
+// moves every ~10 s and reading each one out would drown everything else. A screen
+// reader gets the whole number ("1,240 people watching") when it reaches it.
+props { count, tone = 'inline', hideZero = false, peak = null, className }: ViewerCountProps
+
+setup
+  const peakShown = peak !== null && peak > count
+
+if count > 0 || !hideZero
+  span(className={cn('inline-flex items-center gap-1 whitespace-nowrap tabular-nums', TONES[tone], className)})
+    Icon(name='eye' size={tone === 'overlay' ? 12 : 14})
+    span(aria-hidden={true}) #{`${compactCount(count)} watching`}
+    if peakShown
+      span(aria-hidden={true} className='opacity-70') #{` · peak ${compactCount(peak ?? 0)}`}
+    span(className='sr-only') #{peakShown ? `${viewerCountSpoken(count)}. ${peakViewersLabel(peak ?? 0)}.` : viewerCountSpoken(count)}

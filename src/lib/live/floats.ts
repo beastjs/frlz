@@ -1,0 +1,78 @@
+// Floating reactions (Task 18): an emoji rises from its button and fades. Drawn
+// imperatively into a layer the bar owns, so a burst re-renders nothing.
+//
+// Motion (animate skill): ambient state of the room, seen often, so it stays light.
+// - transform and opacity only, on WAAPI (off the main thread, no library);
+// - each float is independent: a new one never restarts or retargets another, and the
+//   whole layer can be cancelled at any moment (`clearFloats`);
+// - a randomised path (floatMotion): 140-200 px up, up to 28 px sideways, a slight turn,
+//   1.3-1.7 s on the strong ease-out; it starts at 60-80 % size, never from nothing;
+// - at most FLOATS_MAX at once (the caller asks floatsToSpawn), the rest dropped; each
+//   is removed when done, with a timer backstop so a stalled one can't hold a place;
+// - none at all under prefers-reduced-motion, or while the tab is hidden.
+import { emojiOf, floatMotion, type LiveReactionType } from './reactions'
+
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** Whether floats may be drawn now. */
+export function floatsAllowed(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'visible' && !prefersReducedMotion()
+}
+
+/** How many floats the layer is showing (or waiting to start). */
+export function activeFloats(layer: HTMLElement | null): number {
+  return layer?.childElementCount ?? 0
+}
+
+/** Starts one float of `type` rising from `x` (px from the layer's left), after `delay` ms. */
+export function spawnFloat(layer: HTMLElement, type: LiveReactionType, x: number, delay = 0): void {
+  const motion = floatMotion()
+  const float = document.createElement('span')
+  float.textContent = emojiOf(type)
+  float.setAttribute('aria-hidden', 'true')
+  Object.assign(float.style, {
+    position: 'absolute',
+    bottom: '0',
+    left: `${x}px`,
+    width: '28px',
+    marginLeft: '-14px',
+    textAlign: 'center',
+    fontSize: '24px',
+    lineHeight: '1',
+    opacity: '0',
+    pointerEvents: 'none',
+    userSelect: 'none',
+    willChange: 'transform, opacity',
+  } satisfies Partial<CSSStyleDeclaration>)
+  layer.append(float)
+  const animation = float.animate(
+    [
+      { transform: `translate(0, 0) scale(${motion.startScale})`, opacity: 0 },
+      { transform: `translate(${motion.drift * 0.2}px, ${-motion.rise * 0.15}px) scale(1)`, opacity: 1, offset: 0.12 },
+      { transform: `translate(${motion.drift * 0.7}px, ${-motion.rise * 0.65}px) rotate(${motion.turn * 0.6}deg) scale(1)`, opacity: 1, offset: 0.6 },
+      { transform: `translate(${motion.drift}px, ${-motion.rise}px) rotate(${motion.turn}deg) scale(0.9)`, opacity: 0 },
+    ],
+    { duration: motion.duration, delay, easing: EASE_OUT, fill: 'both' },
+  )
+  // Removed when it finishes, and by a timer as a backstop: a browser that stops
+  // advancing animations (an occluded window) must not leave floats holding the cap.
+  const remove = () => {
+    clearTimeout(backstop)
+    float.remove()
+  }
+  const backstop = setTimeout(remove, delay + motion.duration + 250)
+  animation.finished.then(remove, remove)
+}
+
+/** Stops and removes every float at once. */
+export function clearFloats(layer: HTMLElement | null): void {
+  if (layer === null) return
+  for (const float of [...layer.children]) {
+    for (const animation of float.getAnimations()) animation.cancel()
+    float.remove()
+  }
+}

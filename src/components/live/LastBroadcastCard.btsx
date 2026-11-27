@@ -7,6 +7,7 @@ module
 
 import { fullPostTime } from '@/lib/posts/time'
 import { broadcastDuration, CLOSED_BEFORE_LIVE, closedBeforeLive, replayNote } from '@/lib/live/status'
+import { peakViewersLabel } from '@/lib/live/viewer'
 import StatusPill from './StatusPill.btsx'
 
 // The broadcast that just finished (no open session): it ended, for how long, and where
@@ -21,6 +22,7 @@ setup
   const note = replayNote(session.replayStatus)
   const endedAt = session.endedAt === null ? null : fullPostTime(session.endedAt)
   const closedEarly = closedBeforeLive(session)
+  const peak = peakViewersLabel(session.peakViewerCount)
 
 section(aria-labelledby='last-broadcast-title' className='flex flex-col gap-2 rounded-md border border-border bg-surface p-4 transition-opacity duration-200 ease-out starting:opacity-0')
   div(className='flex flex-wrap items-center gap-2')
@@ -38,5 +40,9 @@ section(aria-labelledby='last-broadcast-title' className='flex flex-col gap-2 ro
           span(aria-hidden={true}) #{' · '}
         if endedAt
           span #{`ended ${endedAt}`}
+        if peak
+          fragment
+            span(aria-hidden={true}) #{' · '}
+            span(className='tabular-nums') #{peak}
       if note
         p(className='text-[13px] leading-5 text-muted-foreground') #{note}

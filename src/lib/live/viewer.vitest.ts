@@ -7,7 +7,9 @@ import {
   sessionMeta,
   TOKEN_REFRESH_EARLY_MS,
   tokenRefreshDelay,
-  viewerCountLabel,
+  compactCount,
+  peakViewersLabel,
+  viewerCountSpoken,
   viewerTitle,
 } from './viewer'
 
@@ -59,11 +61,37 @@ describe('deniedCopy', () => {
   })
 })
 
-describe('viewerCountLabel', () => {
-  test('a count once there is one, else nothing (until viewer counts arrive)', () => {
-    expect(viewerCountLabel(0)).toBeNull()
-    expect(viewerCountLabel(1)).toBe('1 watching')
-    expect(viewerCountLabel(1240)).toBe('1,240 watching')
+describe('compactCount (compact number format)', () => {
+  test('whole numbers under a thousand, then one decimal at most: 1.2K, 12K, 1.2M', () => {
+    expect(compactCount(0)).toBe('0')
+    expect(compactCount(7)).toBe('7')
+    expect(compactCount(999)).toBe('999')
+    expect(compactCount(1000)).toBe('1K')
+    expect(compactCount(1240)).toBe('1.2K')
+    expect(compactCount(1299)).toBe('1.2K')
+    expect(compactCount(12_400)).toBe('12K')
+    expect(compactCount(999_999)).toBe('999K')
+    expect(compactCount(1_250_000)).toBe('1.2M')
+    // Rounded down, so a count never shows more than it is.
+    expect(compactCount(1_999)).toBe('1.9K')
+    expect(compactCount(-3)).toBe('0')
+    expect(compactCount(Number.NaN)).toBe('0')
+  })
+})
+
+describe('viewerCountSpoken', () => {
+  test('the whole number, for screen readers', () => {
+    expect(viewerCountSpoken(1)).toBe('1 person watching')
+    expect(viewerCountSpoken(0)).toBe('No one watching')
+    expect(viewerCountSpoken(1240)).toBe('1,240 people watching')
+  })
+})
+
+describe('peakViewersLabel', () => {
+  test('the most at once, or nothing when no one watched', () => {
+    expect(peakViewersLabel(0)).toBeNull()
+    expect(peakViewersLabel(1)).toBe('Peak 1 viewer')
+    expect(peakViewersLabel(1240)).toBe('Peak 1,240 viewers')
   })
 })
 

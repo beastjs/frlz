@@ -15,7 +15,8 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { useNow } from '@/lib/clock'
 import { useQuery } from '@/lib/convex/hooks'
 import { watchPath } from '@/lib/live/status'
-import { sessionMeta, viewerCountLabel } from '@/lib/live/viewer'
+import { sessionMeta } from '@/lib/live/viewer'
+import ViewerCount from '@/components/live/ViewerCount.btsx'
 
 // The profile's Live tab: the broadcast on air now (live.liveNow, which asks the same
 // access rule as the watch page), else an empty state. Live: it appears and leaves with
@@ -47,8 +48,7 @@ else
             Icon(name='broadcast' size={28})
         div(className='pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-2')
           StatusPill(status={live.status})
-          if viewerCountLabel(live.viewerCount)
-            span(className='rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white') #{viewerCountLabel(live.viewerCount)}
+          ViewerCount(count={live.viewerCount} tone='overlay' hideZero={true})
       div(className='mt-3 flex items-center justify-between gap-3')
         div(className='min-w-0')
           p(className='line-clamp-2 break-words text-sm font-semibold leading-5') #{live.title}

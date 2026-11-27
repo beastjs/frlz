@@ -20,9 +20,9 @@ import { components, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { isOnAir } from "./status";
+import { HEARTBEAT_INTERVAL_MS, isTabToken } from "./viewerRules";
 
-/** How often a watching tab heartbeats (src/lib/live/heartbeat.ts uses the same). */
-export const HEARTBEAT_INTERVAL_MS = 10_000;
+export { HEARTBEAT_INTERVAL_MS, isTabToken };
 
 /**
  * How long a silent tab stays counted: the component drops a session that misses
@@ -43,9 +43,6 @@ const SNAPSHOT_BATCH = 4;
 /** Users removed per transaction when a finished session's room is cleared. */
 const CLEAR_BATCH = 100;
 
-/** A tab's token: 16 to 64 URL-safe characters (src/lib/live/heartbeat.ts makes 32). */
-const TAB_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
-
 /** What a session patch that makes it final also sets (closeViewerRoom does the rest). */
 export const FINAL_VIEWER_FIELDS = { viewerCount: 0 } as const;
 
@@ -54,10 +51,6 @@ type RoomId = Id<"live_stream_sessions">;
 type ViewerKey = Id<"users"> | `anon:${string}`;
 
 const presence = new Presence<RoomId, ViewerKey>(components.presence);
-
-export function isTabToken(token: string): boolean {
-  return TAB_TOKEN.test(token);
-}
 
 /** Who a heartbeat counts as. */
 export function viewerKeyOf(viewer: Doc<"users"> | null, tabToken: string): ViewerKey {

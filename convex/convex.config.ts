@@ -13,6 +13,8 @@ app.use(r2);
 app.use(shardedCounter);
 // Feed fan-out and cleanup jobs (convex/feed/pool.ts).
 app.use(workpool, { name: "feedPool" });
+// Notification fan-out to a creator's followers when they go live (convex/notifications/pool.ts).
+app.use(workpool, { name: "notifyPool" });
 // A mirror of Mux-side objects (live streams, later uploads and assets). The app's own
 // live tables stay the source of truth. Every write goes through
 // live/providers/mux/sanitize.ts, which strips stream keys first; its queries are never

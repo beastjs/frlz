@@ -2,7 +2,7 @@
 // Sharded Counters (reactions/counters.ts): the total and the type change together, in
 // the mutation that changes the row. Reacting needs `canViewPost`; a post you may not
 // see is NOT_FOUND to write and null to read, so nobody learns it exists or that they
-// were blocked. Reactions become Task 20's `like` notification (pre-flight M16).
+// were blocked. A first reaction of any type tells the author (`like`, pre-flight M16).
 //
 // Live reactions (Task 18) are separate: taps on a broadcast with no rows, only totals
 // (sendLive, liveTotals, at the end of this file).
@@ -18,6 +18,7 @@ import { isOnAir } from "./live/status";
 import { liveReactionCounter, liveReactionKey, liveReactionTotals } from "./reactions/liveCounters";
 import { isLiveReactionType } from "./reactions/liveRules";
 import { canViewPost } from "./lib/visibility";
+import { notify } from "./notifications/notify";
 import { requireVisibleTarget } from "./posts/access";
 import { reactionCounter, reactionCountsByType, reactionTotal, reactionTotalKey, reactionTypeKey } from "./reactions/counters";
 import { reactionOf } from "./reactions/read";
@@ -33,7 +34,8 @@ export type ReactionSummary = {
 /**
  * Reacts to a post with `type`, replacing your earlier reaction if you had one (you
  * have at most one per post). The same type again changes nothing. NOT_FOUND for a
- * post you may not see.
+ * post you may not see. Your first reaction tells the post's author (`like`; reacting
+ * again within a week, after clearing, doesn't).
  */
 export const set = mutation({
   args: { postId: v.id("posts"), type: vReactionType },
@@ -45,6 +47,7 @@ export const set = mutation({
       await ctx.db.insert("reactions", { postId: post._id, userId: user._id, type: args.type, createdAt: Date.now() });
       await reactionCounter.inc(ctx, reactionTotalKey(post._id));
       await reactionCounter.inc(ctx, reactionTypeKey(post._id, args.type));
+      await notify(ctx, { userId: post.authorId, type: "like", actorId: user._id, postId: post._id });
       return null;
     }
     if (existing.type === args.type) return null;

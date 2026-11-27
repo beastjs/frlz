@@ -9,6 +9,7 @@ import { isListable, profileCard, requireOtherUser } from "./graph/people";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { canViewProfileContent, hasBlocked, isBlockedEither, isFollowing } from "./lib/visibility";
+import { notify } from "./notifications/notify";
 import type { ProfileView } from "./profiles/types";
 import { profileForUser } from "./profiles/view";
 
@@ -17,7 +18,8 @@ import { profileForUser } from "./profiles/view";
  * gets a follow request it can accept or decline (`requested`). Following again, or
  * asking again, changes nothing. `VALIDATION` for yourself, `NOT_FOUND` for a deleted
  * account or one without a username, and for one that has blocked you (you mustn't learn
- * of the block); `BLOCKED` when you have blocked them.
+ * of the block); `BLOCKED` when you have blocked them. They are told (`follow`, or
+ * `follow_request` for a new request).
  */
 export const follow = mutation({
   args: { userId: v.id("users") },
@@ -32,12 +34,15 @@ export const follow = mutation({
     if (profile.isPrivate) {
       if ((await followRequestRow(ctx, user._id, target._id)) === null) {
         await ctx.db.insert("follow_requests", { fromId: user._id, toId: target._id, createdAt: Date.now() });
+        await notify(ctx, { userId: target._id, type: "follow_request", actorId: user._id });
       }
       return { status: "requested" };
     }
     // A request left from when the account was private is answered by following.
     await removeFollowRequest(ctx, user._id, target._id);
-    await createFollow(ctx, user._id, target._id);
+    if (await createFollow(ctx, user._id, target._id)) {
+      await notify(ctx, { userId: target._id, type: "follow", actorId: user._id });
+    }
     return { status: "following" };
   },
 });
@@ -64,7 +69,8 @@ export const cancelRequest = mutation({
 
 /**
  * Accepts or declines a request to follow you. Either way the request is gone;
- * accepting starts the follow (unless the asker's account has since been deleted).
+ * accepting starts the follow (unless the asker's account has since been deleted), which
+ * runs onFollowCreated like any follow, and tells the asker (`follow_accepted`).
  * `NOT_FOUND` when the request no longer exists, `FORBIDDEN` when it isn't to you.
  */
 export const respondToRequest = mutation({
@@ -77,7 +83,9 @@ export const respondToRequest = mutation({
     await ctx.db.delete("follow_requests", request._id);
     if (args.accept) {
       const asker = await ctx.db.get("users", request.fromId);
-      if (asker !== null && asker.status !== "deleted") await createFollow(ctx, request.fromId, user._id);
+      if (asker !== null && asker.status !== "deleted" && (await createFollow(ctx, request.fromId, user._id))) {
+        await notify(ctx, { userId: request.fromId, type: "follow_accepted", actorId: user._id });
+      }
     }
     return null;
   },

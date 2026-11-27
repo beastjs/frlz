@@ -8,6 +8,7 @@ import { infraTables } from "./infra/schema";
 import { liveTables } from "./live/schema";
 import { mediaTables } from "./media/schema";
 import { moderationTables } from "./moderation/schema";
+import { notificationsTables } from "./notifications/schema";
 import { postsTables } from "./posts/schema";
 import { profilesTables } from "./profiles/schema";
 import { reactionsTables } from "./reactions/schema";
@@ -27,5 +28,6 @@ export default defineSchema({
   ...liveTables,
   ...chatTables,
   ...moderationTables,
+  ...notificationsTables,
   ...infraTables,
 });

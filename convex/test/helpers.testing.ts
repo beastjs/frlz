@@ -32,6 +32,7 @@ function registerComponents(t: Test): void {
   r2Test.register(t);
   shardedCounterTest.register(t);
   workpoolTest.register(t, "feedPool");
+  workpoolTest.register(t, "notifyPool");
   rateLimiterTest.register(t);
   presenceTest.register(t);
 }

@@ -21,7 +21,7 @@ import { postContentProblem, postTextProblem } from "./posts/rules";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
-import { syncHashtags, syncMentions } from "./posts/write";
+import { notifyMentions, syncHashtags, syncMentions } from "./posts/write";
 import { profileForUser } from "./profiles/view";
 import { deleteRepost } from "./reposts/write";
 
@@ -188,6 +188,8 @@ export const update = mutation({
       await syncHashtags(ctx, post, text ?? "");
       await syncMentions(ctx, post, text ?? "");
     }
+    // A wider audience can make a mention news to someone who couldn't see the post before.
+    if (patch.visibility !== undefined && published) await notifyMentions(ctx, post);
     return null;
   },
 });

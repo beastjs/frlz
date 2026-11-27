@@ -2,6 +2,7 @@
 // the difference, so an edit that keeps a tag keeps its row (and the tag's count).
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { notify } from "../notifications/notify";
 import { profileForUsername } from "../profiles/view";
 import { hashtagCounter, hashtagKey } from "./counters";
 import { extractHashtags, extractMentions } from "./parse";
@@ -52,7 +53,25 @@ export async function mentionedUsers(ctx: MutationCtx, authorId: Id<"users">, te
   return users;
 }
 
-/** Makes `post`'s mention rows match `text` (none when the post is deleted: pass ""). */
+/**
+ * Tells everyone `post` mentions who hasn't been told yet: for a published post whose
+ * audience changed, since a mention `notify` skipped (they couldn't see the post) may
+ * now be news. Never tells anyone twice about one post.
+ */
+export async function notifyMentions(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
+  const rows = await ctx.db
+    .query("mentions")
+    .withIndex("by_post_and_comment", (q) => q.eq("postId", post._id).eq("commentId", undefined))
+    .take(POST_MENTIONS_MAX);
+  for (const row of rows) await notify(ctx, { userId: row.userId, type: "mention", actorId: post.authorId, postId: post._id });
+}
+
+/**
+ * Makes `post`'s mention rows match `text` (none when the post is deleted: pass ""), and
+ * tells each newly mentioned account (`mention`). Callers sync only published posts, so
+ * that is at publish time and on edits; a video is published when Mux finishes it.
+ * `notify` reads the post as it is now, and never tells anyone twice about one post.
+ */
 export async function syncMentions(ctx: MutationCtx, post: Doc<"posts">, text: string): Promise<void> {
   const next = await mentionedUsers(ctx, post.authorId, text);
   const rows = await ctx.db
@@ -66,6 +85,7 @@ export async function syncMentions(ctx: MutationCtx, post: Doc<"posts">, text: s
   for (const userId of next) {
     if (!current.has(userId)) {
       await ctx.db.insert("mentions", { userId, postId: post._id, authorId: post.authorId, createdAt: Date.now() });
+      await notify(ctx, { userId, type: "mention", actorId: post.authorId, postId: post._id });
     }
   }
 }

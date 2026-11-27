@@ -11,6 +11,7 @@ import { enqueueFanOut } from "./feed/pool";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { canViewPost } from "./lib/visibility";
+import { notify } from "./notifications/notify";
 import { requireVisibleTarget } from "./posts/access";
 import { profileForUser } from "./profiles/view";
 import { repostCounter, repostsKey } from "./reposts/counters";
@@ -21,7 +22,7 @@ import { deleteRepost } from "./reposts/write";
  * Reposts a post (its original, for a repost) to your followers, and returns the repost.
  * Already reposted: returns that one and changes nothing. Only a public post on a public
  * account can be reposted (FORBIDDEN otherwise); your own is fine. NOT_FOUND for a post
- * you may not see.
+ * you may not see. The original's author is told (`repost`, once a week at most).
  */
 export const create = mutation({
   args: { postId: v.id("posts") },
@@ -46,6 +47,7 @@ export const create = mutation({
     });
     await repostCounter.inc(ctx, repostsKey(original._id));
     await enqueueFanOut(ctx, repostId);
+    await notify(ctx, { userId: original.authorId, type: "repost", actorId: user._id, postId: original._id });
     return repostId;
   },
 });

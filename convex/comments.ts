@@ -4,7 +4,9 @@
 // and reading need `canViewPost` on the post: an invisible post is NOT_FOUND to write
 // and an empty page to read. Comments by authors blocked either way with the viewer, or
 // muted by them, are left out when read (comments/view.ts), so a block never shows.
-// Mentions are recorded like a post's (Task 20 decides who is notified).
+// Mentions are recorded like a post's. A new comment tells the post's author, the author
+// of the comment it replies to, and everyone it mentions: one notification each, a
+// mention over a comment (notifications/notify.ts#Recipients).
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -18,6 +20,7 @@ import { fail } from "./lib/errors";
 import { canViewPost } from "./lib/visibility";
 import { requireVisibleTarget } from "./posts/access";
 import { POST_MENTIONS_MAX } from "./posts/rules";
+import { Recipients, notifyAll } from "./notifications/notify";
 import { mentionedUsers } from "./posts/write";
 import { profileForUser } from "./profiles/view";
 
@@ -54,10 +57,12 @@ export const create = mutation({
     if (problem !== null) return fail("VALIDATION", problem);
 
     let parentId: Id<"comments"> | undefined;
+    let repliedTo: Id<"users"> | undefined;
     if (args.parentId !== undefined) {
       const { comment: target } = await requireVisibleComment(ctx, user._id, args.parentId);
       if (target.postId !== post._id) return fail("VALIDATION", "That comment is on another post.");
       parentId = target.parentId ?? target._id;
+      repliedTo = target.authorId;
     }
 
     const now = Date.now();
@@ -72,9 +77,14 @@ export const create = mutation({
     });
     await commentCounter.inc(ctx, postCommentsKey(post._id));
     if (parentId !== undefined) await commentCounter.inc(ctx, commentRepliesKey(parentId));
+    const recipients = new Recipients();
     for (const userId of await mentionedUsers(ctx, user._id, text)) {
       await ctx.db.insert("mentions", { userId, postId: post._id, commentId, authorId: user._id, createdAt: now });
+      recipients.add(userId, "mention");
     }
+    recipients.add(post.authorId, "comment");
+    if (repliedTo !== undefined) recipients.add(repliedTo, "comment");
+    await notifyAll(ctx, recipients, { actorId: user._id, postId: post._id, commentId });
     const comment = (await ctx.db.get("comments", commentId))!;
     const view = await toCommentView(ctx, comment, user._id, post.authorId, hiddenAuthors(ctx, user._id));
     return view!;

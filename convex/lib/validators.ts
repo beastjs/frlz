@@ -52,3 +52,32 @@ export const vPostStatus = v.union(
   v.literal("failed"),
 );
 export type PostStatus = Infer<typeof vPostStatus>;
+
+/**
+ * What a notification is about (Task 20). Any of the six post reactions is a `like`
+ * (pre-flight M16); a reply to your comment is a `comment`. `live_reminder` and
+ * `message` (PLAN §12) come after the MVP.
+ */
+export const vNotificationType = v.union(
+  v.literal("follow"),
+  v.literal("follow_request"),
+  v.literal("follow_accepted"),
+  v.literal("like"),
+  v.literal("comment"),
+  v.literal("mention"),
+  v.literal("repost"),
+  v.literal("live_started"),
+);
+export type NotificationType = Infer<typeof vNotificationType>;
+
+/** Every NotificationType, in the order the settings page lists them. */
+export const NOTIFICATION_TYPES: readonly NotificationType[] = [
+  "follow",
+  "follow_request",
+  "follow_accepted",
+  "like",
+  "comment",
+  "mention",
+  "repost",
+  "live_started",
+];

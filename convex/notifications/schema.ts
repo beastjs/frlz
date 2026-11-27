@@ -15,6 +15,12 @@ export const notificationsTables = {
     postId: v.optional(v.id("posts")),
     commentId: v.optional(v.id("comments")),
     sessionId: v.optional(v.id("live_stream_sessions")),
+    /**
+     * A `comment`: true when it answers the recipient's comment ("replied to your
+     * comment"), false when it is on their post. Decided when written; rows from before
+     * this field existed have none, and notifications/view.ts works it out instead.
+     */
+    reply: v.optional(v.boolean()),
     /** What the dedupe rules key on: the comment, post or session, or "-" (notify.ts#targetKeyOf). */
     targetKey: v.string(),
     readAt: v.optional(v.number()),

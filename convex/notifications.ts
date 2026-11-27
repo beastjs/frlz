@@ -12,7 +12,7 @@ import { fail } from "./lib/errors";
 import { NOTIFICATION_TYPES, vNotificationType } from "./lib/validators";
 import { defaultChannels, effectiveChannels, NOTIFICATION_CHANNELS, preferenceRow, preferenceRows } from "./notifications/preferences";
 import type { NotificationPreference, NotificationView } from "./notifications/types";
-import { notificationReader } from "./notifications/view";
+import { actorCheck, notificationReader } from "./notifications/view";
 
 /** The bell counts this far, then shows "99+". */
 export const UNREAD_CAP = 100;
@@ -39,7 +39,12 @@ export const list = query({
   },
 });
 
-/** How many of your notifications are unread, up to UNREAD_CAP. 0 when signed out. */
+/**
+ * How many of your notifications are unread, up to UNREAD_CAP, leaving out those from
+ * actors the list would drop: blocked either way, muted, or no longer active (checked
+ * per actor). Rows whose post or session has since been hidden still count until the
+ * list is opened (those checks are left to the list). 0 when signed out.
+ */
 export const unreadCount = query({
   args: {},
   handler: async (ctx): Promise<number> => {
@@ -49,7 +54,9 @@ export const unreadCount = query({
       .query("notifications")
       .withIndex("by_user_unread", (q) => q.eq("userId", user._id).eq("readAt", undefined))
       .take(UNREAD_CAP);
-    return rows.length;
+    const actorOk = actorCheck(ctx, user);
+    const shown = await Promise.all(rows.map((row) => (row.actorId === undefined ? false : actorOk(row.actorId))));
+    return shown.filter(Boolean).length;
   },
 });
 

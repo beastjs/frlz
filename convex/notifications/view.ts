@@ -34,17 +34,29 @@ function memo<K, V>(load: (key: K) => Promise<V>): (key: K) => Promise<V> {
 }
 
 /**
+ * Whether `viewer` should still hear from an actor: they are active, and not blocked
+ * either way or muted. Memoised per actor for one query run. Shared by the list and the
+ * unread count, so the bell never counts what the list leaves out for its actor.
+ */
+export function actorCheck(ctx: QueryCtx, viewer: Doc<"users">): (actorId: Id<"users">) => Promise<boolean> {
+  const isHidden = hiddenAuthors(ctx, viewer._id);
+  return memo(async (actorId: Id<"users">): Promise<boolean> => {
+    const [actor, hidden] = await Promise.all([ctx.db.get("users", actorId), isHidden(actorId)]);
+    return actor !== null && actor.status === "active" && !hidden;
+  });
+}
+
+/**
  * A reader for `viewer`'s notifications: each row becomes its NotificationView, or null
  * when it should no longer show. One reader per query run; never keep it across runs.
  */
 export function notificationReader(ctx: QueryCtx, viewer: Doc<"users">): (row: Doc<"notifications">) => Promise<NotificationView | null> {
-  const isHidden = hiddenAuthors(ctx, viewer._id);
+  const actorOk = actorCheck(ctx, viewer);
   const accessOf = authorAccessCache(ctx, viewer._id);
 
   /** The actor's card, or null: not active, no username, blocked either way or muted. */
   const actorCard = memo(async (actorId: Id<"users">): Promise<ProfileView | null> => {
-    const [actor, hidden] = await Promise.all([ctx.db.get("users", actorId), isHidden(actorId)]);
-    if (actor === null || actor.status !== "active" || hidden) return null;
+    if (!(await actorOk(actorId))) return null;
     return await profileCard(ctx, actorId, viewer._id);
   });
 
@@ -78,12 +90,16 @@ export function notificationReader(ctx: QueryCtx, viewer: Doc<"users">): (row: D
       const comment = await ctx.db.get("comments", row.commentId);
       if (comment === null || comment.deletedAt !== undefined || post === null) return null;
       snippet = snippetOf(comment.text);
-      if (row.type === "comment" && comment.parentId !== undefined) {
-        // Only the post's author and the author of the comment answered are told of a
-        // comment, so anyone else was answered; the post's author was, when they wrote
-        // the thread's top comment.
-        const parent = await ctx.db.get("comments", comment.parentId);
-        reply = viewer._id !== post.authorId || parent?.authorId === viewer._id;
+      if (row.type === "comment") {
+        if (row.reply !== undefined) reply = row.reply;
+        else if (comment.parentId !== undefined) {
+          // A row from before `reply` was stored. Only the post's author and the author
+          // of the comment answered are told of a comment, so anyone else was answered;
+          // the post's author is taken as answered when they wrote the thread's top
+          // comment (wrong for a reply to a reply under it, hence the stored field).
+          const parent = await ctx.db.get("comments", comment.parentId);
+          reply = viewer._id !== post.authorId || parent?.authorId === viewer._id;
+        }
       }
     }
 

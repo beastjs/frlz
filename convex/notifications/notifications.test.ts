@@ -5,11 +5,13 @@
 //
 // Review Focus 2: a notification never reveals a block, a hidden post or a private
 // session, when it is written and again when it is read.
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
-import { LIVE_BATCH } from "./fanout";
+import { DELIVER_CHUNK, LIVE_BATCH } from "./fanout";
+import { notifyPool } from "./pool";
 import type { NotificationView } from "./types";
 
 const SECRET = "whsec-test-secret";
@@ -368,6 +370,73 @@ describe("notify", () => {
     expect(await types(t, ana.userId)).toEqual(["mention", "mention"]);
   });
 
+  test("a mention with Mentions off falls back to the comment notification", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cyd = await signUp(t, "cyd");
+    await ana.as.mutation(api.notifications.updatePreferences, { type: "mention", inApp: false });
+    await cyd.as.mutation(api.notifications.updatePreferences, { type: "mention", inApp: false });
+    const postId = await post(ana.as);
+    // Ana qualifies for a comment (her post): she gets that instead.
+    const first = await comment(ben.as, postId, "@ana look");
+    expect(await rows(t, ana.userId)).toMatchObject([{ type: "comment", actorId: ben.userId, postId, commentId: first, reply: false }]);
+    // Cyd qualifies for nothing else: nothing.
+    await comment(ben.as, postId, "@cyd look");
+    expect(await rows(t, cyd.userId)).toEqual([]);
+    // A replied-to author with Mentions off gets the reply, worded as one.
+    const top = await comment(cyd.as, postId, "my take");
+    const reply = await comment(ben.as, postId, "@cyd agreed", top);
+    expect(await rows(t, cyd.userId)).toMatchObject([{ type: "comment", commentId: reply, reply: true }]);
+    // With Comments off too, nothing.
+    await cyd.as.mutation(api.notifications.updatePreferences, { type: "comment", inApp: false });
+    await comment(ben.as, postId, "@cyd again", top);
+    expect(await rows(t, cyd.userId)).toHaveLength(1);
+  });
+
+  test("a reply to a reply is a reply only to the author answered", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cyd = await signUp(t, "cyd");
+    const postId = await post(ana.as);
+    // Ana writes the thread's top comment; Ben answers it; Cyd answers Ben.
+    const top = await comment(ana.as, postId, "kick-off");
+    const benReply = await comment(ben.as, postId, "answering ana", top);
+    await comment(cyd.as, postId, "answering ben", benReply);
+    // Ana was answered by Ben, but only her post was commented on by Cyd.
+    expect((await rows(t, ana.userId)).map((row) => [row.type, row.actorId, row.reply])).toEqual([
+      ["comment", ben.userId, true],
+      ["comment", cyd.userId, false],
+    ]);
+    expect((await list(ana.as)).map((view) => [view.actor.username, view.reply])).toEqual([
+      ["cyd", false],
+      ["ben", true],
+    ]);
+    const [benView] = await list(ben.as);
+    expect(benView).toMatchObject({ type: "comment", reply: true, snippet: "answering ben" });
+  });
+
+  test("a comment row written before `reply` was stored falls back to the read-time rule", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cyd = await signUp(t, "cyd");
+    const postId = await post(ana.as);
+    const top = await comment(ben.as, postId, "first");
+    const reply = await comment(cyd.as, postId, "second", top);
+    // Strip the field, as on a row from before it existed.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("notifications").collect()) {
+        const { reply: _reply, ...rest } = row;
+        await ctx.db.replace("notifications", row._id, rest);
+      }
+    });
+    const [benView] = await list(ben.as);
+    expect(benView).toMatchObject({ commentId: reply, reply: true });
+    expect((await list(ana.as)).map((view) => view.reply)).toEqual([false, false]);
+  });
+
   test("editing a post notifies only newly mentioned users", async () => {
     const t = setup();
     const ana = await signUp(t, "ana");
@@ -412,9 +481,24 @@ describe("live_started", () => {
       }
       return ids;
     });
+    const enqueue = vi.spyOn(notifyPool, "enqueueMutation");
     const { sessionId } = await goLive(t, c);
     const written = await t.run((ctx) => ctx.db.query("notifications").collect());
     expect(written).toHaveLength(followers);
+
+    // The jobs: onLiveStarted's first page, two continuation pages (500, 500, 200
+    // follows), and 12 deliveries of at most DELIVER_CHUNK followers each.
+    const jobs = enqueue.mock.calls.map(([, fn, args]) => ({ name: getFunctionName(fn), args: args as Record<string, unknown> }));
+    const pages = jobs.filter((job) => job.name === "notifications/fanout:liveStarted");
+    expect(pages).toHaveLength(3);
+    expect(pages[0]!.args.cursor).toBeUndefined();
+    expect(pages.slice(1).every((job) => typeof job.args.cursor === "string")).toBe(true);
+    const deliveries = jobs.filter((job) => job.name === "notifications/fanout:deliverLive").map((job) => job.args.userIds as Id<"users">[]);
+    expect(deliveries).toHaveLength(12);
+    expect(deliveries.every((ids) => ids.length > 0 && ids.length <= DELIVER_CHUNK)).toBe(true);
+    expect(deliveries.reduce((sum, ids) => sum + ids.length, 0)).toBe(followers);
+    expect(new Set(deliveries.flat()).size).toBe(followers);
+    expect(jobs).toHaveLength(pages.length + deliveries.length);
     expect(written.every((row) => row.type === "live_started" && row.sessionId === sessionId && row.actorId === c.userId)).toBe(true);
     const reached = new Set(written.map((row) => row.userId));
     expect(followerIds.every((id) => reached.has(id))).toBe(true);
@@ -554,6 +638,29 @@ describe("reading", () => {
     await insertUnread(t, ana.userId, ben.userId, 150);
     expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(100);
     expect(await t.query(api.notifications.unreadCount, {})).toBe(0);
+  });
+
+  test("unreadCount leaves out actors you blocked, muted, or who are no longer active", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cyd = await signUp(t, "cyd");
+    const dee = await signUp(t, "dee");
+    const eve = await signUp(t, "eve");
+    for (const other of [ben, cyd, dee, eve]) await other.as.mutation(api.follows.follow, { userId: ana.userId });
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(4);
+    await ana.as.mutation(api.mutes.mute, { userId: ben.userId });
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(3);
+    await ana.as.mutation(api.blocks.block, { userId: cyd.userId });
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(2);
+    // Blocked the other way round counts too.
+    await dee.as.mutation(api.blocks.block, { userId: ana.userId });
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(1);
+    await t.run((ctx) => ctx.db.patch("users", eve.userId, { status: "suspended" }));
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(0);
+    // Unmuting brings Ben's back: the row was never touched.
+    await ana.as.mutation(api.mutes.unmute, { userId: ben.userId });
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(1);
   });
 
   test("markRead owner-only", async () => {

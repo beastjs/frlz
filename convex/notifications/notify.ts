@@ -32,6 +32,8 @@ export type NotifyArgs = {
   /** A comment's notifications carry its post too. */
   commentId?: Id<"comments">;
   sessionId?: Id<"live_stream_sessions">;
+  /** A `comment`: whether it answers the recipient's own comment (stored as `reply`). */
+  reply?: boolean;
 };
 
 /** Toggling these (react, clear, react) is told once a week at most. */
@@ -107,30 +109,61 @@ export async function notify(ctx: MutationCtx, args: NotifyArgs): Promise<boolea
     ...(args.postId === undefined ? {} : { postId: args.postId }),
     ...(args.commentId === undefined ? {} : { commentId: args.commentId }),
     ...(args.sessionId === undefined ? {} : { sessionId: args.sessionId }),
+    ...(args.type === "comment" ? { reply: args.reply ?? false } : {}),
     targetKey,
     createdAt: now,
   });
   return true;
 }
 
+/** What one recipient of a new comment qualifies for. */
+type CommentRecipient = { mention: boolean; comment: boolean; reply: boolean };
+
 /**
- * One action, one notification per recipient: `mention` beats `comment`. Collects who
- * is told what, then `notifyAll` writes them.
+ * Who a new comment tells, and what: one notification per recipient. A `mention` beats a
+ * `comment`, unless the recipient turned Mentions off, when they get the `comment` they
+ * also qualify for (if any). `notifyAll` writes them.
  */
 export class Recipients {
-  private readonly byUser = new Map<Id<"users">, NotificationType>();
+  private readonly byUser = new Map<Id<"users">, CommentRecipient>();
 
-  add(userId: Id<"users">, type: "mention" | "comment"): void {
-    if (this.byUser.get(userId) === "mention") return;
-    this.byUser.set(userId, type);
+  private entry(userId: Id<"users">): CommentRecipient {
+    let entry = this.byUser.get(userId);
+    if (entry === undefined) {
+      entry = { mention: false, comment: false, reply: false };
+      this.byUser.set(userId, entry);
+    }
+    return entry;
   }
 
-  entries(): [Id<"users">, NotificationType][] {
+  /** Mentioned in the comment. */
+  mentioned(userId: Id<"users">): void {
+    this.entry(userId).mention = true;
+  }
+
+  /** The post's author (`reply: false`) or the author of the comment answered (`reply: true`). */
+  commentedTo(userId: Id<"users">, reply: boolean): void {
+    const entry = this.entry(userId);
+    entry.comment = true;
+    entry.reply ||= reply;
+  }
+
+  entries(): [Id<"users">, CommentRecipient][] {
     return [...this.byUser.entries()];
   }
 }
 
-/** `notify` for each of `recipients`, with the rest of `args` shared. */
-export async function notifyAll(ctx: MutationCtx, recipients: Recipients, args: Omit<NotifyArgs, "userId" | "type">): Promise<void> {
-  for (const [userId, type] of recipients.entries()) await notify(ctx, { ...args, userId, type });
+/** `notify` for each of `recipients` (see `Recipients`), with the rest of `args` shared. */
+export async function notifyAll(
+  ctx: MutationCtx,
+  recipients: Recipients,
+  args: Omit<NotifyArgs, "userId" | "type" | "reply">,
+): Promise<void> {
+  for (const [userId, entry] of recipients.entries()) {
+    if (entry.mention && (!entry.comment || (await wants(ctx, userId, "mention", "inApp")))) {
+      await notify(ctx, { ...args, userId, type: "mention" });
+    } else if (entry.comment) {
+      await notify(ctx, { ...args, userId, type: "comment", reply: entry.reply });
+    }
+  }
 }

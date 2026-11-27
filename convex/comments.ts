@@ -80,10 +80,10 @@ export const create = mutation({
     const recipients = new Recipients();
     for (const userId of await mentionedUsers(ctx, user._id, text)) {
       await ctx.db.insert("mentions", { userId, postId: post._id, commentId, authorId: user._id, createdAt: now });
-      recipients.add(userId, "mention");
+      recipients.mentioned(userId);
     }
-    recipients.add(post.authorId, "comment");
-    if (repliedTo !== undefined) recipients.add(repliedTo, "comment");
+    recipients.commentedTo(post.authorId, false);
+    if (repliedTo !== undefined) recipients.commentedTo(repliedTo, true);
     await notifyAll(ctx, recipients, { actorId: user._id, postId: post._id, commentId });
     const comment = (await ctx.db.get("comments", commentId))!;
     const view = await toCommentView(ctx, comment, user._id, post.authorId, hiddenAuthors(ctx, user._id));

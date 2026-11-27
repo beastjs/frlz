@@ -3,3 +3,4 @@
 export const SETTINGS_PATH = '/settings'
 export const PRIVACY_SETTINGS_PATH = '/settings/privacy'
 export const BLOCKED_SETTINGS_PATH = '/settings/blocked'
+export const NOTIFICATION_SETTINGS_PATH = '/settings/notifications'

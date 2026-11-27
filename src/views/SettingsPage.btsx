@@ -1,11 +1,12 @@
 module
   import type { IconName } from '@/lib/icons/icons'
   import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
-  import { BLOCKED_SETTINGS_PATH, PRIVACY_SETTINGS_PATH } from '@/lib/settings/paths'
+  import { BLOCKED_SETTINGS_PATH, NOTIFICATION_SETTINGS_PATH, PRIVACY_SETTINGS_PATH } from '@/lib/settings/paths'
 
   const SECTIONS = [
     { href: PROFILE_SETTINGS_PATH, icon: 'user', title: 'Profile', hint: 'Display name, photos, bio and website' },
     { href: PRIVACY_SETTINGS_PATH, icon: 'lock', title: 'Privacy', hint: 'Private account' },
+    { href: NOTIFICATION_SETTINGS_PATH, icon: 'bell', title: 'Notifications', hint: 'What shows up under the bell' },
     { href: BLOCKED_SETTINGS_PATH, icon: 'ban', title: 'Blocked and muted', hint: 'People you blocked or muted' },
   ] as const satisfies readonly { href: string; icon: IconName; title: string; hint: string }[]
 
@@ -13,7 +14,7 @@ import Icon from '@/lib/icons/Icon.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 
-// Settings sections. Notifications join them in a later task.
+// Settings sections.
 PageHeader(title='Settings')
 nav(aria-label='Settings' className='flex flex-col py-2')
   each section in SECTIONS key section.href

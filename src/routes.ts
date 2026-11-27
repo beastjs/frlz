@@ -17,6 +17,7 @@ import HomePage from '@/views/HomePage.btsx'
 import LivePage from '@/views/LivePage.btsx'
 import LiveViewerPage from '@/views/LiveViewerPage.btsx'
 import LoginPage from '@/views/LoginPage.btsx'
+import NotificationSettingsPage from '@/views/NotificationSettingsPage.btsx'
 import NotificationsPage from '@/views/NotificationsPage.btsx'
 import OnboardingPage from '@/views/OnboardingPage.btsx'
 import PostPage from '@/views/PostPage.btsx'
@@ -46,6 +47,7 @@ export const routes: readonly RouteDef[] = [
   { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },
   { path: '/settings/privacy', page: PrivacySettingsPage, title: 'Privacy', auth: 'required' },
   { path: '/settings/blocked', page: BlockedSettingsPage, title: 'Blocked and muted', auth: 'required' },
+  { path: '/settings/notifications', page: NotificationSettingsPage, title: 'Notification settings', auth: 'required' },
   { path: '/onboarding', page: OnboardingPage, title: 'Choose a username', auth: 'required' },
   { path: '/login', page: LoginPage, title: 'Sign in', auth: 'optional' },
   { path: '/register', page: RegisterPage, title: 'Create account', auth: 'optional' },

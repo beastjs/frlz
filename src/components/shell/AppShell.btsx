@@ -9,8 +9,8 @@ module
   const ICON_LINK_CLASS = 'relative grid size-10 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:text-foreground after:absolute after:-inset-0.5'
 
 import { useState } from 'octane'
-import Icon from '@/lib/icons/Icon.btsx'
 import Composer from '@/components/posts/Composer.btsx'
+import NavItemContent from '@/components/notifications/NavItemContent.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Toaster from '@/components/ui/Toast.btsx'
 import { useRoute } from '@/lib/router'
@@ -36,8 +36,9 @@ div(className='min-h-dvh bg-background text-foreground')
       span(className='text-lg font-semibold tracking-tight' aria-hidden={true}) freshpic
     nav(className='flex items-center gap-1' aria-label='Shortcuts')
       each item in TOP_BAR_ITEMS key item.path
-        Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
-          Icon(name={item.icon} size={22})
+        // The label is visually hidden; for Notifications it carries the unread count.
+        Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-current={isActive(item, path) ? 'page' : undefined})
+          NavItemContent(item={item} size={22} labelClassName='sr-only')
       // Phones have no NavRail: the account menu (or Sign in) lives here.
       UserMenu(placement='bar')
   div(className='flex w-full justify-center')

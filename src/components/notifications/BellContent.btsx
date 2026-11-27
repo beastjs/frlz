@@ -1,0 +1,36 @@
+module
+  export interface BellContentProps {
+    size: number
+    /** The visible label's classes (the rail's `sr-only xl:not-sr-only`, or `sr-only`). */
+    labelClassName: string
+  }
+
+import Icon from '@/lib/icons/Icon.btsx'
+import { badgeLabel } from '@/lib/notifications/notifications'
+import { useUnreadCount } from '@/lib/notifications/useUnreadCount'
+
+// The Notifications nav item's inside: the bell with its unread badge, and the label.
+// The link's name reads "Notifications, 3 unread"; the count is never announced as it
+// changes (no live region), only when the link is reached.
+//
+// Motion: the badge appears with a 150 ms fade and a small scale-up from 0.9 (ease-out),
+// so it doesn't pop in from nowhere; reduced motion keeps only the fade. A changing count
+// doesn't animate (it changes often), and a cleared badge leaves at once.
+props { size, labelClassName }: BellContentProps
+
+setup
+  const unread = useUnreadCount()
+  const badge = badgeLabel(unread)
+
+span(className='relative inline-grid shrink-0 place-items-center')
+  Icon(name='bell' size={size})
+  if badge !== null
+    span(
+      ~ aria-hidden={true}
+      ~ className='absolute -right-2 -top-1.5 h-[18px] min-w-[18px] rounded-full bg-accent px-1 text-center text-[11px] font-semibold leading-[18px] tabular-nums text-accent-foreground ring-2 ring-background transition-[opacity,scale] duration-150 ease-out starting:opacity-0 motion-safe:starting:scale-90'
+      ~ )
+      | #{badge}
+span(className={labelClassName})
+  | Notifications
+  if badge !== null
+    span(className='sr-only') #{`, ${badge} unread`}

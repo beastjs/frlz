@@ -912,11 +912,52 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - Wire into: follow, follow request, request accepted, reaction, comment, mention (post and comment text), repost, and `onLiveStarted` → `internal.notifications.fanout.liveStarted({ sessionId, cursor? })` in batches of 500.
 - `notifications.list`, `notifications.unreadCount`, `notifications.markRead`, `notifications.markAllRead`, `notifications.getPreferences`, `notifications.updatePreferences`.
 
+**Pre-flight rulings (Task 20)**
+- **Types:** add `vNotificationType` to `convex/lib/validators.ts` with `follow`, `follow_request`, `follow_accepted`, `like`, `comment`, `mention`, `repost`, `live_started`. `live_reminder` and `message` come after the MVP.
+  - Any of the six reactions → `like` (M16).
+  - A reply to your comment → `comment` with `commentId` ("replied to your comment").
+- **Where the work runs:**
+  - A notification for one recipient is inserted **inside the same mutation** as the action.
+  - `live_started` fans out through Workpool `notifyPool` (max parallelism 10), in batches of 500 over `follows`. Register the pool in `convex.config.ts` and in `registerComponents` (S27).
+  - No notification work happens inside the webhook HTTP action. The processor mutation calls `onLiveStarted`, and `onLiveStarted` enqueues the fan-out.
+- **`notify` skips** in these cases:
+  - the recipient is the actor;
+  - the actor is blocked in either direction;
+  - the recipient muted the actor;
+  - the actor or the recipient isn't active;
+  - the recipient's `inApp` preference for that type is off;
+  - the recipient can't see the post, session or comment it refers to. Use `canViewPost` and `sessionAccess`, so a mention in a followers-only post doesn't notify a non-follower (Task 9 carry).
+- **Dedupe:**
+  - Use an index `by_user_type_actor_target` (`["userId", "type", "actorId", "targetKey"]`), where `targetKey` is the post, comment, session or `"-"`.
+  - `like`, `repost` and `follow` from the same actor on the same target within 7 days → no new row, so toggling doesn't spam.
+  - `live_started` and `mention` are at most once per recipient per session or per post/comment, ever. This is what makes a repeated webhook unable to double-notify, on top of `onLiveStarted` being called once.
+  - One action gives one notification per recipient, with priority `mention` > `comment`. For example, a post author who is also @mentioned in a comment on their own post gets one.
+- **Wiring:**
+  - **Follow requests (M14):** `follows.follow` notifies with `follow` or `follow_request`. `respondToRequest(accept)` gives the requester `follow_accepted`; the account owner gets nothing extra. Check that the accept path calls `onFollowCreated`, and fix it if it doesn't.
+  - **Reactions:** the first `reactions.set` on a post notifies with `like`.
+  - **Comments:** `comments.create` notifies the post author and, for a reply, the parent comment's author.
+  - **Mentions:** mentions in posts notify at publish time; video posts publish when processing finishes (Task 16). A post edit notifies only users newly mentioned by the edit. Comment mentions notify on create.
+  - **Reposts:** `reposts.create` notifies with `repost`.
+  - **Live:** `onLiveStarted` fans out only for `public` and `followers` sessions, and never to followers banned from the channel.
+- **Reading:**
+  - `notifications.list({ paginationOpts })` passes the options through unchanged. It hydrates the actor card and a short target snippet with deep links.
+  - It checks visibility again at read time and drops a row whose post or comment was deleted, removed or hidden, or whose actor is now blocked, muted or inactive (Task 12 carry). Memoise the checks per actor and per post.
+  - `unreadCount` reads `by_user_unread` capped at 100, and the UI shows "99+".
+  - `markRead` is limited to the owner. `markAllRead` works in bounded batches and continues if there's more.
+  - Opening `/notifications` marks everything read once per visit. Unread items stay highlighted for that visit.
+- **Preferences:** store only the user's overrides; the defaults live in code (`inApp: true` for every type). The push and email columns are stored now but disabled in the UI until Task 21.
+- **Out of scope:** cleanup of old read notifications goes to Task 28's crons, and account-deletion purge to Task 27.
+- **UI:**
+  - The bell in the nav shows a badge that updates live, with the label "Notifications, N unread". Don't announce every increment.
+  - The list is grouped by day.
+  - Follow `emil-design-eng` and `animate`. Badge motion is subtle and respects reduced motion.
+
 **Frontend**
 - Bell with unread badge in nav; `/notifications` grouped by day with deep links; `/settings/notifications` matrix of types × channels (push/email columns disabled until Task 21).
 
 **Tests** (`convex/notifications/notifications.test.ts`)
 - `no self-notification`; `respects disabled preference`; `blocked actor does not notify`; `live_started reaches 1,200 followers in batches`; `duplicate webhook does not double notify`; `mention in a comment notifies the mentioned user`.
+- `muted actor does not notify`; `mention in a followers-only post skips a non-follower`; `react twice / react-clear-react notifies once`; `follow-unfollow-follow within 7 days notifies once`; `request and accept notify requester with follow_accepted`; `reply notifies parent comment author`; `mentioned post author gets one notification, not two`; `editing a post notifies only newly mentioned users`; `private session sends no live_started`; `banned follower gets no live_started`; `list drops a notification whose post was deleted or whose actor is now blocked`; `unreadCount caps at 100`; `markRead owner-only`; `markAllRead handles >500 in batches`.
 
 **You can test**
 - From account B: follow A, like and comment on A's post, mention @A. A's bell counts up live; each item links to the right place.
@@ -1137,3 +1178,4 @@ Owner change requests and controller rulings that alter this plan, newest last.
 - 2026-11-26 — Pre-flight rulings for Task 17: chat reuses `sessionAccess` with Task 15's no-leak rules; one shared `convex/lib/rateLimits.ts`; slow mode and followers mode exempt the creator and moderators, but the token bucket applies to everyone; usernames and avatar asset IDs are denormalised onto messages.
 - 2026-11-26 — Pre-flight rulings for Task 18: presence goes through our own access-checked mutations and only ever yields a count; the snapshot writes only when a number changes (the Task 17 carry); live reactions use a 16-shard counter and the shared `liveReaction` limit.
 - 2026-11-26 — Pre-flight rulings for Task 19: timeouts block chat and reactions but not playback (a `kind` field on `live_stream_bans`; only bans count in `sessionAccess`); expired timeouts are deleted by a job scheduled at expiry; emergency end disables ingest with no automatic re-enable; every action writes one `moderation_logs` row, `chat.remove` included.
+- 2026-11-26 — Pre-flight rulings for Task 20: one-recipient notifications are inserted inline and live fan-out uses `notifyPool`; visibility is checked when a notification is written and again when it's read; like, repost and follow dedupe within 7 days; one notification per recipient per action (mention beats comment); opening `/notifications` marks everything read.

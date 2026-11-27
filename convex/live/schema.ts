@@ -10,6 +10,8 @@ export const vMuxLiveEvent = v.union(v.literal("connected"), v.literal("active")
 
 export const vChatMode = v.union(v.literal("open"), v.literal("followers"), v.literal("disabled"));
 
+export const vBanKind = v.union(v.literal("ban"), v.literal("timeout"));
+
 export const liveTables = {
   // A creator's channel: one persistent Mux live stream per creator (PLAN §18, Strategy B).
   // These rows, not the `mux` component's mirror, decide who owns which stream. The stream
@@ -32,6 +34,12 @@ export const liveTables = {
      * either clears this only if it still holds the value it read. Absent means enabled.
      */
     ingestDisabledAt: v.optional(v.number()),
+    /**
+     * Set with `ingestDisabledAt` by moderation.emergencyEnd (Task 19): this pause has no
+     * automatic re-enable, so `reopensAt` is null. Preparing a new broadcast still
+     * re-enables (prepareSession), and every re-enable or later pause clears it.
+     */
+    ingestHeld: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -109,17 +117,25 @@ export const liveTables = {
     .index("by_creator", ["creatorId"])
     .index("by_creator_and_user", ["creatorId", "userId"]),
 
-  // S18: a ban from a creator's streams. A timeout is a ban with `sessionId` and
-  // `expiresAt` (Task 19).
+  // S18 + Task 19: a creator's bans and timeouts.
+  // - `ban`: channel-wide (no `sessionId`, no `expiresAt`). It denies playback, chat,
+  //   reactions and presence (live/access.ts `sessionAccess`).
+  // - `timeout`: one session, with `expiresAt` 60, 300 or 600 s on. It blocks chat and
+  //   live reactions there, not playback. A job scheduled at `expiresAt` deletes the row.
+  // Rows written before Task 19 have no `kind` and count as bans (with their own
+  // `sessionId`/`expiresAt`, if any).
   live_stream_bans: defineTable({
     creatorId: v.id("users"),
     userId: v.id("users"),
+    kind: v.optional(vBanKind),
     sessionId: v.optional(v.id("live_stream_sessions")),
     expiresAt: v.optional(v.number()),
     reason: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_creator_and_user", ["creatorId", "userId"])
+    // The channel's Banned list (moderation.listBans), newest first.
+    .index("by_creator_and_created", ["creatorId", "createdAt"])
     // Channel bans (`sessionId` absent) and one session's timeouts, each newest first.
     .index("by_creator_user_session", ["creatorId", "userId", "sessionId"]),
 };

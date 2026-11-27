@@ -43,6 +43,11 @@ export interface BroadcastConfig {
   ingestPaused: boolean;
   /** When a paused channel reopens on its own (ms), or null when not paused. Past it, re-enabling is being retried. */
   reopensAt: number | null;
+  /**
+   * An admin ended the last broadcast (moderation.emergencyEnd): ingest stays off with no
+   * automatic re-enable (`reopensAt` is null) until the creator prepares a new broadcast.
+   */
+  ingestHeld: boolean;
   /** The creator's open (not ended or failed) session, if any. */
   activeSession: SessionView | null;
   /**

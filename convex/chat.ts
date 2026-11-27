@@ -4,7 +4,8 @@
 //
 // chat.send checks, in this order:
 //   1. Watch access: hidden (missing, private, a block, never went live) → NOT_FOUND;
-//      followers only → FORBIDDEN; banned or timed out → BANNED.
+//      followers only → FORBIDDEN; banned → BANNED. Then a timeout in this broadcast
+//      (Task 19) → BANNED "You're timed out" with `retryAfter` (ms).
 //   2. The session is open (waiting, connecting, live, reconnecting); once final →
 //      FORBIDDEN "Chat has ended".
 //   3. Chat mode: `disabled` lets only the creator send; `followers` needs a follow, except
@@ -18,49 +19,60 @@
 //
 // chat.listRecent reads as live.getForViewer does: null without watch access, so a block
 // or a private session reads exactly like a missing one.
+//
+// chat.remove is moderation (Task 19): the creator, a channel moderator or an admin, never
+// on themselves, the creator or an admin, and a moderator never on another moderator
+// (moderation/rules.ts `canTarget`). Each removal writes one `moderation_logs` row.
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
-import { CHAT_RECENT_LIMIT, chatContentProblem, cleanChatContent } from "./chat/rules";
+import { CHAT_RECENT_LIMIT, chatContentProblem, cleanChatContent, TIMED_OUT } from "./chat/rules";
 import type { ChatMessageView, ChatRole, ChatView } from "./chat/types";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { rateLimiter } from "./lib/rateLimits";
 import { hiddenAuthors, isFollowing } from "./lib/visibility";
-import { sessionAccess } from "./live/access";
+import { sessionAccess, timedOutUntil, timeoutRows } from "./live/access";
 import { isFinal } from "./live/status";
 import { publicImageUrl } from "./media/publicImage";
+import { channelActor, isListedModerator, logAction, requireTargetable } from "./moderation/channel";
+import { canTarget, type ChannelActor } from "./moderation/rules";
 import { profileForUser } from "./profiles/view";
 
-/** Whether an author's account is active (not suspended or deleted), read once per author for one call. */
-function activeAuthors(ctx: QueryCtx): (userId: Id<"users">) => Promise<boolean> {
+/** Each author's `users` row, read once per author for one call. */
+function authorRows(ctx: QueryCtx): (userId: Id<"users">) => Promise<Doc<"users"> | null> {
+  const cache = new Map<Id<"users">, Promise<Doc<"users"> | null>>();
+  return (userId) => {
+    let row = cache.get(userId);
+    if (row === undefined) {
+      row = ctx.db.get("users", userId);
+      cache.set(userId, row);
+    }
+    return row;
+  };
+}
+
+/** Whether each author is one of the channel's moderators (public: a badge), read once per author for one call. */
+function moderatorAuthors(ctx: QueryCtx, creatorId: Id<"users">): (userId: Id<"users">) => Promise<boolean> {
   const cache = new Map<Id<"users">, Promise<boolean>>();
   return (userId) => {
-    let active = cache.get(userId);
-    if (active === undefined) {
-      active = ctx.db.get("users", userId).then((user) => user !== null && user.status === "active");
-      cache.set(userId, active);
+    let listed = cache.get(userId);
+    if (listed === undefined) {
+      listed = isListedModerator(ctx, creatorId, userId);
+      cache.set(userId, listed);
     }
-    return active;
+    return listed;
   };
 }
 
 /** Rows read at most per listRecent call, removed and hidden ones included: bounds a chat full of them. */
 const RECENT_SCAN_MAX = CHAT_RECENT_LIMIT * 4;
 
-async function isModerator(ctx: QueryCtx, creatorId: Id<"users">, userId: Id<"users">): Promise<boolean> {
-  const row = await ctx.db
-    .query("live_stream_moderators")
-    .withIndex("by_creator_and_user", (q) => q.eq("creatorId", creatorId).eq("userId", userId))
-    .first();
-  return row !== null;
-}
-
-/** `userId`'s role in `session`'s chat (signed out is null). */
-async function roleIn(ctx: QueryCtx, session: Doc<"live_stream_sessions">, userId: Id<"users"> | null): Promise<ChatRole> {
-  if (userId === null) return "signed_out";
-  if (userId === session.creatorId) return "creator";
-  return (await isModerator(ctx, session.creatorId, userId)) ? "moderator" : "viewer";
+/** `user`'s role in `session`'s chat (signed out is null). An admin chats as a viewer. */
+function roleOf(session: Doc<"live_stream_sessions">, user: Doc<"users"> | null, actor: ChannelActor | null): ChatRole {
+  if (user === null) return "signed_out";
+  if (user._id === session.creatorId) return "creator";
+  return actor === "moderator" ? "moderator" : "viewer";
 }
 
 /**
@@ -81,11 +93,37 @@ function avatarUrls(ctx: QueryCtx): (assetId: Id<"media_assets"> | undefined) =>
   };
 }
 
+/**
+ * For one call: whether `actor` (null: the viewer can't moderate) may remove, time out or
+ * ban each message's author.
+ */
+type Moderatable = (row: Doc<"live_stream_chat_messages">, authorIsModerator: boolean) => Promise<boolean>;
+
+function moderatableFor(
+  session: Doc<"live_stream_sessions">,
+  viewerId: Id<"users"> | null,
+  actor: ChannelActor | null,
+  author: (userId: Id<"users">) => Promise<Doc<"users"> | null>,
+): Moderatable {
+  return async (row, authorIsModerator) => {
+    if (actor === null || viewerId === null) return false;
+    const user = await author(row.userId);
+    return canTarget(actor, {
+      isSelf: row.userId === viewerId,
+      isCreator: row.userId === session.creatorId,
+      isAdmin: user?.role === "admin",
+      isModerator: authorIsModerator,
+    });
+  };
+}
+
 async function toMessageView(
   row: Doc<"live_stream_chat_messages">,
   session: Doc<"live_stream_sessions">,
   viewerId: Id<"users"> | null,
   avatarUrl: (assetId: Id<"media_assets"> | undefined) => Promise<string | null>,
+  authorIsModerator: boolean,
+  moderatable: boolean,
 ): Promise<ChatMessageView> {
   return {
     messageId: row._id,
@@ -95,7 +133,9 @@ async function toMessageView(
     content: row.content,
     createdAt: row.createdAt,
     byCreator: row.userId === session.creatorId,
+    authorIsModerator,
     isOwn: row.userId === viewerId,
+    moderatable,
   };
 }
 
@@ -117,12 +157,15 @@ export const send = mutation({
     const access = await sessionAccess(ctx, user, session, { now });
     if (access.kind === "hidden") return fail("NOT_FOUND");
     if (access.kind === "denied") return access.reason === "banned" ? fail("BANNED") : fail("FORBIDDEN");
+    const until = await timedOutUntil(ctx, session, user._id, now);
+    if (until !== null) return fail("BANNED", TIMED_OUT, { retryAfter: until - now });
 
     // 2. Open only until the broadcast is over.
     if (isFinal(session.status)) return fail("FORBIDDEN", "Chat has ended");
 
     // 3. Chat mode.
-    const role = await roleIn(ctx, session, user._id);
+    const actor = await channelActor(ctx, user, session.creatorId);
+    const role = roleOf(session, user, actor);
     const exempt = role === "creator" || role === "moderator";
     if (session.chatMode === "disabled" && role !== "creator") return fail("FORBIDDEN", "Chat is turned off");
     if (session.chatMode === "followers" && !exempt && !(await isFollowing(ctx, user._id, session.creatorId))) {
@@ -158,7 +201,7 @@ export const send = mutation({
       createdAt: now,
     });
     const row = (await ctx.db.get("live_stream_chat_messages", messageId))!;
-    return await toMessageView(row, session, user._id, avatarUrls(ctx));
+    return await toMessageView(row, session, user._id, avatarUrls(ctx), role === "moderator", false);
   },
 });
 
@@ -180,7 +223,8 @@ export const listRecent = query({
     if (access.kind !== "granted") return null;
 
     const isHidden = hiddenAuthors(ctx, viewerId);
-    const isActive = activeAuthors(ctx);
+    const author = authorRows(ctx);
+    const isActive = async (userId: Id<"users">) => (await author(userId))?.status === "active";
     const shown: Doc<"live_stream_chat_messages">[] = [];
     let scanned = 0;
     const newestFirst = ctx.db
@@ -194,28 +238,43 @@ export const listRecent = query({
     }
     shown.reverse();
 
-    const [role, follows] = await Promise.all([
-      roleIn(ctx, session, viewerId),
+    const [actor, follows, timeouts] = await Promise.all([
+      viewer === null ? null : channelActor(ctx, viewer, session.creatorId),
       viewerId === null || viewerId === session.creatorId ? false : isFollowing(ctx, viewerId, session.creatorId),
+      viewerId === null ? [] : timeoutRows(ctx, session, viewerId),
     ]);
+    const role = roleOf(session, viewer, actor);
     const avatarUrl = avatarUrls(ctx);
+    const isModeratorAuthor = moderatorAuthors(ctx, session.creatorId);
+    const moderatable = moderatableFor(session, viewerId, actor, author);
+    const messages = await Promise.all(
+      shown.map(async (row) => {
+        const authorIsModerator = await isModeratorAuthor(row.userId);
+        return toMessageView(row, session, viewerId, avatarUrl, authorIsModerator, await moderatable(row, authorIsModerator));
+      }),
+    );
     return {
-      messages: await Promise.all(shown.map((row) => toMessageView(row, session, viewerId, avatarUrl))),
+      messages,
       state: isFinal(session.status) ? "ended" : "open",
       mode: session.chatMode,
       slowModeSeconds: session.slowModeSeconds,
       role,
       follows,
-      canRemove: role === "creator" || role === "moderator",
+      isModerator: role === "moderator",
+      canModerate: actor !== null,
+      // The row is deleted at expiry; until that job runs it may already be in the past.
+      timedOutUntil: timeouts.length === 0 ? null : Math.max(...timeouts.map((row) => row.expiresAt ?? 0)),
     };
   },
 });
 
 /**
  * Removes a message (soft: `deletedAt`, `deletedBy`); it leaves everyone's chat. The
- * broadcast's creator or a channel moderator only, also after the broadcast ended.
- * Removing again changes nothing. NOT_FOUND when the message is missing, already removed
- * (to anyone who can't remove), or you can't watch its broadcast; FORBIDDEN for anyone else.
+ * broadcast's creator, a channel moderator or an admin, also after the broadcast ended,
+ * and never a message by yourself (`VALIDATION`), the creator or an admin, nor (for a
+ * moderator) another moderator (`FORBIDDEN`). Removing again changes nothing. NOT_FOUND
+ * when the message is missing, already removed (to anyone who can't remove), or you
+ * can't watch its broadcast; FORBIDDEN for anyone else. Writes one moderation log row.
  */
 export const remove = mutation({
   args: { messageId: v.id("live_stream_chat_messages") },
@@ -227,12 +286,21 @@ export const remove = mutation({
     if (session === null) return fail("NOT_FOUND");
     const access = await sessionAccess(ctx, user, session);
     if (access.kind !== "granted") return fail("NOT_FOUND");
-    const role = await roleIn(ctx, session, user._id);
-    const moderates = role === "creator" || role === "moderator";
+    const actor = await channelActor(ctx, user, session.creatorId);
     // A removed message is gone for everyone else (NOT_FOUND); removing it again is a no-op.
-    if (message.deletedAt !== undefined) return moderates ? null : fail("NOT_FOUND");
-    if (!moderates) return fail("FORBIDDEN");
+    if (message.deletedAt !== undefined) return actor !== null ? null : fail("NOT_FOUND");
+    if (actor === null) return fail("FORBIDDEN");
+    const author = await ctx.db.get("users", message.userId);
+    if (author !== null) await requireTargetable(ctx, actor, user._id, session.creatorId, author);
     await ctx.db.patch("live_stream_chat_messages", message._id, { deletedAt: Date.now(), deletedBy: user._id });
+    await logAction(ctx, {
+      moderatorId: user._id,
+      action: "remove_chat_message",
+      creatorId: session.creatorId,
+      targetUserId: message.userId,
+      targetType: "chat_message",
+      targetId: message._id,
+    });
     return null;
   },
 });

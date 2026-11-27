@@ -11,8 +11,15 @@ export type ChatMessageView = {
   createdAt: number;
   /** Written by the broadcast's creator (a badge). */
   byCreator: boolean;
+  /** Written by one of the channel's moderators (a badge; moderators are public). */
+  authorIsModerator: boolean;
   /** Written by the viewer. */
   isOwn: boolean;
+  /**
+   * The viewer may remove it, time out or ban its author (moderation/rules.ts
+   * `canTarget`): false for anyone who can't moderate, and never says why.
+   */
+  moderatable: boolean;
 };
 
 /**
@@ -33,6 +40,13 @@ export type ChatView = {
   role: ChatRole;
   /** The viewer follows the creator (followers-only chat). */
   follows: boolean;
-  /** The viewer may remove messages (creator or moderator). */
-  canRemove: boolean;
+  /** The viewer is one of the channel's moderators (`role: "moderator"`). */
+  isModerator: boolean;
+  /** The viewer may moderate this chat: the creator, a moderator or an admin (the menu and settings). */
+  canModerate: boolean;
+  /**
+   * The viewer's own timeout in this broadcast ends then (ms), else null. It can be just
+   * past for a moment before the row is deleted: compare with the clock.
+   */
+  timedOutUntil: number | null;
 };

@@ -278,7 +278,7 @@ describe("chat.send", () => {
     advance(2000);
     await send(creator.as, sessionId, "four");
     const view = await moderator.as.query(api.chat.listRecent, { sessionId });
-    expect(view).toMatchObject({ role: "moderator", canRemove: true, follows: false });
+    expect(view).toMatchObject({ role: "moderator", canModerate: true, isModerator: true, follows: false });
     // A moderator of another channel isn't one here.
     const other = await broadcast(t, { chatMode: "followers" }, "creator_two");
     await makeModerator(t, other.creator.userId, (await signUp(t, "mod_two")).userId);
@@ -436,10 +436,10 @@ describe("chat.listRecent", () => {
       slowModeSeconds: 10,
       role: "signed_out",
       follows: false,
-      canRemove: false,
+      canModerate: false,
     });
-    expect(await viewer.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ role: "viewer", canRemove: false });
-    expect(await creator.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ role: "creator", canRemove: true });
+    expect(await viewer.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ role: "viewer", canModerate: false });
+    expect(await creator.as.query(api.chat.listRecent, { sessionId })).toMatchObject({ role: "creator", canModerate: true, isModerator: false });
   });
 
   test("messages carry the author's avatar URL and byCreator", async () => {
@@ -453,7 +453,7 @@ describe("chat.listRecent", () => {
 });
 
 describe("chat.remove", () => {
-  test("only creator or moderator can remove", async () => {
+  test("only creator, moderator or admin can remove", async () => {
     const t = setup();
     const { creator, sessionId } = await broadcast(t);
     const author = await signUp(t, "author_one");
@@ -463,10 +463,12 @@ describe("chat.remove", () => {
     const admin = await signUp(t, "admin_one", { role: "admin" });
     const first = await send(author.as, sessionId, "one");
     const second = await send(author.as, sessionId, "two");
-    // Not even the author: removing is moderation (Task 19 adds more).
-    for (const as of [author.as, viewer.as, admin.as]) {
+    // Not even the author: removing is moderation. Admins act everywhere (Task 19).
+    for (const as of [author.as, viewer.as]) {
       expect(await errorCode(as.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("FORBIDDEN");
     }
+    const third = await send(author.as, sessionId, "three");
+    await admin.as.mutation(api.chat.remove, { messageId: third.messageId });
     expect(await errorCode(t.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("UNAUTHENTICATED");
     await moderator.as.mutation(api.chat.remove, { messageId: first.messageId });
     await creator.as.mutation(api.chat.remove, { messageId: second.messageId });

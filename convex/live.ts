@@ -10,8 +10,8 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, mutation, query, type MutationCtx } from "./_generated/server";
-import { authorAccessCache } from "./lib/visibility";
-import { sessionAccess } from "./live/access";
+import { authorAccessCache, isBlockedEither } from "./lib/visibility";
+import { isActive, sessionAccess } from "./live/access";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
@@ -26,6 +26,10 @@ import { thumbnailImageProblem } from "./live/thumbnails";
 import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
 import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
 import { requireOwnReadyImage } from "./media/assets";
+import { channelBanRows } from "./moderation/bans";
+import { isListedModerator, logAction, requireCreator } from "./moderation/channel";
+import { MODERATORS_MAX } from "./moderation/rules";
+import { profileForUser } from "./profiles/view";
 
 export { isFinal };
 
@@ -88,6 +92,7 @@ export const getBroadcastConfig = query({
       channelExists: stream !== null,
       streamId: stream?._id ?? null,
       ingestPaused: stream?.ingestDisabledAt !== undefined,
+      ingestHeld: stream?.ingestDisabledAt !== undefined && stream.ingestHeld === true,
       reopensAt: stream === null ? null : reopensAt(stream),
       activeSession: open === null ? null : await toSessionView(ctx, open),
       lastSession: last === null ? null : await toSessionView(ctx, last),
@@ -419,6 +424,73 @@ export const leave = mutation({
     // Only someone who may watch it can have joined: anyone else gets the same silent null.
     if ((await sessionAccess(ctx, viewer, session)).kind !== "granted") return null;
     await viewerPresence.leave(ctx, session._id, viewerKeyOf(viewer, args.sessionToken), args.sessionToken);
+    return null;
+  },
+});
+
+// ---------------------------------------------------------------------------------------
+// Moderators (Task 19). Who may moderate what: moderation/channel.ts.
+
+const vModeratorTarget = {
+  userId: v.id("users"),
+  /** The channel; defaults to the caller's own. Another creator's needs an admin. */
+  creatorId: v.optional(v.id("users")),
+};
+
+/** The channel a moderator change is for: the caller's own, or any for an admin (`FORBIDDEN` otherwise). */
+async function managedChannel(ctx: MutationCtx, creatorId: Id<"users"> | undefined): Promise<{ userId: Id<"users">; creatorId: Id<"users"> }> {
+  const user = await requireUser(ctx);
+  const id = creatorId ?? user._id;
+  if (id !== user._id && user.role !== "admin") return fail("FORBIDDEN");
+  await requireCreator(ctx, id);
+  return { userId: user._id, creatorId: id };
+}
+
+/**
+ * Makes `userId` a moderator of the caller's channel (an admin may name another
+ * `creatorId`). Creator or admin only; moderators can't add more. You can't add
+ * yourself (`VALIDATION`); an account that is missing, deleted, suspended, has no
+ * username, or is in a block either way with the creator is `NOT_FOUND`; a banned one
+ * must be unbanned first (`VALIDATION`). At most MODERATORS_MAX. Adding someone already
+ * a moderator changes nothing.
+ */
+export const addModerator = mutation({
+  args: vModeratorTarget,
+  handler: async (ctx, args): Promise<null> => {
+    const { userId, creatorId } = await managedChannel(ctx, args.creatorId);
+    if (args.userId === creatorId) return fail("VALIDATION", "You can't add yourself.");
+    const [target, profile] = await Promise.all([ctx.db.get("users", args.userId), profileForUser(ctx, args.userId)]);
+    if (target === null || target.status !== "active" || profile === null || (await isBlockedEither(ctx, creatorId, target._id))) {
+      return fail("NOT_FOUND");
+    }
+    if (await isListedModerator(ctx, creatorId, target._id)) return null;
+    const now = Date.now();
+    if ((await channelBanRows(ctx, creatorId, target._id)).some((row) => isActive(row, now))) {
+      return fail("VALIDATION", "Unban them before making them a moderator.");
+    }
+    const current = await ctx.db
+      .query("live_stream_moderators")
+      .withIndex("by_creator", (q) => q.eq("creatorId", creatorId))
+      .take(MODERATORS_MAX);
+    if (current.length >= MODERATORS_MAX) return fail("VALIDATION", `You can have up to ${MODERATORS_MAX} moderators.`);
+    await ctx.db.insert("live_stream_moderators", { creatorId, userId: target._id, createdAt: now });
+    await logAction(ctx, { moderatorId: userId, action: "add_moderator", creatorId, targetUserId: target._id, targetType: "user", targetId: target._id });
+    return null;
+  },
+});
+
+/** Takes `userId`'s moderator role in the caller's channel (or `creatorId`'s, for an admin). A no-op when they don't have it. */
+export const removeModerator = mutation({
+  args: vModeratorTarget,
+  handler: async (ctx, args): Promise<null> => {
+    const { userId, creatorId } = await managedChannel(ctx, args.creatorId);
+    const row = await ctx.db
+      .query("live_stream_moderators")
+      .withIndex("by_creator_and_user", (q) => q.eq("creatorId", creatorId).eq("userId", args.userId))
+      .first();
+    if (row === null) return null;
+    await ctx.db.delete("live_stream_moderators", row._id);
+    await logAction(ctx, { moderatorId: userId, action: "remove_moderator", creatorId, targetUserId: args.userId, targetType: "user", targetId: args.userId });
     return null;
   },
 });

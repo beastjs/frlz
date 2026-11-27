@@ -64,3 +64,9 @@ export function chatContentProblem(content: string): string | null {
   if (chatContentLength(content) > CHAT_MESSAGE_MAX) return `Messages can be up to ${CHAT_MESSAGE_MAX} characters.`;
   return null;
 }
+
+/**
+ * The message BANNED carries when a timeout (Task 19), not a ban, refuses a chat message
+ * or a live reaction; it comes with `retryAfter`. The UI matches on it.
+ */
+export const TIMED_OUT = "You're timed out";

@@ -5,7 +5,7 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { requireUser } from "../lib/auth";
 import { fail } from "../lib/errors";
 import { profileForUser } from "../profiles/view";
@@ -178,9 +178,13 @@ export const INGEST_COOLDOWN_MS = 5 * 60_000;
 /** Waits before each retry of a failed re-enable; after the last one the channel stays paused. */
 export const REENABLE_RETRY_MS: readonly number[] = [30_000, 2 * 60_000, 10 * 60_000];
 
-/** When a paused channel reopens on its own: the end of the cool-down. */
+/**
+ * When a paused channel reopens on its own: the end of the cool-down. Null when it isn't
+ * paused, or when an admin's emergency end holds it (`ingestHeld`: no automatic re-enable).
+ */
 export function reopensAt(stream: Doc<"live_streams">): number | null {
-  return stream.ingestDisabledAt === undefined ? null : stream.ingestDisabledAt + INGEST_COOLDOWN_MS;
+  if (stream.ingestDisabledAt === undefined || stream.ingestHeld === true) return null;
+  return stream.ingestDisabledAt + INGEST_COOLDOWN_MS;
 }
 
 /** For live.endSession: the session's state and its Mux stream. Creator or admin only. */
@@ -217,7 +221,7 @@ export const pauseIngest = internalMutation({
     if (session === null) return fail("NOT_FOUND");
     if (!canManageChannel(user, session.creatorId)) return fail("FORBIDDEN");
     const now = Date.now();
-    await ctx.db.patch("live_streams", session.streamId, { ingestDisabledAt: now, updatedAt: now });
+    await ctx.db.patch("live_streams", session.streamId, { ingestDisabledAt: now, ingestHeld: undefined, updatedAt: now });
     await ctx.scheduler.runAfter(INGEST_COOLDOWN_MS, internal.live.channel.reenableIngest, {
       streamId: session.streamId,
       disabledAt: now,
@@ -243,14 +247,23 @@ export const markEnded = internalMutation({
     if (!canManageChannel(user, session.creatorId)) return fail("FORBIDDEN");
     if (isFinal(session.status)) return "already_final";
     if (args.onlyIfWaiting && session.status !== "waiting") return "broadcasting";
-    const now = Date.now();
-    await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now, ...FINAL_VIEWER_FIELDS });
-    await closeViewerRoom(ctx, session._id);
-    // A recording that finished before this landed (Mux went idle once ingest was disabled).
-    await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
+    await finishSession(ctx, session);
     return "ended";
   },
 });
+
+/**
+ * Marks an open session `ended` now: off the list, its viewer room cleared, and its
+ * replay published if the recording is already ready. Callers have checked who asks and
+ * that it isn't final (markEnded, moderation.emergencyEnd).
+ */
+export async function finishSession(ctx: MutationCtx, session: Doc<"live_stream_sessions">): Promise<void> {
+  const now = Date.now();
+  await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now, ...FINAL_VIEWER_FIELDS });
+  await closeViewerRoom(ctx, session._id);
+  // A recording that finished before this landed (Mux went idle once ingest was disabled).
+  await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
+}
 
 /**
  * Turns a paused channel's ingest back on at Mux, then clears the pause. Scheduled
@@ -310,7 +323,7 @@ export const clearIngestDisabled = internalMutation({
   handler: async (ctx, args) => {
     const stream = await ctx.db.get("live_streams", args.streamId);
     if (stream !== null && stream.ingestDisabledAt === args.disabledAt) {
-      await ctx.db.patch("live_streams", stream._id, { ingestDisabledAt: undefined, updatedAt: Date.now() });
+      await ctx.db.patch("live_streams", stream._id, { ingestDisabledAt: undefined, ingestHeld: undefined, updatedAt: Date.now() });
     }
     return null;
   },

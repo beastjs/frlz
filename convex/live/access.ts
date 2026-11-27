@@ -11,7 +11,9 @@
 //   direction, a `private` session, a creator who is deleted or has no username, and a
 //   broadcast that never went live (closed before live, or discarded).
 // - `denied` `banned`: a channel ban (no `sessionId`) or one on this session, that has no
-//   `expiresAt` or one later than now.
+//   `expiresAt` or one later than now. Only bans count: a timeout (`kind: "timeout"`,
+//   Task 19) blocks chat and live reactions (`activeTimeout`), never watching. A row with
+//   no `kind` was written before Task 19 and counts as a ban.
 // - `denied` `followers_only`: a followers session, or any session of a private account,
 //   when the viewer doesn't follow the creator.
 // - Otherwise `granted`. Every grant plays signed (playback is signed-only, Task 15
@@ -52,7 +54,48 @@ export async function isBannedFrom(
       .order("desc")
       .take(BAN_ROWS);
   const [channelBans, sessionBans] = await Promise.all([newest(undefined), newest(session._id)]);
-  return [...channelBans, ...sessionBans].some((ban) => ban.expiresAt === undefined || ban.expiresAt > now);
+  return [...channelBans, ...sessionBans].some((ban) => isBan(ban) && isActive(ban, now));
+}
+
+/** A ban, not a timeout: `kind: "ban"`, or no `kind` (written before Task 19). */
+export function isBan(row: Doc<"live_stream_bans">): boolean {
+  return row.kind !== "timeout";
+}
+
+/** Still in force at `now`: no `expiresAt`, or one later. */
+export function isActive(row: Doc<"live_stream_bans">, now: number): boolean {
+  return row.expiresAt === undefined || row.expiresAt > now;
+}
+
+/**
+ * `userId`'s timeout rows in `session` (Task 19), newest first. A new timeout replaces
+ * the old one, so there is normally at most one; each is deleted at its expiry.
+ */
+export async function timeoutRows(
+  ctx: QueryCtx,
+  session: Doc<"live_stream_sessions">,
+  userId: Id<"users">,
+): Promise<Doc<"live_stream_bans">[]> {
+  const rows = await ctx.db
+    .query("live_stream_bans")
+    .withIndex("by_creator_user_session", (q) => q.eq("creatorId", session.creatorId).eq("userId", userId).eq("sessionId", session._id))
+    .order("desc")
+    .take(BAN_ROWS);
+  return rows.filter((row) => row.kind === "timeout");
+}
+
+/**
+ * When `userId`'s timeout in `session` ends (ms), or null when they aren't timed out at
+ * `now`. chat.send and reactions.sendLive refuse until then.
+ */
+export async function timedOutUntil(
+  ctx: QueryCtx,
+  session: Doc<"live_stream_sessions">,
+  userId: Id<"users">,
+  now: number,
+): Promise<number | null> {
+  const ends = (await timeoutRows(ctx, session, userId)).map((row) => row.expiresAt ?? 0).filter((end) => end > now);
+  return ends.length === 0 ? null : Math.max(...ends);
 }
 
 /** True for a broadcast that ended without ever going live: nothing to watch, and nobody else's business. */

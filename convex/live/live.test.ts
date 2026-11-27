@@ -235,6 +235,7 @@ describe("getBroadcastConfig", () => {
       channelExists: false,
       streamId: null,
       ingestPaused: false,
+      ingestHeld: false,
       reopensAt: null,
       activeSession: null,
       lastSession: null,

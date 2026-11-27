@@ -12,7 +12,8 @@ import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { rateLimiter } from "./lib/rateLimits";
 import { type LiveReactionType, type ReactionType, vReactionType } from "./lib/validators";
-import { sessionAccess } from "./live/access";
+import { sessionAccess, timedOutUntil } from "./live/access";
+import { TIMED_OUT } from "./chat/rules";
 import { isOnAir } from "./live/status";
 import { liveReactionCounter, liveReactionKey, liveReactionTotals } from "./reactions/liveCounters";
 import { isLiveReactionType } from "./reactions/liveRules";
@@ -98,7 +99,8 @@ export const summary = query({
  * Taps a reaction on a broadcast. Signed in only. Checked in this order:
  * 1. the reaction is one of LIVE_REACTION_TYPES → else VALIDATION;
  * 2. watch access (sessionAccess): hidden (missing, private, a block, never went live) →
- *    NOT_FOUND; followers only → FORBIDDEN; banned → BANNED;
+ *    NOT_FOUND; followers only → FORBIDDEN; banned → BANNED; then a timeout in this
+ *    broadcast (Task 19) → BANNED "You're timed out" with `retryAfter`;
  * 3. the broadcast is on air (live or reconnecting) → else FORBIDDEN "Reactions are closed";
  * 4. the `liveReaction` bucket, 5 a second per user → RATE_LIMITED with `retryAfter`.
  */
@@ -113,6 +115,9 @@ export const sendLive = mutation({
     const access = await sessionAccess(ctx, user, session);
     if (access.kind === "hidden") return fail("NOT_FOUND");
     if (access.kind === "denied") return access.reason === "banned" ? fail("BANNED") : fail("FORBIDDEN");
+    const now = Date.now();
+    const until = await timedOutUntil(ctx, session, user._id, now);
+    if (until !== null) return fail("BANNED", TIMED_OUT, { retryAfter: until - now });
     if (!isOnAir(session.status)) return fail("FORBIDDEN", "Reactions are closed");
     const limit = await rateLimiter.limit(ctx, "liveReaction", { key: user._id });
     if (!limit.ok) return fail("RATE_LIMITED", undefined, { retryAfter: limit.retryAfter });

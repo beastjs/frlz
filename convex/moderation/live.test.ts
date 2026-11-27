@@ -9,13 +9,15 @@
 // a fake Mux API on a stubbed global fetch (the Node-runtime client runs in-process).
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ErrorData } from "../lib/errors";
 import { INGEST_COOLDOWN_MS } from "../live/channel";
+import { viewerPresence } from "../live/presence";
 import { isListed } from "../live/status";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
 import { MODERATORS_MAX } from "./rules";
+import type { LogPerson } from "./types";
 
 const T0 = Date.parse("2026-11-27T12:00:00.000Z");
 
@@ -24,7 +26,7 @@ type MuxCall = { method: string; path: string };
 /** A fake Mux API for enable/disable only. */
 function fakeMux() {
   const calls: MuxCall[] = [];
-  const state = { failDisables: 0 };
+  const state = { failDisables: 0, onDisable: null as null | (() => Promise<void>) };
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     const method = init?.method ?? "GET";
@@ -33,6 +35,11 @@ function fakeMux() {
     if (/\/disable$/.test(url.pathname) && state.failDisables > 0) {
       state.failDisables--;
       return new Response(JSON.stringify({ error: { type: "server_error" } }), { status: 500 });
+    }
+    if (/\/disable$/.test(url.pathname) && state.onDisable !== null) {
+      const hook = state.onDisable;
+      state.onDisable = null;
+      await hook();
     }
     if (/\/(enable|disable)$/.test(url.pathname) && method === "PUT") return new Response(null, { status: 204 });
     return new Response(JSON.stringify({ error: { type: "not_found" } }), { status: 404 });
@@ -255,8 +262,8 @@ describe("chat moderation", () => {
     const other = await signUp(t, "other_dee");
     const first = await send(viewer.as, sessionId, "first");
     const second = await send(viewer.as, sessionId, "second");
+    // A viewer can't remove someone else's message (their own is the author's to delete).
     expect(await errorCode(other.as.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("FORBIDDEN");
-    expect(await errorCode(viewer.as.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("FORBIDDEN");
     await moderator.as.mutation(api.chat.remove, { messageId: first.messageId });
     expect(await contents(other.as, sessionId)).toEqual(["second"]);
     await creator.as.mutation(api.chat.remove, { messageId: second.messageId });
@@ -284,7 +291,7 @@ describe("chat moderation", () => {
     expect((await logs(t)).length).toBe(before + 1);
   });
 
-  test("chat.remove can't target the creator, an admin, yourself, or (as a moderator) another moderator", async () => {
+  test("chat.remove: the creator and moderators can't remove the creator's, an admin's or (as a moderator) another moderator's message", async () => {
     const t = setup();
     const { creator, moderator, sessionId } = await room(t);
     const second = await signUp(t, "mod_two");
@@ -296,13 +303,45 @@ describe("chat moderation", () => {
     const bySecond = await send(second.as, sessionId, "from another moderator");
     expect(await errorCode(moderator.as.mutation(api.chat.remove, { messageId: byCreator.messageId }))).toBe("FORBIDDEN");
     expect(await errorCode(moderator.as.mutation(api.chat.remove, { messageId: byAdmin.messageId }))).toBe("FORBIDDEN");
-    expect(await errorCode(moderator.as.mutation(api.chat.remove, { messageId: byModerator.messageId }))).toBe("VALIDATION");
     expect(await errorCode(moderator.as.mutation(api.chat.remove, { messageId: bySecond.messageId }))).toBe("FORBIDDEN");
     expect(await errorCode(creator.as.mutation(api.chat.remove, { messageId: byAdmin.messageId }))).toBe("FORBIDDEN");
     // The creator and admins may act on a moderator.
     await creator.as.mutation(api.chat.remove, { messageId: bySecond.messageId });
     await admin.as.mutation(api.chat.remove, { messageId: byModerator.messageId });
     expect(await contents(t, sessionId)).toEqual(["from the creator", "from an admin"]);
+    // Admins may remove any message, the creator's and another admin's included.
+    const otherAdmin = await signUp(t, "admin_two", { role: "admin" });
+    await otherAdmin.as.mutation(api.chat.remove, { messageId: byAdmin.messageId });
+    await admin.as.mutation(api.chat.remove, { messageId: byCreator.messageId });
+    expect(await contents(t, sessionId)).toEqual([]);
+  });
+
+  test("an author deletes their own message, with no log row", async () => {
+    const t = setup();
+    const { creator, moderator, viewer, sessionId } = await room(t);
+    const other = await signUp(t, "other_dee");
+    const mine = await send(viewer.as, sessionId, "oops");
+    const theirs = await send(other.as, sessionId, "not yours");
+    const byCreator = await send(creator.as, sessionId, "creator typo");
+    const byModerator = await send(moderator.as, sessionId, "mod typo");
+    const before = (await logs(t)).length;
+    await viewer.as.mutation(api.chat.remove, { messageId: mine.messageId });
+    await creator.as.mutation(api.chat.remove, { messageId: byCreator.messageId });
+    await moderator.as.mutation(api.chat.remove, { messageId: byModerator.messageId });
+    // Deleting again is a no-op; someone else's message is still FORBIDDEN to a viewer.
+    await viewer.as.mutation(api.chat.remove, { messageId: mine.messageId });
+    expect(await errorCode(viewer.as.mutation(api.chat.remove, { messageId: theirs.messageId }))).toBe("FORBIDDEN");
+    expect(await contents(t, sessionId)).toEqual(["not yours"]);
+    expect((await logs(t)).length).toBe(before);
+    const row = await t.run((ctx) => ctx.db.get("live_stream_chat_messages", mine.messageId));
+    expect(row?.deletedBy).toBe(viewer.userId);
+    // Your own message is removable in your view; others' aren't unless you moderate.
+    await send(viewer.as, sessionId, "again");
+    const view = (await viewer.as.query(api.chat.listRecent, { sessionId }))!;
+    expect(view.messages.map((m) => [m.content, m.removable])).toEqual([
+      ["not yours", false],
+      ["again", true],
+    ]);
   });
 
   test("listRecent says who moderates, and who you may act on", async () => {
@@ -314,23 +353,39 @@ describe("chat moderation", () => {
 
     const asViewer = (await viewer.as.query(api.chat.listRecent, { sessionId }))!;
     expect(asViewer).toMatchObject({ isModerator: false, canModerate: false, timedOutUntil: null });
-    expect(asViewer.messages.map((m) => [m.username, m.authorIsModerator, m.moderatable])).toEqual([
-      ["viewer_cee", false, false],
-      ["mod_bee", true, false],
-      ["creator_one", false, false],
+    expect(asViewer.messages.map((m) => [m.username, m.authorIsModerator, m.moderatable, m.removable])).toEqual([
+      ["viewer_cee", false, false, true],
+      ["mod_bee", true, false, false],
+      ["creator_one", false, false, false],
     ]);
     const asModerator = (await moderator.as.query(api.chat.listRecent, { sessionId }))!;
     expect(asModerator).toMatchObject({ isModerator: true, canModerate: true, role: "moderator" });
-    expect(asModerator.messages.map((m) => m.moderatable)).toEqual([true, false, false]);
+    expect(asModerator.messages.map((m) => [m.moderatable, m.removable])).toEqual([
+      [true, true],
+      [false, true],
+      [false, false],
+    ]);
     const asCreator = (await creator.as.query(api.chat.listRecent, { sessionId }))!;
     expect(asCreator).toMatchObject({ isModerator: false, canModerate: true });
-    expect(asCreator.messages.map((m) => m.moderatable)).toEqual([true, true, false]);
+    expect(asCreator.messages.map((m) => [m.moderatable, m.removable])).toEqual([
+      [true, true],
+      [true, true],
+      [false, true],
+    ]);
+    // An admin may remove anything, but not time out or ban the creator.
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    const asAdmin = (await admin.as.query(api.chat.listRecent, { sessionId }))!;
+    expect(asAdmin.messages.map((m) => [m.moderatable, m.removable])).toEqual([
+      [true, true],
+      [true, true],
+      [false, true],
+    ]);
     // Signed out sees the badge, nothing else.
     const signedOut = (await t.query(api.chat.listRecent, { sessionId }))!;
-    expect(signedOut.messages.map((m) => [m.authorIsModerator, m.moderatable])).toEqual([
-      [false, false],
-      [true, false],
-      [false, false],
+    expect(signedOut.messages.map((m) => [m.authorIsModerator, m.moderatable, m.removable])).toEqual([
+      [false, false, false],
+      [true, false, false],
+      [false, false, false],
     ]);
   });
 });
@@ -494,11 +549,42 @@ describe("bans", () => {
     await t.run((ctx) => ctx.db.insert("live_stream_bans", { creatorId: creator.userId, userId: viewer.userId, createdAt: Date.now() }));
     expect(await viewer.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "denied", reason: "banned" });
     expect(await errorCode(send(viewer.as, sessionId, "hi"))).toBe("BANNED");
-    // It is on the banned list, and unban lifts it.
-    const listed = await creator.as.query(api.moderation.listBans, { paginationOpts: { numItems: 10, cursor: null } });
+    // The backfill gives it `kind: "ban"`: then it is on the banned list, and unban lifts it.
+    const page = { paginationOpts: { numItems: 10, cursor: null } };
+    expect((await creator.as.query(api.moderation.listBans, page)).page).toEqual([]);
+    expect(await t.mutation(internal.moderation.backfillBanKinds, { cursor: null })).toEqual({ patched: 1 });
+    expect((await bans(t)).map((row) => row.kind)).toEqual(["ban"]);
+    const listed = await creator.as.query(api.moderation.listBans, page);
     expect(listed.page.map((entry) => entry.profile.username)).toEqual(["viewer_cee"]);
     await creator.as.mutation(api.moderation.unban, { userId: viewer.userId });
     expect(await viewer.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "granted" });
+  });
+
+  test("a legacy session-scoped row doesn't count as a channel ban", async () => {
+    const t = setup();
+    const { creator, viewer, sessionId } = await room(t);
+    await t.run((ctx) =>
+      ctx.db.insert("live_stream_bans", { creatorId: creator.userId, userId: viewer.userId, sessionId, createdAt: Date.now() }),
+    );
+    const before = (await logs(t)).length;
+    await creator.as.mutation(api.moderation.banFromStream, { userId: viewer.userId });
+    expect((await bans(t)).filter((row) => row.kind === "ban" && row.sessionId === undefined).length).toBe(1);
+    expect((await logs(t)).length).toBe(before + 1);
+  });
+
+  test("a ban takes the viewer out of the count at once", async () => {
+    const t = setup();
+    const { creator, viewer, sessionId } = await room(t);
+    const other = await signUp(t, "other_dee");
+    await viewer.as.mutation(api.live.heartbeat, { sessionId, sessionToken: "c".repeat(32) });
+    await viewer.as.mutation(api.live.heartbeat, { sessionId, sessionToken: "d".repeat(32) });
+    await other.as.mutation(api.live.heartbeat, { sessionId, sessionToken: "e".repeat(32) });
+    const size = () => t.run((ctx) => viewerPresence.roomSize(ctx, sessionId));
+    const online = () => t.run(async (ctx) => (await viewerPresence.count(ctx, sessionId)).count);
+    expect(await online()).toBe(2);
+    await creator.as.mutation(api.moderation.banFromStream, { userId: viewer.userId });
+    expect(await online()).toBe(1);
+    expect(await size()).toBe(1);
   });
 
   test("banning a moderator takes their role; banning twice changes nothing", async () => {
@@ -520,20 +606,19 @@ describe("bans", () => {
     const second = await signUp(t, "mod_two");
     await creator.as.mutation(api.live.addModerator, { userId: second.userId });
     const admin = await signUp(t, "admin_one", { role: "admin" });
-    const cases: [Id<"users">, string][] = [
-      [creator.userId, "FORBIDDEN"],
-      [admin.userId, "FORBIDDEN"],
-      [moderator.userId, "VALIDATION"],
-      [second.userId, "FORBIDDEN"],
-    ];
-    for (const [userId, code] of cases) {
-      expect(await errorCode(moderator.as.mutation(api.moderation.timeout, { sessionId, userId, seconds: 60 }))).toBe(code);
-      expect(await errorCode(moderator.as.mutation(api.moderation.clearTimeout, { sessionId, userId }))).toBe(code);
-      expect(await errorCode(moderator.as.mutation(api.moderation.banFromStream, { userId, creatorId: creator.userId }))).toBe(code);
-      expect(await errorCode(moderator.as.mutation(api.moderation.unban, { userId, creatorId: creator.userId }))).toBe(code);
+    // One answer for every refused target, so nobody learns who is an admin.
+    for (const userId of [creator.userId, admin.userId, moderator.userId, second.userId]) {
+      for (const call of [
+        () => moderator.as.mutation(api.moderation.timeout, { sessionId, userId, seconds: 60 }),
+        () => moderator.as.mutation(api.moderation.clearTimeout, { sessionId, userId }),
+        () => moderator.as.mutation(api.moderation.banFromStream, { userId, creatorId: creator.userId }),
+        () => moderator.as.mutation(api.moderation.unban, { userId, creatorId: creator.userId }),
+      ]) {
+        expect(await errorData(call())).toEqual({ code: "FORBIDDEN", message: "You can't moderate this account." });
+      }
     }
     // The creator can't target themselves or an admin either, but can act on a moderator.
-    expect(await errorCode(creator.as.mutation(api.moderation.timeout, { sessionId, userId: creator.userId, seconds: 60 }))).toBe("VALIDATION");
+    expect(await errorCode(creator.as.mutation(api.moderation.timeout, { sessionId, userId: creator.userId, seconds: 60 }))).toBe("FORBIDDEN");
     expect(await errorCode(creator.as.mutation(api.moderation.banFromStream, { userId: admin.userId }))).toBe("FORBIDDEN");
     await creator.as.mutation(api.moderation.timeout, { sessionId, userId: second.userId, seconds: 60 });
     // Admins act everywhere.
@@ -632,6 +717,37 @@ describe("emergency end", () => {
     expect(reopened?.ingestHeld).toBeUndefined();
   });
 
+  test("an endSession racing an emergency end keeps the hold", async () => {
+    const t = setup();
+    const { creator, sessionId, streamId } = await broadcast(t);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    await admin.as.mutation(api.moderation.emergencyEnd, { sessionId, reason: "Unsafe" });
+    const held = await t.run((ctx) => ctx.db.get("live_streams", streamId));
+    // The creator's End lands after: its pause must not replace the hold.
+    await creator.as.mutation(internal.live.channel.pauseIngest, { sessionId });
+    const after = await t.run((ctx) => ctx.db.get("live_streams", streamId));
+    expect(after).toMatchObject({ ingestHeld: true, ingestDisabledAt: held!.ingestDisabledAt });
+    const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(scheduled.some((job) => job.name.includes("reenableIngest"))).toBe(false);
+  });
+
+  test("a hold lifted while Mux disables is turned back on", async () => {
+    const t = setup();
+    const { creator, sessionId, streamId } = await broadcast(t);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    // While the disable call is in flight, the creator prepares a broadcast and its re-enable completes.
+    mux.state.onDisable = async () => {
+      await t.run((ctx) => ctx.db.patch("live_streams", streamId, { ingestDisabledAt: undefined, ingestHeld: undefined }));
+    };
+    await admin.as.mutation(api.moderation.emergencyEnd, { sessionId, reason: "Unsafe" });
+    await runDue(t, 10);
+    expect(mux.paths()).toEqual([
+      "PUT /video/v1/live-streams/ls-creator_one/disable",
+      "PUT /video/v1/live-streams/ls-creator_one/enable",
+    ]);
+    void creator;
+  });
+
   test("a failed disable is retried", async () => {
     const t = setup();
     const { sessionId } = await broadcast(t);
@@ -704,7 +820,8 @@ describe("moderation log", () => {
 
     const own = await creator.as.query(api.moderation.listLog, { paginationOpts: page });
     // Newest first, with names.
-    expect(own.page.map((entry) => [entry.action, entry.moderator?.username ?? null, entry.target?.username ?? null])).toEqual([
+    const who = (person: LogPerson | null) => (person === null ? null : "staff" in person ? "staff" : person.username);
+    expect(own.page.map((entry) => [entry.action, who(entry.moderator), who(entry.target)])).toEqual([
       ["set_slow_mode", "creator_one", null],
       ["timeout", "mod_bee", "viewer_cee"],
       ["add_moderator", "creator_one", "mod_bee"],
@@ -716,5 +833,23 @@ describe("moderation log", () => {
     // Without creatorId it is your own (empty) channel log.
     expect((await moderator.as.query(api.moderation.listLog, { paginationOpts: page })).page).toEqual([]);
     expect((await admin.as.query(api.moderation.listLog, { creatorId: creator.userId, paginationOpts: page })).page.length).toBe(3);
+  });
+
+  test("listLog never names an admin to anyone but an admin", async () => {
+    const t = setup();
+    const { creator, viewer, sessionId } = await room(t);
+    const admin = await signUp(t, "admin_one", { role: "admin" });
+    await admin.as.mutation(api.moderation.timeout, { sessionId, userId: viewer.userId, seconds: 60 });
+    await admin.as.mutation(api.moderation.emergencyEnd, { sessionId, reason: "Unsafe" });
+    const page = { paginationOpts: { numItems: 10, cursor: null } };
+    const own = await creator.as.query(api.moderation.listLog, page);
+    const byAdmin = own.page.filter((entry) => entry.action === "timeout" || entry.action === "emergency_end");
+    expect(byAdmin.map((entry) => entry.moderator)).toEqual([{ staff: true }, { staff: true }]);
+    expect(JSON.stringify(own)).not.toContain(admin.userId);
+    expect(JSON.stringify(own)).not.toContain("admin_one");
+    // The creator's own actions still name them; admins see who did what.
+    expect(own.page.find((entry) => entry.action === "add_moderator")?.moderator).toEqual({ userId: creator.userId, username: "creator_one" });
+    const staffView = await admin.as.query(api.moderation.listLog, { creatorId: creator.userId, ...page });
+    expect(staffView.page.find((entry) => entry.action === "timeout")?.moderator).toEqual({ userId: admin.userId, username: "admin_one" });
   });
 });

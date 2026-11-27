@@ -134,8 +134,9 @@ export const liveTables = {
     createdAt: v.number(),
   })
     .index("by_creator_and_user", ["creatorId", "userId"])
-    // The channel's Banned list (moderation.listBans), newest first.
-    .index("by_creator_and_created", ["creatorId", "createdAt"])
+    // The channel's Banned list (moderation.listBans: `kind: "ban"`), newest first. Rows
+    // written before Task 19 get their `kind` from moderation.backfillBanKinds.
+    .index("by_creator_kind_created", ["creatorId", "kind", "createdAt"])
     // Channel bans (`sessionId` absent) and one session's timeouts, each newest first.
     .index("by_creator_user_session", ["creatorId", "userId", "sessionId"]),
 };

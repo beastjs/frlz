@@ -2,7 +2,7 @@
 // timeout (live/access.ts `isBan`), including rows written before Task 19 without `kind`.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { isBan } from "../live/access";
+import { isActive, isBan } from "../live/access";
 
 /** Rows read per user and channel: a user has a ban or two, plus at most a timeout per session. */
 const USER_ROWS = 100;
@@ -14,4 +14,12 @@ export async function channelBanRows(ctx: QueryCtx, creatorId: Id<"users">, user
     .withIndex("by_creator_and_user", (q) => q.eq("creatorId", creatorId).eq("userId", userId))
     .take(USER_ROWS);
   return rows.filter(isBan);
+}
+
+/**
+ * Whether `userId` has a channel-wide ban in force in `creatorId`'s channel: no
+ * `sessionId` (a row from before Task 19 scoped to one session doesn't count here).
+ */
+export async function isChannelBanned(ctx: QueryCtx, creatorId: Id<"users">, userId: Id<"users">, now: number): Promise<boolean> {
+  return (await channelBanRows(ctx, creatorId, userId)).some((row) => row.sessionId === undefined && isActive(row, now));
 }

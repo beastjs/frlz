@@ -20,11 +20,12 @@ import { internalAction, internalMutation, mutation, query } from "./_generated/
 import { requireRole, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { isActive, timeoutRows } from "./live/access";
-import { finishSession, REENABLE_RETRY_MS } from "./live/channel";
+import { finishSession, openSessionOf, REENABLE_RETRY_MS } from "./live/channel";
+import { viewerPresence } from "./live/presence";
 import { vChatMode } from "./live/schema";
 import { isFinal } from "./live/status";
 import { profileCard } from "./graph/people";
-import { channelBanRows } from "./moderation/bans";
+import { channelBanRows, isChannelBanned } from "./moderation/bans";
 import {
   cleanReason,
   logAction,
@@ -35,7 +36,7 @@ import {
   usernames,
 } from "./moderation/channel";
 import { isSlowModeSeconds, isTimeoutSeconds, MODERATORS_MAX, SLOW_MODE_SECONDS, TIMEOUT_SECONDS } from "./moderation/rules";
-import type { BanEntry, LogEntry, ModeratorEntry } from "./moderation/types";
+import type { BanEntry, LogEntry, LogPerson, ModeratorEntry } from "./moderation/types";
 
 const ENDED = "This broadcast has ended.";
 
@@ -141,8 +142,9 @@ const vChannelTarget = {
 
 /**
  * Bans `userId` from the channel's broadcasts, with an optional reason (up to
- * REASON_MAX characters). A banned moderator loses the role. Banning someone already
- * banned changes nothing.
+ * REASON_MAX characters). A banned moderator loses the role, and a viewer watching the
+ * channel's open broadcast leaves its count at once. Banning someone already banned
+ * (channel-wide) changes nothing.
  */
 export const banFromStream = mutation({
   args: { ...vChannelTarget, reason: v.optional(v.string()) },
@@ -153,7 +155,7 @@ export const banFromStream = mutation({
     await requireTargetable(ctx, actor, user._id, creatorId, target);
     const reason = cleanReason(args.reason, false);
     const now = Date.now();
-    if ((await channelBanRows(ctx, creatorId, target._id)).some((row) => isActive(row, now))) return null;
+    if (await isChannelBanned(ctx, creatorId, target._id, now)) return null;
 
     await ctx.db.insert("live_stream_bans", {
       creatorId,
@@ -167,6 +169,9 @@ export const banFromStream = mutation({
       .withIndex("by_creator_and_user", (q) => q.eq("creatorId", creatorId).eq("userId", target._id))
       .first();
     if (moderatorRow !== null) await ctx.db.delete("live_stream_moderators", moderatorRow._id);
+    // The channel has at most one open broadcast, so at most one room to leave.
+    const open = await openSessionOf(ctx, creatorId);
+    if (open !== null) await viewerPresence.removeViewer(ctx, open._id, target._id);
     await logAction(ctx, {
       moderatorId: user._id,
       action: "ban",
@@ -303,6 +308,14 @@ export const holdIngest = internalAction({
       const wait = REENABLE_RETRY_MS[args.attempt];
       console.error(`holdIngest: Mux disable failed for live stream ${stream.muxLiveStreamId} (attempt ${args.attempt + 1})`);
       if (wait !== undefined) await ctx.scheduler.runAfter(wait, internal.moderation.holdIngest, { ...args, attempt: args.attempt + 1 });
+      return null;
+    }
+    // The creator may have prepared a broadcast while Mux was disabling, and its
+    // re-enable finished first (live.reenableIngest's own "after" check, mirrored): the
+    // hold is gone, so this disable is stale. Turn ingest back on.
+    const after = await ctx.runQuery(internal.live.channel.streamById, { streamId: args.streamId });
+    if (after !== null && after.ingestDisabledAt !== args.disabledAt) {
+      await ctx.runAction(internal.live.providers.mux.client.setStreamEnabled, { muxLiveStreamId: after.muxLiveStreamId, enabled: true });
     }
     return null;
   },
@@ -334,8 +347,9 @@ export const listModerators = query({
 });
 
 /**
- * Who is banned from the channel (`creatorId`, default your own), newest first. Timeouts
- * aren't listed, and deleted accounts are left out, so a page can come back shorter than asked.
+ * Who is banned from the channel (`creatorId`, default your own), newest first: rows with
+ * `kind: "ban"` (backfillBanKinds gives older rows theirs). Timeouts aren't listed, and
+ * deleted accounts are left out, so a page can come back shorter than asked.
  */
 export const listBans = query({
   args: { ...vChannel, paginationOpts: paginationOptsValidator },
@@ -344,9 +358,8 @@ export const listBans = query({
     const { creatorId } = await requireChannelActor(ctx, user, args.creatorId);
     const result = await ctx.db
       .query("live_stream_bans")
-      .withIndex("by_creator_and_created", (q) => q.eq("creatorId", creatorId))
+      .withIndex("by_creator_kind_created", (q) => q.eq("creatorId", creatorId).eq("kind", "ban"))
       .order("desc")
-      .filter((q) => q.neq(q.field("kind"), "timeout"))
       .paginate(args.paginationOpts);
     const entries = await Promise.all(
       result.page.map(async (row): Promise<BanEntry | null> => {
@@ -358,7 +371,11 @@ export const listBans = query({
   },
 });
 
-/** The channel's moderation log (`creatorId`, default your own), newest first. The creator and admins only. */
+/**
+ * The channel's moderation log (`creatorId`, default your own), newest first. The creator
+ * and admins only. An action taken by an admin shows as `{ staff: true }` to anyone but an
+ * admin: staff are never named to creators.
+ */
 export const listLog = query({
   args: { ...vChannel, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<LogEntry>> => {
@@ -372,12 +389,24 @@ export const listLog = query({
       .paginate(args.paginationOpts);
     const name = usernames(ctx);
     const person = async (userId: Id<"users">) => ({ userId, username: await name(userId) });
+    const viewerIsStaff = user.role === "admin";
+    const roles = new Map<Id<"users">, Promise<string | null>>();
+    const roleOf = (userId: Id<"users">) => {
+      let role = roles.get(userId);
+      if (role === undefined) {
+        role = ctx.db.get("users", userId).then((row) => row?.role ?? null);
+        roles.set(userId, role);
+      }
+      return role;
+    };
+    const actorOf = async (userId: Id<"users">): Promise<LogPerson> =>
+      !viewerIsStaff && (await roleOf(userId)) === "admin" ? { staff: true } : await person(userId);
     const page = await Promise.all(
       result.page.map(
         async (row): Promise<LogEntry> => ({
           logId: row._id,
           action: row.action,
-          moderator: await person(row.moderatorId),
+          moderator: await actorOf(row.moderatorId),
           target: row.targetUserId === undefined ? null : await person(row.targetUserId),
           targetType: row.targetType ?? null,
           detail: row.detail ?? null,
@@ -387,5 +416,29 @@ export const listLog = query({
       ),
     );
     return { ...result, page };
+  },
+});
+
+// ---------------------------------------------------------------------------------------
+// Backfill (Task 19 fix round 1): rows written before Task 19 have no `kind` and count as
+// bans; this gives them `kind: "ban"` so the Banned list (by_creator_kind_created) shows
+// them. Run once per deployment: `bunx convex run moderation:backfillBanKinds '{"cursor":null}'`.
+
+const BACKFILL_BATCH = 100;
+
+/** Gives a batch of `kind`-less ban rows `kind: "ban"`, then continues itself. Returns how many this batch patched. */
+export const backfillBanKinds = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: v.object({ patched: v.number() }),
+  handler: async (ctx, args) => {
+    const result = await ctx.db.query("live_stream_bans").paginate({ numItems: BACKFILL_BATCH, cursor: args.cursor });
+    let patched = 0;
+    for (const row of result.page) {
+      if (row.kind !== undefined) continue;
+      await ctx.db.patch("live_stream_bans", row._id, { kind: "ban" });
+      patched++;
+    }
+    if (!result.isDone) await ctx.scheduler.runAfter(0, internal.moderation.backfillBanKinds, { cursor: result.continueCursor });
+    return { patched };
   },
 });

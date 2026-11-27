@@ -20,6 +20,11 @@ export type ChatMessageView = {
    * `canTarget`): false for anyone who can't moderate, and never says why.
    */
   moderatable: boolean;
+  /**
+   * The viewer may remove it: their own message (deleting it isn't moderation), any
+   * message for an admin, else `moderatable`.
+   */
+  removable: boolean;
 };
 
 /**

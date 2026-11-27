@@ -22,8 +22,11 @@ export type BanEntry = {
   bannedAt: number;
 };
 
-/** Someone in a log line: null username for a deleted account. */
-export type LogPerson = { userId: Id<"users">; username: string | null };
+/**
+ * Someone in a log line: null username for a deleted account. `{ staff: true }` is an
+ * admin, never named to anyone but an admin.
+ */
+export type LogPerson = { userId: Id<"users">; username: string | null } | { staff: true };
 
 /** moderation.listLog: one moderation action in a channel. */
 export type LogEntry = {

@@ -20,9 +20,11 @@
 // chat.listRecent reads as live.getForViewer does: null without watch access, so a block
 // or a private session reads exactly like a missing one.
 //
-// chat.remove is moderation (Task 19): the creator, a channel moderator or an admin, never
-// on themselves, the creator or an admin, and a moderator never on another moderator
-// (moderation/rules.ts `canTarget`). Each removal writes one `moderation_logs` row.
+// chat.remove (Task 19 + fix round 1): an author deletes their own message (not
+// moderation: no log row). Removing someone else's is moderation: an admin may remove any
+// message; the creator and channel moderators under moderation/rules.ts `canTarget` (never
+// the creator's or an admin's, and a moderator never another moderator's). Each
+// moderation removal writes one `moderation_logs` row.
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
@@ -124,6 +126,7 @@ async function toMessageView(
   avatarUrl: (assetId: Id<"media_assets"> | undefined) => Promise<string | null>,
   authorIsModerator: boolean,
   moderatable: boolean,
+  removable: boolean,
 ): Promise<ChatMessageView> {
   return {
     messageId: row._id,
@@ -136,6 +139,7 @@ async function toMessageView(
     authorIsModerator,
     isOwn: row.userId === viewerId,
     moderatable,
+    removable,
   };
 }
 
@@ -201,7 +205,7 @@ export const send = mutation({
       createdAt: now,
     });
     const row = (await ctx.db.get("live_stream_chat_messages", messageId))!;
-    return await toMessageView(row, session, user._id, avatarUrls(ctx), role === "moderator", false);
+    return await toMessageView(row, session, user._id, avatarUrls(ctx), role === "moderator", false, true);
   },
 });
 
@@ -250,7 +254,9 @@ export const listRecent = query({
     const messages = await Promise.all(
       shown.map(async (row) => {
         const authorIsModerator = await isModeratorAuthor(row.userId);
-        return toMessageView(row, session, viewerId, avatarUrl, authorIsModerator, await moderatable(row, authorIsModerator));
+        const canAct = await moderatable(row, authorIsModerator);
+        const removable = row.userId === viewerId || actor === "admin" || canAct;
+        return toMessageView(row, session, viewerId, avatarUrl, authorIsModerator, canAct, removable);
       }),
     );
     return {
@@ -269,12 +275,13 @@ export const listRecent = query({
 });
 
 /**
- * Removes a message (soft: `deletedAt`, `deletedBy`); it leaves everyone's chat. The
- * broadcast's creator, a channel moderator or an admin, also after the broadcast ended,
- * and never a message by yourself (`VALIDATION`), the creator or an admin, nor (for a
- * moderator) another moderator (`FORBIDDEN`). Removing again changes nothing. NOT_FOUND
- * when the message is missing, already removed (to anyone who can't remove), or you
- * can't watch its broadcast; FORBIDDEN for anyone else. Writes one moderation log row.
+ * Removes a message (soft: `deletedAt`, `deletedBy`); it leaves everyone's chat, also
+ * after the broadcast ended. Its author may delete it (no log row). Anyone else's is
+ * moderation, with one log row: an admin may remove any; the creator and channel
+ * moderators may not remove the creator's or an admin's, and a moderator not another
+ * moderator's (`FORBIDDEN`). Removing again changes nothing. NOT_FOUND when the message
+ * is missing, already removed (to anyone who couldn't remove it), or you can't watch its
+ * broadcast; FORBIDDEN for anyone else.
  */
 export const remove = mutation({
   args: { messageId: v.id("live_stream_chat_messages") },
@@ -287,11 +294,17 @@ export const remove = mutation({
     const access = await sessionAccess(ctx, user, session);
     if (access.kind !== "granted") return fail("NOT_FOUND");
     const actor = await channelActor(ctx, user, session.creatorId);
+    const isAuthor = message.userId === user._id;
     // A removed message is gone for everyone else (NOT_FOUND); removing it again is a no-op.
-    if (message.deletedAt !== undefined) return actor !== null ? null : fail("NOT_FOUND");
+    if (message.deletedAt !== undefined) return actor !== null || isAuthor ? null : fail("NOT_FOUND");
+    if (isAuthor) {
+      // Your own message: deleting it isn't moderation, so nothing is logged.
+      await ctx.db.patch("live_stream_chat_messages", message._id, { deletedAt: Date.now(), deletedBy: user._id });
+      return null;
+    }
     if (actor === null) return fail("FORBIDDEN");
     const author = await ctx.db.get("users", message.userId);
-    if (author !== null) await requireTargetable(ctx, actor, user._id, session.creatorId, author);
+    if (actor !== "admin" && author !== null) await requireTargetable(ctx, actor, user._id, session.creatorId, author);
     await ctx.db.patch("live_stream_chat_messages", message._id, { deletedAt: Date.now(), deletedBy: user._id });
     await logAction(ctx, {
       moderatorId: user._id,

@@ -11,7 +11,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { authorAccessCache, isBlockedEither } from "./lib/visibility";
-import { isActive, sessionAccess } from "./live/access";
+import { sessionAccess } from "./live/access";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
@@ -26,7 +26,7 @@ import { thumbnailImageProblem } from "./live/thumbnails";
 import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
 import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
 import { requireOwnReadyImage } from "./media/assets";
-import { channelBanRows } from "./moderation/bans";
+import { isChannelBanned } from "./moderation/bans";
 import { isListedModerator, logAction, requireCreator } from "./moderation/channel";
 import { MODERATORS_MAX } from "./moderation/rules";
 import { profileForUser } from "./profiles/view";
@@ -465,7 +465,7 @@ export const addModerator = mutation({
     }
     if (await isListedModerator(ctx, creatorId, target._id)) return null;
     const now = Date.now();
-    if ((await channelBanRows(ctx, creatorId, target._id)).some((row) => isActive(row, now))) {
+    if (await isChannelBanned(ctx, creatorId, target._id, now)) {
       return fail("VALIDATION", "Unban them before making them a moderator.");
     }
     const current = await ctx.db

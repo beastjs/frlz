@@ -345,8 +345,10 @@ describe("chat.listRecent", () => {
     const row = await t.run((ctx) => ctx.db.get("live_stream_chat_messages", gone.messageId));
     expect(row).toMatchObject({ deletedBy: creator.userId, content: "remove me" });
     expect(row?.deletedAt).toBeGreaterThanOrEqual(gone.createdAt);
-    // A removed message is gone for anyone else: NOT_FOUND, not FORBIDDEN.
-    expect(await errorCode(viewer.as.mutation(api.chat.remove, { messageId: gone.messageId }))).toBe("NOT_FOUND");
+    // A removed message is gone for anyone else: NOT_FOUND, not FORBIDDEN (its author gets a no-op).
+    const other = await signUp(t, "other_one");
+    expect(await errorCode(other.as.mutation(api.chat.remove, { messageId: gone.messageId }))).toBe("NOT_FOUND");
+    await viewer.as.mutation(api.chat.remove, { messageId: gone.messageId });
     // Removing again changes nothing.
     advance(1000);
     await creator.as.mutation(api.chat.remove, { messageId: gone.messageId });
@@ -463,12 +465,12 @@ describe("chat.remove", () => {
     const admin = await signUp(t, "admin_one", { role: "admin" });
     const first = await send(author.as, sessionId, "one");
     const second = await send(author.as, sessionId, "two");
-    // Not even the author: removing is moderation. Admins act everywhere (Task 19).
-    for (const as of [author.as, viewer.as]) {
-      expect(await errorCode(as.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("FORBIDDEN");
-    }
+    // Someone else can't; the author deletes their own (Task 19 fix round 1), and admins act everywhere.
+    expect(await errorCode(viewer.as.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("FORBIDDEN");
     const third = await send(author.as, sessionId, "three");
     await admin.as.mutation(api.chat.remove, { messageId: third.messageId });
+    const own = await send(viewer.as, sessionId, "mine");
+    await viewer.as.mutation(api.chat.remove, { messageId: own.messageId });
     expect(await errorCode(t.mutation(api.chat.remove, { messageId: first.messageId }))).toBe("UNAUTHENTICATED");
     await moderator.as.mutation(api.chat.remove, { messageId: first.messageId });
     await creator.as.mutation(api.chat.remove, { messageId: second.messageId });

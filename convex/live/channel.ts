@@ -211,6 +211,8 @@ export const sessionForEnd = internalQuery({
  * re-enable after the cool-down, before Mux is asked to disable. A crash or a failed
  * disable after this still leaves the re-enable to run, and enabling an enabled stream is
  * harmless. A later pause supersedes this one (the older re-enable then does nothing).
+ * It does nothing for a session that is already final, or while an admin's emergency
+ * hold is on (`ingestHeld`): that hold has no re-enable, and this must not add one.
  */
 export const pauseIngest = internalMutation({
   args: { sessionId: v.id("live_stream_sessions") },
@@ -220,8 +222,12 @@ export const pauseIngest = internalMutation({
     const session = await ctx.db.get("live_stream_sessions", args.sessionId);
     if (session === null) return fail("NOT_FOUND");
     if (!canManageChannel(user, session.creatorId)) return fail("FORBIDDEN");
+    // Already over (an emergency end may have got there first), or an admin's hold is
+    // on: a pause here would replace the hold and schedule the re-enable it forbids.
+    const stream = await ctx.db.get("live_streams", session.streamId);
+    if (isFinal(session.status) || stream === null || stream.ingestHeld === true) return null;
     const now = Date.now();
-    await ctx.db.patch("live_streams", session.streamId, { ingestDisabledAt: now, ingestHeld: undefined, updatedAt: now });
+    await ctx.db.patch("live_streams", session.streamId, { ingestDisabledAt: now, updatedAt: now });
     await ctx.scheduler.runAfter(INGEST_COOLDOWN_MS, internal.live.channel.reenableIngest, {
       streamId: session.streamId,
       disabledAt: now,

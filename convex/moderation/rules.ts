@@ -51,14 +51,11 @@ export function canTarget(actor: ChannelActor, target: ModerationTarget): boolea
   return !(actor === "moderator" && target.isModerator);
 }
 
-/** Why `canTarget` refused, as the server says it. */
-export function targetProblem(actor: ChannelActor, target: ModerationTarget): string | null {
-  if (target.isSelf) return "You can't moderate yourself.";
-  if (target.isCreator) return "You can't moderate the creator.";
-  if (target.isAdmin) return "You can't moderate an admin.";
-  if (actor === "moderator" && target.isModerator) return "Only the creator can moderate a moderator.";
-  return null;
-}
+/**
+ * What every refused target hears, whoever it is (yourself, the creator, an admin,
+ * another moderator): one answer, so nobody can probe who is an admin.
+ */
+export const TARGET_REFUSED = "You can't moderate this account.";
 
 /** A trimmed reason, or a problem with it: empty is allowed only when `required` is false. */
 export function reasonProblem(reason: string, required: boolean): string | null {

@@ -14,7 +14,7 @@ import { fail } from "../lib/errors";
 import { isBlockedEither } from "../lib/visibility";
 import { sessionAccess } from "../live/access";
 import { profileForUser } from "../profiles/view";
-import { canTarget, reasonProblem, targetProblem, type ChannelActor, type ModerationTarget } from "./rules";
+import { canTarget, reasonProblem, TARGET_REFUSED, type ChannelActor, type ModerationTarget } from "./rules";
 import type { vModerationAction, vModerationDetail, vModerationTargetType } from "./schema";
 
 /** Whether `userId` is listed as one of `creatorId`'s moderators (public: chat shows a badge). */
@@ -103,8 +103,8 @@ export async function targetFacts(
 }
 
 /**
- * Refuses an action `canTarget` forbids: `VALIDATION` on yourself, `FORBIDDEN` on the
- * creator, an admin, or (for a moderator) another moderator.
+ * Refuses an action `canTarget` forbids (yourself, the creator, an admin, or for a
+ * moderator another moderator): `FORBIDDEN` TARGET_REFUSED, the same for all of them.
  */
 export async function requireTargetable(
   ctx: QueryCtx,
@@ -113,9 +113,8 @@ export async function requireTargetable(
   creatorId: Id<"users">,
   target: Doc<"users">,
 ): Promise<void> {
-  const facts = await targetFacts(ctx, actorId, creatorId, target);
-  if (canTarget(actor, facts)) return;
-  fail(facts.isSelf ? "VALIDATION" : "FORBIDDEN", targetProblem(actor, facts) ?? undefined);
+  if (canTarget(actor, await targetFacts(ctx, actorId, creatorId, target))) return;
+  fail("FORBIDDEN", TARGET_REFUSED);
 }
 
 /** A trimmed reason, or undefined when empty (and allowed to be): `VALIDATION` otherwise. */

@@ -7,6 +7,7 @@ import {
   sessionMeta,
   TOKEN_REFRESH_EARLY_MS,
   tokenRefreshDelay,
+  audienceCount,
   compactCount,
   peakViewersLabel,
   viewerCountSpoken,
@@ -79,11 +80,22 @@ describe('compactCount (compact number format)', () => {
   })
 })
 
+describe('audienceCount', () => {
+  test('compact, and 5K+ once the server says the room is over the cap', () => {
+    expect(audienceCount(0)).toBe('0')
+    expect(audienceCount(1240)).toBe('1.2K')
+    expect(audienceCount(5000)).toBe('5K')
+    expect(audienceCount(5001)).toBe('5K+')
+  })
+})
+
 describe('viewerCountSpoken', () => {
   test('the whole number, for screen readers', () => {
     expect(viewerCountSpoken(1)).toBe('1 person watching')
     expect(viewerCountSpoken(0)).toBe('No one watching')
     expect(viewerCountSpoken(1240)).toBe('1,240 people watching')
+    expect(viewerCountSpoken(5000)).toBe('5,000 people watching')
+    expect(viewerCountSpoken(5001)).toBe('More than 5,000 people watching')
   })
 })
 
@@ -92,6 +104,7 @@ describe('peakViewersLabel', () => {
     expect(peakViewersLabel(0)).toBeNull()
     expect(peakViewersLabel(1)).toBe('Peak 1 viewer')
     expect(peakViewersLabel(1240)).toBe('Peak 1,240 viewers')
+    expect(peakViewersLabel(5001)).toBe('Peak 5,000+ viewers')
   })
 })
 

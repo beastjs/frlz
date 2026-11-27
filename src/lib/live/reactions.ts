@@ -35,6 +35,9 @@ export function emojiOf(type: LiveReactionType): string {
 
 export const NO_TOTALS: LiveTotals = { love: 0, fire: 0, clap: 0 }
 
+/** Between the floats of one burst from other people (ms). */
+export const OTHERS_STAGGER_MS = 70
+
 /** Floats showing at once, at most. Your own tap may take any free place. */
 export const FLOATS_MAX = 12
 
@@ -97,7 +100,7 @@ export interface FloatMotion {
   turn: number
   /** ms. */
   duration: number
-  /** It starts small, never from nothing. */
+  /** It starts a little small (0.8-0.9), never from nothing. */
   startScale: number
 }
 
@@ -108,7 +111,7 @@ export function floatMotion(random: () => number = Math.random): FloatMotion {
     drift: Math.round((random() * 2 - 1) * 28),
     turn: Math.round((random() * 2 - 1) * 16),
     duration: Math.round(1300 + random() * 400),
-    startScale: 0.6 + random() * 0.2,
+    startScale: 0.8 + random() * 0.1,
   }
 }
 

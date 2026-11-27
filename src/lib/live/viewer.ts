@@ -5,6 +5,7 @@ import type { LiveStatus } from '../../../convex/lib/validators'
 import type { ViewerPhase } from '../../../convex/live/types'
 import type { IconName } from '../icons/icons'
 import { errorCodeOf, errorMessage } from '../errors'
+import { VIEWER_COUNT_CAP } from '../../../convex/live/viewerRules'
 import { validationMessage } from './goLive'
 import { broadcastDuration } from './status'
 
@@ -64,9 +65,18 @@ export function compactCount(count: number): string {
 }
 
 
+/**
+ * A viewer count as shown: compact, and "5K+" for a room the server stored as over its
+ * counting cap (VIEWER_COUNT_CAP + 1).
+ */
+export function audienceCount(count: number): string {
+  return count > VIEWER_COUNT_CAP ? `${compactCount(VIEWER_COUNT_CAP)}+` : compactCount(count)
+}
+
 /** The whole number, for screen readers: "1,240 people watching". */
 export function viewerCountSpoken(count: number): string {
   if (count <= 0) return 'No one watching'
+  if (count > VIEWER_COUNT_CAP) return `More than ${COUNT.format(VIEWER_COUNT_CAP)} people watching`
   return count === 1 ? '1 person watching' : `${COUNT.format(count)} people watching`
 }
 
@@ -124,5 +134,6 @@ export function tokenRetryDelay(attempt: number, now: number, expiresAt: number 
 /** The last broadcast's audience on Go Live: "Peak 1,240 viewers", or null if no one came. */
 export function peakViewersLabel(peak: number): string | null {
   if (peak <= 0) return null
+  if (peak > VIEWER_COUNT_CAP) return `Peak ${COUNT.format(VIEWER_COUNT_CAP)}+ viewers`
   return peak === 1 ? 'Peak 1 viewer' : `Peak ${COUNT.format(peak)} viewers`
 }

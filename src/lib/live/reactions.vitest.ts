@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
   FLOATS_MAX,
   FLOATS_FROM_OTHERS_MAX,
+  OTHERS_STAGGER_MS,
   LIVE_REACTIONS,
   createTapBucket,
   floatsToSpawn,
@@ -78,6 +79,13 @@ describe('floatsToSpawn (the float cap)', () => {
   })
 })
 
+describe('OTHERS_STAGGER_MS', () => {
+  test('a burst from others enters 60-80 ms apart', () => {
+    expect(OTHERS_STAGGER_MS).toBeGreaterThanOrEqual(60)
+    expect(OTHERS_STAGGER_MS).toBeLessThanOrEqual(80)
+  })
+})
+
 describe('floatMotion', () => {
   test('a randomised drift within bounds: up, sideways, a slight turn, never from nothing', () => {
     for (const r of [0, 0.25, 0.5, 0.999]) {
@@ -88,7 +96,8 @@ describe('floatMotion', () => {
       expect(Math.abs(motion.turn)).toBeLessThanOrEqual(16)
       expect(motion.duration).toBeGreaterThanOrEqual(1300)
       expect(motion.duration).toBeLessThanOrEqual(1700)
-      expect(motion.startScale).toBeGreaterThanOrEqual(0.6)
+      expect(motion.startScale).toBeGreaterThanOrEqual(0.8)
+      expect(motion.startScale).toBeLessThanOrEqual(0.9)
     }
     expect(floatMotion(() => 0).drift).toBeLessThan(0)
     expect(floatMotion(() => 0.999).drift).toBeGreaterThan(0)

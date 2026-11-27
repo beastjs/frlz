@@ -8,21 +8,21 @@ module
     className?: string
   }
 
-  // 44 px targets. Press feedback: 150 ms scale to 0.94 on the strong ease-out (a small,
-  // round target reads a little more press than 0.97) plus the surface tint; reduced
-  // motion keeps the tint only. While the bucket is empty the bar dims (150 ms opacity):
+  // 44 px targets. Press feedback: 150 ms scale to 0.96 on the strong ease-out plus the
+  // surface tint; reduced motion keeps the tint only. While the bucket is empty the bar dims (150 ms opacity):
   // the subtle "not now", instead of a toast per tap.
-  const PILL_CLASS = 'relative inline-flex h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-3 text-sm outline-none [-webkit-touch-callout:none] touch-manipulation transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.94] active:bg-surface-2 motion-reduce:active:scale-100'
+  const PILL_CLASS = 'relative inline-flex h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-3 text-sm outline-none [-webkit-touch-callout:none] touch-manipulation transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.96] active:bg-surface-2 motion-reduce:active:scale-100'
   const EMOJI_CLASS = 'text-[20px] leading-none'
   const COUNT_CLASS = 'min-w-[1ch] text-xs font-medium tabular-nums text-muted-foreground'
+  const WHOLE = new Intl.NumberFormat('en-US')
 
-import { useEffect, useMemo, useRef, useState } from 'octane'
+import { useEffect, useId, useMemo, useRef, useState } from 'octane'
 import { api } from '../../../convex/_generated/api'
 import Link from '@/components/ui/Link.btsx'
 import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQueryState } from '@/lib/convex/hooks'
 import { activeFloats, clearFloats, floatsAllowed, spawnFloat } from '@/lib/live/floats'
-import { createTapBucket, floatsToSpawn, LIVE_REACTIONS, NO_TOTALS, reconcileTotals, shownTotals, TAP_COOLDOWN_SPOKEN, tapFailure } from '@/lib/live/reactions'
+import { createTapBucket, floatsToSpawn, LIVE_REACTIONS, NO_TOTALS, OTHERS_STAGGER_MS, reconcileTotals, shownTotals, TAP_COOLDOWN_SPOKEN, tapFailure } from '@/lib/live/reactions'
 import { compactCount } from '@/lib/live/viewer'
 import { useRoute } from '@/lib/router'
 import { cn } from '@/lib/utils'
@@ -32,7 +32,8 @@ import { cn } from '@/lib/utils'
 // (reactions.liveTotals, minus your taps still on their way). The counts include your
 // taps at once. A local copy of the server's bucket (5 a second) answers a sixth tap
 // right away: no float, no request, the bar dims until a tap is back, and the live
-// region says so once. Signed out, the pills lead to sign in. Under reduced motion
+// region says so once per pause. Each pill's name stays "Send love"; its count is the
+// description (aria-describedby), so a changing total never renames it. Signed out, the pills lead to sign in. Under reduced motion
 // nothing floats: the counts tick instead. Until the totals first load the pills can't
 // be pressed: a tap then couldn't be told apart from the totals. Floats:
 // src/lib/live/floats.ts.
@@ -53,6 +54,7 @@ setup
   const [spoken, setSpoken] = useState('')
   const cooling = coolingUntil > 0
   const shown = shownTotals(totals ?? NO_TOTALS, pending)
+  const countId = useId()
 
   const keepPending = (next: LiveTotals) => {
     pendingRef.current = next
@@ -85,7 +87,7 @@ setup
     if (before === null) return
     const { others, pending: left } = reconcileTotals(before, totals, pendingRef.current)
     keepPending(left)
-    float(floatsToSpawn({ active: activeFloats(layerRef.current), own: null, others }), 110)
+    float(floatsToSpawn({ active: activeFloats(layerRef.current), own: null, others }), OTHERS_STAGGER_MS)
   }, [totals])
 
   // Turning reduced motion on mid-broadcast stops what's floating.
@@ -99,10 +101,23 @@ setup
     return () => query.removeEventListener('change', stop)
   }, [])
 
-  // The dim lifts when a tap is back.
+  // A tab that hides drops what's floating: it would only finish unseen, or stall.
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') clearFloats(layerRef.current)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // The dim lifts when a tap is back, and the message clears so a later pause is said again.
   useEffect(() => {
     if (coolingUntil === 0) return
-    const timer = setTimeout(() => setCoolingUntil(0), Math.max(0, coolingUntil - Date.now()))
+    const timer = setTimeout(() => {
+      setCoolingUntil(0)
+      setSpoken('')
+    }, Math.max(0, coolingUntil - Date.now()))
     return () => clearTimeout(timer)
   }, [coolingUntil])
 
@@ -140,13 +155,15 @@ if totals !== null
           button(
             ~ type='button'
             ~ disabled={totals === undefined}
-            ~ aria-label={`${reaction.label}, ${shown[reaction.type]} so far`}
+            ~ aria-label={reaction.label}
+            ~ aria-describedby={`${countId}-${reaction.type}`}
             ~ className={cn(PILL_CLASS, cooling && 'opacity-50')}
             ~ onClick={() => tap(reaction.type)}
             ~ )
             span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}
             if shown[reaction.type] > 0
               span(aria-hidden={true} className={COUNT_CLASS}) #{compactCount(shown[reaction.type])}
+            span(id={`${countId}-${reaction.type}`} className='sr-only') #{`${WHOLE.format(shown[reaction.type])} so far`}
         else
           Link(href={signIn} aria-label={`Sign in to ${reaction.label.toLowerCase()}`} className={PILL_CLASS})
             span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}

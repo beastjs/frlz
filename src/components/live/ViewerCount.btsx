@@ -17,10 +17,11 @@ module
   } as const
 
 import Icon from '@/lib/icons/Icon.btsx'
-import { compactCount, peakViewersLabel, viewerCountSpoken } from '@/lib/live/viewer'
+import { audienceCount, peakViewersLabel, viewerCountSpoken } from '@/lib/live/viewer'
 import { cn } from '@/lib/utils'
 
-// How many are watching: an eye and a compact number (1.2K). Tabular figures, so a
+// How many are watching: an eye and a compact number (1.2K; 5K+ over the server's
+// counting cap). Tabular figures, so a
 // changing count doesn't nudge what's next to it. It is not a live region: the number
 // moves every ~10 s and reading each one out would drown everything else. A screen
 // reader gets the whole number ("1,240 people watching") when it reaches it.
@@ -32,7 +33,7 @@ setup
 if count > 0 || !hideZero
   span(className={cn('inline-flex items-center gap-1 whitespace-nowrap tabular-nums', TONES[tone], className)})
     Icon(name='eye' size={tone === 'overlay' ? 12 : 14})
-    span(aria-hidden={true}) #{`${compactCount(count)} watching`}
+    span(aria-hidden={true}) #{`${audienceCount(count)} watching`}
     if peakShown
-      span(aria-hidden={true} className='opacity-70') #{` · peak ${compactCount(peak ?? 0)}`}
+      span(aria-hidden={true} className='opacity-70') #{` · peak ${audienceCount(peak ?? 0)}`}
     span(className='sr-only') #{peakShown ? `${viewerCountSpoken(count)}. ${peakViewersLabel(peak ?? 0)}.` : viewerCountSpoken(count)}

@@ -3,7 +3,8 @@
 // live.heartbeat on mount, every 10 s and when the tab becomes visible again, and
 // live.leave on unmount and on `pagehide` (best effort). A page restored from the
 // back/forward cache starts again. Signing in or out restarts it, as the server then
-// counts this tab as someone else.
+// counts this tab as someone else. A background tab the browser throttles may miss beats,
+// drop out of the count for a while and rejoin when it beats again (accepted).
 import { useEffect } from 'octane'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'

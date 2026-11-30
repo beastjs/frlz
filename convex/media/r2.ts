@@ -3,7 +3,7 @@
 // URLs are signed locally (no request to R2). Signed URLs expire, so queries never
 // return one: they return the stable /img/<assetId> route (media/serve.ts), which signs
 // a fresh read URL on every request.
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { R2 } from "@convex-dev/r2";
 import { components } from "../_generated/api";
@@ -12,7 +12,7 @@ import type { ImageContentType } from "./rules";
 const ENV_NAMES = ["R2_BUCKET", "R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"] as const;
 
 /** How long the browser has to start its PUT. */
-const UPLOAD_URL_TTL_S = 10 * 60;
+export const IMAGE_UPLOAD_TTL_MS = 10 * 60_000;
 /** How long the URL /img/<assetId> redirects to stays valid. */
 const READ_URL_TTL_S = 60 * 60;
 
@@ -38,7 +38,7 @@ export async function signImageUpload(key: string, contentType: ImageContentType
   return await getSignedUrl(
     client,
     new PutObjectCommand({ Bucket: config.bucket, Key: key, ContentType: contentType, ContentLength: size }),
-    { expiresIn: UPLOAD_URL_TTL_S, signableHeaders: new Set(["content-type", "content-length"]) },
+    { expiresIn: IMAGE_UPLOAD_TTL_MS / 1000, signableHeaders: new Set(["content-type", "content-length"]) },
   );
 }
 
@@ -48,4 +48,9 @@ export async function signImageRead(key: string): Promise<string> {
   return await getSignedUrl(client, new GetObjectCommand({ Bucket: config.bucket, Key: key }), {
     expiresIn: READ_URL_TTL_S,
   });
+}
+
+export async function deleteImageObject(key: string): Promise<void> {
+  const { client, config } = r2();
+  await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
 }

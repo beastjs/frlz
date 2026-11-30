@@ -75,7 +75,11 @@ export const servableImage = internalQuery({
   handler: async (ctx, args): Promise<ServableImage | null> => {
     const assetId = ctx.db.normalizeId("media_assets", args.assetId);
     if (assetId === null) return null;
-    const key = servableImageKey(await ctx.db.get("media_assets", assetId));
+    const asset = await ctx.db.get("media_assets", assetId);
+    if (asset === null) return null;
+    const owner = await ctx.db.get("users", asset.ownerId);
+    if (owner === null || owner.status === "deleted") return null;
+    const key = servableImageKey(asset);
     if (key === null) return null;
     // An avatar or cover, or a public broadcast's thumbnail: anyone (media/publicImage.ts,
     // the one rule chat's copied avatar IDs also use).
@@ -128,7 +132,11 @@ export const createVideoUpload = action({
       await ctx.runMutation(internal.media.video.abandonVideoAsset, { assetId });
       throw error;
     }
-    await ctx.runMutation(internal.media.video.recordVideoUpload, { assetId, uploadId: upload.uploadId, mirror: upload.mirror });
+    const recorded = await ctx.runMutation(internal.media.video.recordVideoUpload, { assetId, uploadId: upload.uploadId, mirror: upload.mirror });
+    if (!recorded) {
+      await ctx.runAction(internal.live.providers.mux.client.cancelDirectUpload, { uploadId: upload.uploadId });
+      return fail("UNAUTHENTICATED");
+    }
     return { assetId, uploadUrl: upload.uploadUrl };
   },
 });

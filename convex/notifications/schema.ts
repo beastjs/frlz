@@ -27,6 +27,10 @@ export const notificationsTables = {
     createdAt: v.number(),
   })
     .index("by_user_and_created", ["userId", "createdAt"])
+    .index("by_actor", ["actorId"])
+    .index("by_post", ["postId"])
+    .index("by_comment", ["commentId"])
+    .index("by_session", ["sessionId"])
     // Unread rows are `eq("readAt", undefined)`, oldest first.
     .index("by_user_unread", ["userId", "readAt"])
     .index("by_user_type_actor_target", ["userId", "type", "actorId", "targetKey"]),

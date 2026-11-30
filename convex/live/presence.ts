@@ -127,6 +127,13 @@ export const viewerPresence = {
     await presence.removeRoom(ctx, sessionId);
     return true;
   },
+
+  /** Removes a deleted account's presence across rooms, including offline entries. */
+  async clearUser(ctx: MutationCtx, userId: Id<"users">, limit: number): Promise<boolean> {
+    const rooms = await presence.listUser(ctx, userId, false, limit);
+    for (const room of rooms) await presence.removeRoomUser(ctx, room.roomId, userId);
+    return rooms.length < limit;
+  },
 };
 
 /**

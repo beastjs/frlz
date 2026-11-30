@@ -11,5 +11,6 @@ export const bookmarksTables = {
     createdAt: v.number(),
   })
     .index("by_user_and_created", ["userId", "createdAt"])
+    .index("by_post", ["postId"])
     .index("by_user_and_post", ["userId", "postId"]),
 };

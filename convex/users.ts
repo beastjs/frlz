@@ -1,7 +1,8 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { hasBlocked } from "./lib/visibility";
 import { isSessionThumbnail } from "./live/thumbnails";
@@ -9,6 +10,8 @@ import { requireOwnReadyImage } from "./media/assets";
 import { validateBio, validateDisplayName, validateWebsite } from "./profiles/fields";
 import type { ProfileView } from "./profiles/types";
 import { profileForUser, profileForUsername, searchTextFor, toProfileView } from "./profiles/view";
+import { identityFingerprint } from "./users/identity";
+import { setUserStatus } from "./users/status";
 
 /** `profile` is null until the user claims a username (the app then shows onboarding). */
 export type MeResult = { user: Doc<"users">; profile: ProfileView | null } | null;
@@ -126,6 +129,10 @@ export const ensureCurrent = mutation({
       }
       return existing._id;
     }
+    const fingerprint = await identityFingerprint(identity.tokenIdentifier);
+    const deleted = await ctx.db.query("deleted_identities")
+      .withIndex("by_fingerprint", (q) => q.eq("fingerprint", fingerprint)).unique();
+    if (deleted !== null) return fail("UNAUTHENTICATED");
     return await ctx.db.insert("users", {
       tokenIdentifier: identity.tokenIdentifier,
       firebaseUid: identity.subject,
@@ -135,5 +142,21 @@ export const ensureCurrent = mutation({
       verified: false,
       createdAt: Date.now(),
     });
+  },
+});
+
+/** The caller confirms their current username. Public reads stop as soon as this commits. */
+export const requestDeletion = mutation({
+  args: { username: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { username }) => {
+    const user = await requireSignedIn(ctx);
+    const profile = await profileForUser(ctx, user._id);
+    if (profile === null || username !== profile.username) {
+      return fail("VALIDATION", "Enter your current username to confirm.");
+    }
+    await setUserStatus(ctx, user._id, "deleted");
+    await ctx.scheduler.runAfter(0, internal.users.deletion.purge, { userId: user._id });
+    return null;
   },
 });

@@ -78,6 +78,7 @@ export const postsTables = {
     createdAt: v.number(),
   })
     .index("by_user", ["userId"])
+    .index("by_author", ["authorId"])
     // A post's own mentions are `eq("commentId", undefined)`.
     .index("by_post_and_comment", ["postId", "commentId"])
     .index("by_comment", ["commentId"]),

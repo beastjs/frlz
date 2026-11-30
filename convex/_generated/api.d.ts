@@ -122,6 +122,11 @@ import type * as search_people from "../search/people.js";
 import type * as search_query from "../search/query.js";
 import type * as settings from "../settings.js";
 import type * as users from "../users.js";
+import type * as users_deletion from "../users/deletion.js";
+import type * as users_deletionProvider from "../users/deletionProvider.js";
+import type * as users_deletionRows from "../users/deletionRows.js";
+import type * as users_deletionTargets from "../users/deletionTargets.js";
+import type * as users_identity from "../users/identity.js";
 import type * as users_status from "../users/status.js";
 
 import type {
@@ -245,6 +250,11 @@ declare const fullApi: ApiFromModules<{
   "search/query": typeof search_query;
   settings: typeof settings;
   users: typeof users;
+  "users/deletion": typeof users_deletion;
+  "users/deletionProvider": typeof users_deletionProvider;
+  "users/deletionRows": typeof users_deletionRows;
+  "users/deletionTargets": typeof users_deletionTargets;
+  "users/identity": typeof users_identity;
   "users/status": typeof users_status;
 }>;
 
@@ -279,6 +289,7 @@ export declare const components: {
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   feedPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"feedPool">;
   notifyPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"notifyPool">;
+  deletionPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"deletionPool">;
   mux: import("@mux/convex/_generated/component.js").ComponentApi<"mux">;
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
   presence: import("@convex-dev/presence/_generated/component.js").ComponentApi<"presence">;

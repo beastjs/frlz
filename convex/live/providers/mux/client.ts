@@ -22,9 +22,9 @@ const env = (name: string): string | undefined => {
  * up yet" when MUX_TOKEN_ID / MUX_TOKEN_SECRET are missing. The SDK's own logging is off,
  * so no request or response body reaches the function logs.
  */
-export function muxProvider(): StreamingProvider {
+export function createMuxClient(): Mux {
   requireMuxApi();
-  const mux = new Mux({
+  return new Mux({
     tokenId: env("MUX_TOKEN_ID"),
     tokenSecret: env("MUX_TOKEN_SECRET"),
     webhookSecret: env("MUX_WEBHOOK_SECRET") ?? null,
@@ -32,7 +32,10 @@ export function muxProvider(): StreamingProvider {
     jwtPrivateKey: env("MUX_SIGNING_PRIVATE_KEY") ?? null,
     logLevel: "off",
   });
-  return createMuxProvider(mux, { webhookSecret: env("MUX_WEBHOOK_SECRET") });
+}
+
+export function muxProvider(): StreamingProvider {
+  return createMuxProvider(createMuxClient(), { webhookSecret: env("MUX_WEBHOOK_SECRET") });
 }
 
 const vStreamResult = v.object({

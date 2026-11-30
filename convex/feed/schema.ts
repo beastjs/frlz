@@ -15,5 +15,6 @@ export const feedTables = {
   })
     .index("by_user_and_created", ["userId", "createdAt"])
     .index("by_post", ["postId"])
+    .index("by_author", ["authorId"])
     .index("by_user_and_author", ["userId", "authorId"]),
 };

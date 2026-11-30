@@ -26,3 +26,7 @@ export async function enforceRateLimit(ctx: MutationCtx, name: keyof typeof limi
   const limit = await rateLimiter.limit(ctx, name, { key: userId, config });
   if (!limit.ok) fail("RATE_LIMITED", undefined, { retryAfter: limit.retryAfter });
 }
+
+export async function resetUserRateLimits(ctx: MutationCtx, userId: Id<"users">): Promise<void> {
+  for (const name of Object.keys(limits)) await rateLimiter.reset(ctx, name, { key: userId });
+}

@@ -21,4 +21,8 @@ export const usersTables = {
     .index("by_created", ["createdAt"])
     .index("by_status", ["status"])
     .index("by_role_and_status", ["role", "status"]),
+  // A one-way fingerprint blocks old Firebase credentials after their account row is gone.
+  deleted_identities: defineTable({
+    fingerprint: v.string(),
+  }).index("by_fingerprint", ["fingerprint"]),
 };

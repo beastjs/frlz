@@ -43,11 +43,15 @@ export const reserveVideoAsset = internalMutation({
 /** Step 2: Mux made the upload. Records its ID and mirrors it (the URL already stripped). */
 export const recordVideoUpload = internalMutation({
   args: { assetId: v.id("media_assets"), uploadId: v.string(), mirror: v.record(v.string(), v.any()) },
-  returns: v.null(),
-  handler: async (ctx, args): Promise<null> => {
+  returns: v.boolean(),
+  handler: async (ctx, args): Promise<boolean> => {
+    const asset = await ctx.db.get("media_assets", args.assetId);
+    if (asset === null) return false;
+    const owner = await ctx.db.get("users", asset.ownerId);
+    if (owner === null || owner.status === "deleted") return false;
     await ctx.db.patch("media_assets", args.assetId, { muxUploadId: args.uploadId });
     await mirrorSafely(() => mirrorUpload(ctx, args.mirror));
-    return null;
+    return true;
   },
 });
 
@@ -56,7 +60,9 @@ export const abandonVideoAsset = internalMutation({
   args: { assetId: v.id("media_assets") },
   returns: v.null(),
   handler: async (ctx, args): Promise<null> => {
-    await ctx.db.patch("media_assets", args.assetId, { status: "failed" });
+    if (await ctx.db.get("media_assets", args.assetId) !== null) {
+      await ctx.db.patch("media_assets", args.assetId, { status: "failed" });
+    }
     return null;
   },
 });

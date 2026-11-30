@@ -5,16 +5,20 @@ import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import shardedCounter from "@convex-dev/sharded-counter/convex.config.js";
 import workpool from "@convex-dev/workpool/convex.config.js";
 import { defineApp } from "convex/server";
+import { v } from "convex/values";
 
 // Convex components this app mounts. Each one is also registered for tests in
 // convex/test/helpers.testing.ts (`registerComponents`).
-const app = defineApp();
+const app = defineApp({
+  env: { FIREBASE_SERVICE_ACCOUNT: v.optional(v.string()) },
+});
 app.use(r2);
 app.use(shardedCounter);
 // Feed fan-out and cleanup jobs (convex/feed/pool.ts).
 app.use(workpool, { name: "feedPool" });
 // Notification fan-out to a creator's followers when they go live (convex/notifications/pool.ts).
 app.use(workpool, { name: "notifyPool" });
+app.use(workpool, { name: "deletionPool" });
 // A mirror of Mux-side objects (live streams, later uploads and assets). The app's own
 // live tables stay the source of truth. Every write goes through
 // live/providers/mux/sanitize.ts, which strips stream keys first; its queries are never

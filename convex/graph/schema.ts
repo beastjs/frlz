@@ -30,6 +30,7 @@ export const graphTables = {
     blockedId: v.id("users"),
   })
     .index("by_blocker", ["blockerId"])
+    .index("by_blocked", ["blockedId"])
     .index("by_pair", ["blockerId", "blockedId"]),
 
   // Muting only filters the muter's feeds and notifications; it never hides content.
@@ -38,5 +39,6 @@ export const graphTables = {
     mutedId: v.id("users"),
   })
     .index("by_muter", ["muterId"])
+    .index("by_muted", ["mutedId"])
     .index("by_pair", ["muterId", "mutedId"]),
 };

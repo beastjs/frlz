@@ -9,6 +9,8 @@ import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
+import { ACCOUNT_SETTINGS_PATH } from '@/lib/settings/paths'
+import AccountSettingsPage from '@/views/AccountSettingsPage.btsx'
 import AdminPage from '@/views/AdminPage.btsx'
 import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
 import BookmarksPage from '@/views/BookmarksPage.btsx'
@@ -51,6 +53,7 @@ export const routes: readonly RouteDef[] = [
   { path: REQUESTS_PATH, page: FollowRequestsPage, title: 'Follow requests', auth: 'required' },
   { path: '/creator/go-live', page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
+  { path: ACCOUNT_SETTINGS_PATH, page: AccountSettingsPage, title: 'Account settings', auth: 'required' },
   { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },
   { path: '/settings/privacy', page: PrivacySettingsPage, title: 'Privacy', auth: 'required' },
   { path: '/settings/blocked', page: BlockedSettingsPage, title: 'Blocked and muted', auth: 'required' },

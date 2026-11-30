@@ -10,7 +10,7 @@ module
     autoComplete?: string
     autoCapitalize?: 'off' | 'none' | 'sentences' | 'words' | 'characters'
     spellCheck?: boolean
-    inputMode?: 'text' | 'url' | 'email' | 'search'
+    inputMode?: 'text' | 'url' | 'email' | 'search' | 'decimal'
     maxLength?: number
     required?: boolean
     disabled?: boolean

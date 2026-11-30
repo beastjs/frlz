@@ -57,7 +57,7 @@ export const liveTables = {
     description: v.optional(v.string()),
     /** A ready image the creator uploaded (M17: an asset, not a URL). */
     thumbnailAssetId: v.optional(v.id("media_assets")),
-    // M17: `categoryId: v.optional(v.id("categories"))` arrives with Task 22.
+    categoryId: v.optional(v.id("categories")),
     status: vLiveStatus,
     visibility: vVisibility,
     chatMode: vChatMode,
@@ -105,6 +105,10 @@ export const liveTables = {
     .index("by_status_and_started", ["status", "startedAt"])
     .index("by_mux_asset", ["muxAssetId"])
     .index("by_listed_and_viewers", ["listed", "viewerCount"])
+    .index("by_category_and_listed_and_viewers", ["categoryId", "listed", "viewerCount"])
+    .index("by_category_and_status_and_replay_and_visibility_and_ended", [
+      "categoryId", "status", "replayStatus", "visibility", "endedAt",
+    ])
     // /img/ asks whether an image is a restricted session's thumbnail (media.servableImage).
     .index("by_thumbnail", ["thumbnailAssetId"]),
 

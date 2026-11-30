@@ -1,0 +1,76 @@
+module
+  const PAGE_SIZE = 12
+
+import { useEffect } from 'octane'
+import { api } from '../../convex/_generated/api'
+import LiveCard from '@/components/live/LiveCard.btsx'
+import ReplayRow from '@/components/live/ReplayRow.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useNow } from '@/lib/clock'
+import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { setPageTitle } from '@/lib/pageTitle'
+import { useRoute } from '@/lib/router'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+setup
+  const { params } = useRoute()
+  const categories = useQuery(api.categories.list, {})
+  const category = categories?.find((item) => item.slug === params.slug)
+  const args = category === undefined ? 'skip' : { categoryId: category._id }
+  const live = usePaginatedQuery(api.live.listLive, args, { initialNumItems: PAGE_SIZE })
+  const replays = usePaginatedQuery(api.categories.replays, args, { initialNumItems: PAGE_SIZE })
+  const moreLive = useLoadMoreOnScroll(live.status, live.loadMore, PAGE_SIZE)
+  const moreReplays = useLoadMoreOnScroll(replays.status, replays.loadMore, PAGE_SIZE)
+  const liveView = listView(live.status, live.results.length)
+  const replayView = listView(replays.status, replays.results.length)
+  const now = useNow()
+  const title = category?.name
+
+  useEffect(() => {
+    setPageTitle(title === undefined ? null : `${title} · freshpic`)
+    return () => setPageTitle(null)
+  }, [title])
+
+PageHeader(title={title ?? (categories === undefined ? 'Category' : 'Category not found')})
+  Link(href='/live' className={buttonClass('ghost', 'sm')}) All live
+if categories === undefined
+  div(className='grid min-h-36 place-items-center text-muted-foreground')
+    Spinner(label='Loading category')
+elseif category === undefined
+  p(className='px-4 py-10 text-sm text-muted-foreground') This category doesn't exist.
+else
+  fragment
+    section(aria-label='Live now' className='border-b border-border')
+      h2(className='px-4 pt-5 text-base font-semibold') Live now
+      if liveView === 'loading'
+        div(className='grid min-h-24 place-items-center text-muted-foreground')
+          Spinner(label='Loading live streams')
+      elseif liveView === 'empty'
+        p(className='px-4 pb-5 pt-2 text-sm text-muted-foreground') Nobody's live in this category right now.
+      else
+        ul(className='grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2')
+          each card in live.results key card.sessionId
+            li(className='min-w-0')
+              LiveCard(card={card} now={now})
+      div(ref={moreLive} className='flex min-h-px items-center justify-center text-muted-foreground')
+        if live.status === 'loadingMore' && live.results.length > 0
+          Spinner(className='my-3' label='Loading more live streams')
+    section(aria-label='Recent replays' className='pb-12')
+      h2(className='px-4 pb-2 pt-5 text-base font-semibold') Recent replays
+      if replayView === 'loading'
+        div(className='grid min-h-24 place-items-center text-muted-foreground')
+          Spinner(label='Loading replays')
+      elseif replayView === 'empty'
+        p(className='px-4 pb-5 text-sm text-muted-foreground') No replays in this category yet.
+      else
+        ul(className='divide-y divide-border')
+          each replay in replays.results key replay.sessionId
+            li
+              ReplayRow(replay={replay})
+      div(ref={moreReplays} className='flex min-h-px items-center justify-center text-muted-foreground')
+        if replays.status === 'loadingMore' && replays.results.length > 0
+          Spinner(className='my-3' label='Loading more replays')

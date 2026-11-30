@@ -1,5 +1,7 @@
 # Welcome to your Convex functions directory!
 
+After deploying to a new environment, seed the live categories with `bunx convex run categories:seed` targeting that deployment. The command can be rerun without changing existing category IDs.
+
 Write your Convex functions here.
 See https://docs.convex.dev/functions for more.
 

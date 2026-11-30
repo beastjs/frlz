@@ -11,6 +11,7 @@
 import type * as blocks from "../blocks.js";
 import type * as bookmarks from "../bookmarks.js";
 import type * as bookmarks_read from "../bookmarks/read.js";
+import type * as categories from "../categories.js";
 import type * as chat from "../chat.js";
 import type * as chat_rules from "../chat/rules.js";
 import type * as chat_types from "../chat/types.js";
@@ -30,6 +31,7 @@ import type * as follows_types from "../follows/types.js";
 import type * as graph_counters from "../graph/counters.js";
 import type * as graph_follows from "../graph/follows.js";
 import type * as graph_people from "../graph/people.js";
+import type * as hashtags from "../hashtags.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -119,6 +121,7 @@ declare const fullApi: ApiFromModules<{
   blocks: typeof blocks;
   bookmarks: typeof bookmarks;
   "bookmarks/read": typeof bookmarks_read;
+  categories: typeof categories;
   chat: typeof chat;
   "chat/rules": typeof chat_rules;
   "chat/types": typeof chat_types;
@@ -138,6 +141,7 @@ declare const fullApi: ApiFromModules<{
   "graph/counters": typeof graph_counters;
   "graph/follows": typeof graph_follows;
   "graph/people": typeof graph_people;
+  hashtags: typeof hashtags;
   http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/errors": typeof lib_errors;

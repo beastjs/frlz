@@ -26,9 +26,14 @@ function unique(values: Iterable<string>): string[] {
   return [...new Set(values)];
 }
 
+/** The key used for hashtag lookups, with or without the leading #. */
+export function normalizeHashtag(tag: string): string {
+  return tag.trim().replace(/^#/, "").normalize("NFC").toLowerCase();
+}
+
 /** The post's hashtags, lowercased, each once, in the order they first appear. */
 export function extractHashtags(text: string): string[] {
-  return unique(Array.from(text.normalize("NFC").matchAll(HASHTAG), (match) => match[1].toLowerCase()));
+  return unique(Array.from(text.normalize("NFC").matchAll(HASHTAG), (match) => normalizeHashtag(match[1])));
 }
 
 /** The usernames the post mentions, lowercased, each once, in the order they first appear. */
@@ -49,7 +54,7 @@ export function tokenizePostText(text: string): PostTextToken[] {
   const source = text.normalize("NFC");
   const found: { index: number; length: number; token: PostTextToken }[] = [];
   for (const match of source.matchAll(HASHTAG)) {
-    found.push({ index: match.index, length: match[0].length, token: { kind: "hashtag", text: match[0], value: match[1].toLowerCase() } });
+    found.push({ index: match.index, length: match[0].length, token: { kind: "hashtag", text: match[0], value: normalizeHashtag(match[1]) } });
   }
   for (const match of source.matchAll(MENTION)) {
     found.push({ index: match.index, length: match[0].length, token: { kind: "mention", text: match[0], value: match[1].toLowerCase() } });

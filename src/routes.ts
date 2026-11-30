@@ -2,12 +2,14 @@
 // `auth` is read by the sign-in guard (Task 3). `nav` gives a route a navigation item;
 // the shell decides where each item appears (src/components/shell/nav.ts).
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
+import { CATEGORY_ROUTE } from '@/lib/live/categories'
 import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
 import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
 import BookmarksPage from '@/views/BookmarksPage.btsx'
+import CategoryPage from '@/views/CategoryPage.btsx'
 import ExplorePage from '@/views/ExplorePage.btsx'
 import FollowRequestsPage from '@/views/FollowRequestsPage.btsx'
 import FollowsPage from '@/views/FollowsPage.btsx'
@@ -34,6 +36,7 @@ export const routes: readonly RouteDef[] = [
   { path: SEARCH_PATH, page: SearchPage, title: 'Search', auth: 'optional', nav: { label: 'Search', icon: 'search' } },
   { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
   { path: LIVE_SESSION_ROUTE, page: LiveViewerPage, title: 'Live', auth: 'optional' },
+  { path: CATEGORY_ROUTE, page: CategoryPage, title: 'Category', auth: 'optional' },
   { path: '/notifications', page: NotificationsPage, title: 'Notifications', auth: 'required', nav: { label: 'Notifications', icon: 'bell' } },
   { path: '/bookmarks', page: BookmarksPage, title: 'Bookmarks', auth: 'required', nav: { label: 'Bookmarks', icon: 'bookmark' } },
   { path: '/u/:username', page: ProfilePage, title: 'Profile', auth: 'optional', nav: { label: 'Profile', icon: 'user' } },

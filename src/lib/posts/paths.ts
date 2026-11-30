@@ -2,7 +2,6 @@
 import { buildPath } from '../router'
 
 export const POST_ROUTE = '/p/:postId'
-/** The hashtag page. A placeholder until Task 22 fills it. */
 export const HASHTAG_ROUTE = '/tag/:tag'
 
 export function postPath(postId: string): string {

@@ -5,7 +5,7 @@
 // Stream keys (Review Focus 5): never stored in Convex, never returned by a query. Only
 // getStreamKey and resetStreamKey return one, fetched from Mux inside the action, to the
 // channel's creator or an admin. They don't write it, schedule it or log it.
-import { paginationOptsValidator, type PaginationResult } from "convex/server";
+import { paginationOptsValidator, paginationResultValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -14,7 +14,7 @@ import { authorAccessCache, isBlockedEither } from "./lib/visibility";
 import { sessionAccess } from "./live/access";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
-import { vVisibility } from "./lib/validators";
+import { vLiveStatus, vVisibility } from "./lib/validators";
 import { channelOf, lastBroadcastOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
 import { muxApiConfigured, requireMuxApi, requireMuxSigning, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
 import { followSessionVisibility } from "./live/livePosts";
@@ -29,6 +29,7 @@ import { requireOwnReadyImage } from "./media/assets";
 import { isChannelBanned } from "./moderation/bans";
 import { isListedModerator, logAction, requireCreator } from "./moderation/channel";
 import { MODERATORS_MAX } from "./moderation/rules";
+import { vProfileView } from "./profiles/types";
 import { profileForUser } from "./profiles/view";
 
 export { isFinal };
@@ -148,6 +149,10 @@ async function checkThumbnail(ctx: MutationCtx, ownerId: Id<"users">, assetId: I
   if (problem !== null) fail("VALIDATION", problem);
 }
 
+async function checkCategory(ctx: MutationCtx, categoryId: Id<"categories">): Promise<void> {
+  if ((await ctx.db.get("categories", categoryId)) === null) fail("VALIDATION", "Choose an available category.");
+}
+
 /**
  * Prepares the next broadcast on the caller's channel (status `waiting`). `NOT_FOUND`
  * without a channel, `SESSION_ACTIVE` while another session is open. If the last
@@ -158,8 +163,10 @@ export const prepareSession = mutation({
     title: v.string(),
     description: v.optional(v.string()),
     visibility: vVisibility,
+    categoryId: v.optional(v.id("categories")),
     thumbnailAssetId: v.optional(v.id("media_assets")),
   },
+  returns: v.object({ sessionId: v.id("live_stream_sessions") }),
   handler: async (ctx, args): Promise<{ sessionId: Id<"live_stream_sessions"> }> => {
     const user = await requireUser(ctx);
     const stream = await channelOf(ctx, user._id);
@@ -167,6 +174,7 @@ export const prepareSession = mutation({
     if ((await openSessionOf(ctx, user._id)) !== null) return fail("SESSION_ACTIVE");
     const title = cleanTitle(args.title);
     const description = args.description === undefined ? undefined : cleanDescription(args.description);
+    if (args.categoryId !== undefined) await checkCategory(ctx, args.categoryId);
     if (args.thumbnailAssetId !== undefined) await checkThumbnail(ctx, user._id, args.thumbnailAssetId);
 
     const now = Date.now();
@@ -175,6 +183,7 @@ export const prepareSession = mutation({
       creatorId: user._id,
       title,
       ...(description === undefined ? {} : { description }),
+      ...(args.categoryId === undefined ? {} : { categoryId: args.categoryId }),
       ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId }),
       status: "waiting",
       visibility: args.visibility,
@@ -200,8 +209,8 @@ export const prepareSession = mutation({
 
 /**
  * Edits an open session's details. An empty `description` clears it; `thumbnailAssetId:
- * null` removes the thumbnail. A new visibility also applies to the session's announcement
- * post. Creator only; `VALIDATION` once the session has ended.
+ * null` removes the thumbnail, and a null category clears it. A new visibility also
+ * applies to the session's announcement post. Creator only; `VALIDATION` once ended.
  */
 export const updateSession = mutation({
   args: {
@@ -209,14 +218,17 @@ export const updateSession = mutation({
     title: v.optional(v.string()),
     description: v.optional(v.string()),
     visibility: v.optional(vVisibility),
+    categoryId: v.optional(v.union(v.id("categories"), v.null())),
     thumbnailAssetId: v.optional(v.union(v.id("media_assets"), v.null())),
   },
+  returns: v.null(),
   handler: async (ctx, args): Promise<null> => {
     const user = await requireUser(ctx);
     const session = await ctx.db.get("live_stream_sessions", args.sessionId);
     if (session === null) return fail("NOT_FOUND");
     if (session.creatorId !== user._id) return fail("FORBIDDEN");
     if (isFinal(session.status)) return fail("VALIDATION", "This broadcast has ended.");
+    if (args.categoryId != null) await checkCategory(ctx, args.categoryId);
     if (args.thumbnailAssetId !== undefined && args.thumbnailAssetId !== null) {
       await checkThumbnail(ctx, user._id, args.thumbnailAssetId);
     }
@@ -224,6 +236,7 @@ export const updateSession = mutation({
       ...(args.title === undefined ? {} : { title: cleanTitle(args.title) }),
       ...(args.description === undefined ? {} : { description: cleanDescription(args.description) }),
       ...(args.visibility === undefined ? {} : { visibility: args.visibility, listed: isListed(session.status, args.visibility) }),
+      ...(args.categoryId === undefined ? {} : { categoryId: args.categoryId ?? undefined }),
       ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId ?? undefined }),
       updatedAt: Date.now(),
     });
@@ -306,16 +319,26 @@ export const getPlaybackToken = action({
  * follow, a ban) are left out, so a page can come back shorter than asked. Public.
  */
 export const listLive = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: { categoryId: v.optional(v.id("categories")), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(v.object({
+    sessionId: v.id("live_stream_sessions"),
+    title: v.string(),
+    status: vLiveStatus,
+    startedAt: v.union(v.number(), v.null()),
+    viewerCount: v.number(),
+    thumbnailUrl: v.union(v.string(), v.null()),
+    creator: vProfileView,
+  })),
   handler: async (ctx, args): Promise<PaginationResult<LiveCard>> => {
     const viewer = await getCurrentUser(ctx);
     const access = authorAccessCache(ctx, viewer?._id ?? null);
     const now = Date.now();
-    const result = await ctx.db
-      .query("live_stream_sessions")
-      .withIndex("by_listed_and_viewers", (q) => q.eq("listed", true))
-      .order("desc")
-      .paginate(args.paginationOpts);
+    const sessions = ctx.db.query("live_stream_sessions");
+    const { categoryId } = args;
+    const listed = categoryId === undefined
+      ? sessions.withIndex("by_listed_and_viewers", (q) => q.eq("listed", true))
+      : sessions.withIndex("by_category_and_listed_and_viewers", (q) => q.eq("categoryId", categoryId).eq("listed", true));
+    const result = await listed.order("desc").paginate(args.paginationOpts);
     const cards = await Promise.all(
       result.page.map(async (session) =>
         liveCardFor(ctx, viewer, session, await sessionAccess(ctx, viewer, session, { access: await access(session.creatorId), now })),

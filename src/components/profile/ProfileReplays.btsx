@@ -10,12 +10,11 @@ module
   const PAGE_SIZE = 10
 
 import { api } from '../../../convex/_generated/api'
-import Link from '@/components/ui/Link.btsx'
+import ReplayRow from '@/components/live/ReplayRow.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
 import { usePaginatedQuery } from '@/lib/convex/hooks'
 import { listView } from '@/lib/listView'
-import { broadcastDuration, watchPath } from '@/lib/live/status'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 
 // The profile's Replays tab: finished broadcasts with a ready replay you may watch
@@ -27,7 +26,6 @@ setup
   const replays = usePaginatedQuery(api.live.listReplays, { userId }, { initialNumItems: PAGE_SIZE })
   const sentinelRef = useLoadMoreOnScroll(replays.status, replays.loadMore, PAGE_SIZE)
   const view = listView(replays.status, replays.results.length)
-  const dateOf = (at: number | null) => (at === null ? null : new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))
 
 fragment
   if view === 'loading'
@@ -42,19 +40,7 @@ fragment
     ul(aria-label='Replays' className='divide-y divide-border')
       each replay in replays.results key replay.sessionId
         li
-          Link(href={watchPath(replay.sessionId)} className='flex items-center gap-3 px-4 py-3 outline-none transition-colors duration-150 ease-[ease] hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
-            div(className='relative aspect-video w-32 shrink-0 overflow-hidden rounded-sm border border-border bg-surface sm:w-40')
-              if replay.thumbnailUrl
-                img(src={replay.thumbnailUrl} alt='' loading='lazy' className='size-full object-cover')
-              else
-                div(className='grid size-full place-items-center bg-gradient-to-br from-surface-2 via-surface to-background text-muted-foreground')
-                  Icon(name='video' size={20})
-              if broadcastDuration(replay.startedAt, replay.endedAt)
-                span(className='absolute bottom-1 right-1 rounded-sm bg-black/70 px-1 text-2xs font-medium text-white') #{broadcastDuration(replay.startedAt, replay.endedAt)}
-            div(className='min-w-0')
-              p(className='line-clamp-2 break-words text-sm font-semibold leading-5') #{replay.title}
-              if dateOf(replay.startedAt)
-                p(className='mt-0.5 text-xs text-muted-foreground') #{`Streamed ${dateOf(replay.startedAt)}`}
+          ReplayRow(replay={replay})
   div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
     if replays.status === 'loadingMore' && replays.results.length > 0
       Spinner(size={16})

@@ -65,6 +65,7 @@ export async function toSessionView(ctx: QueryCtx, session: Doc<"live_stream_ses
     title: session.title,
     description: session.description ?? null,
     visibility: session.visibility,
+    ...(session.categoryId === undefined ? {} : { categoryId: session.categoryId }),
     status: session.status,
     encoderDropped: session.status === "connecting" && session.lastEvent === "disconnected",
     thumbnailAssetId: session.thumbnailAssetId ?? null,

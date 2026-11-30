@@ -1,9 +1,42 @@
-import PlaceholderPage from './PlaceholderPage.btsx'
-import { useRoute } from '@/lib/router'
+module
+  const PAGE_SIZE = 20
 
-// /tag/:tag — where a post's #hashtags link. Its posts arrive with Task 22.
+import { useEffect } from 'octane'
+import { api } from '../../convex/_generated/api'
+import { normalizeHashtag } from '../../convex/posts/parse'
+import PostCard from '@/components/posts/PostCard.btsx'
+import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { setPageTitle } from '@/lib/pageTitle'
+import { useRoute } from '@/lib/router'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
 setup
   const { params } = useRoute()
-  const tag = params.tag ?? ''
+  const tag = normalizeHashtag(params.tag ?? '')
+  const title = tag === '' ? 'Hashtag' : `#${tag}`
+  const posts = usePaginatedQuery(api.hashtags.posts, { tag }, { initialNumItems: PAGE_SIZE })
+  const sentinel = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
+  const view = listView(posts.status, posts.results.length)
 
-PlaceholderPage(title={`#${tag}`} icon='search' message={`Posts tagged #${tag} will show up here.`})
+  useEffect(() => {
+    setPageTitle(`${title} · freshpic`)
+    return () => setPageTitle(null)
+  }, [title])
+
+PageHeader(title={title})
+if view === 'loading'
+  PostSkeleton(count={3})
+elseif view === 'empty'
+  p(className='px-4 py-10 text-sm text-muted-foreground') No posts to show for this hashtag.
+else
+  ul(aria-label={`Posts tagged ${title}`})
+    each post in posts.results key post.postId
+      li
+        PostCard(post={post})
+div(ref={sentinel} className='flex h-16 items-center justify-center text-muted-foreground')
+  if posts.status === 'loadingMore' && posts.results.length > 0
+    Spinner(label='Loading more posts')

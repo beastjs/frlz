@@ -1,5 +1,6 @@
 // How a broadcast's state reads: the status pill on the Go Live page and live post cards,
 // the hint under it, and the line a live announcement or replay card shows. Pure.
+import type { Id } from '../../../convex/_generated/dataModel'
 import type { LiveStatus, PostType, PostVisibility } from '../../../convex/lib/validators'
 import type { ReplayStatus } from '../../../convex/live/schema'
 import type { LivePostInfo } from '../../../convex/posts/types'
@@ -125,11 +126,23 @@ export function closedBeforeLive(session: Pick<StatusSession, 'status' | 'endedR
  * What the Prepare form starts with: the details of a broadcast that closed before it went
  * live, so trying again takes one click. Null otherwise (the form starts empty).
  */
+export interface PrepareDefaults {
+  title: string
+  description: string
+  visibility: PostVisibility
+  categoryId?: Id<'categories'>
+}
+
 export function prepareDefaults(
-  last: (Pick<StatusSession, 'status' | 'endedReason'> & { title: string; description: string | null; visibility: PostVisibility }) | null,
-): { title: string; description: string; visibility: PostVisibility } | null {
+  last: (Pick<StatusSession, 'status' | 'endedReason'> & Omit<PrepareDefaults, 'description'> & { description: string | null }) | null,
+): PrepareDefaults | null {
   if (last === null || !closedBeforeLive(last)) return null
-  return { title: last.title, description: last.description ?? '', visibility: last.visibility }
+  return {
+    title: last.title,
+    description: last.description ?? '',
+    visibility: last.visibility,
+    ...(last.categoryId === undefined ? {} : { categoryId: last.categoryId }),
+  }
 }
 
 /** What the Go Live page's status says: about the open session, else the last broadcast. */

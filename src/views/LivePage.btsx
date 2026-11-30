@@ -9,20 +9,28 @@ import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import Icon from '@/lib/icons/Icon.btsx'
 import { useNow } from '@/lib/clock'
-import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { usePaginatedQuery, useQueryState } from '@/lib/convex/hooks'
 import { listView } from '@/lib/listView'
+import { categoryPath } from '@/lib/live/categories'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 
 // /live — what's live right now (live.listLive): public broadcasts on air, most watched
 // first, leaving out creators you can't see. Live, so a stream that starts or ends
 // appears or leaves without a reload. One column on a phone, two from `sm`.
 setup
+  const { value: categories } = useQueryState(api.categories.list, {})
   const streams = usePaginatedQuery(api.live.listLive, {}, { initialNumItems: PAGE_SIZE })
   const sentinelRef = useLoadMoreOnScroll(streams.status, streams.loadMore, PAGE_SIZE)
   const view = listView(streams.status, streams.results.length)
   const now = useNow()
 
 PageHeader(title='Live')
+if categories && categories.length > 0
+  nav(aria-label='Live categories' className='border-b border-border px-4 py-3')
+    ul(className='flex flex-wrap gap-2')
+      each category in categories key category._id
+        li
+          Link(href={categoryPath(category.slug)} className='inline-flex min-h-10 items-center rounded-sm border border-border bg-surface px-3 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent') #{category.name}
 if view === 'loading'
   div(aria-busy={true} aria-label='Loading live streams' className='grid gap-x-4 gap-y-6 p-4 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0 sm:grid-cols-2')
     each item in [0, 1, 2, 3] key item

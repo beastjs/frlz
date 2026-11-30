@@ -12,6 +12,7 @@ export interface SessionView {
   title: string;
   description: string | null;
   visibility: PostVisibility;
+  categoryId?: Id<"categories">;
   status: LiveStatus;
   /** Connecting, but the encoder dropped before Mux went live (it ends unless OBS reconnects). */
   encoderDropped: boolean;

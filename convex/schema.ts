@@ -2,6 +2,7 @@ import { defineSchema } from "convex/server";
 import { bookmarksTables } from "./bookmarks/schema";
 import { chatTables } from "./chat/schema";
 import { commentsTables } from "./comments/schema";
+import { discoveryTables } from "./discovery/schema";
 import { feedTables } from "./feed/schema";
 import { graphTables } from "./graph/schema";
 import { infraTables } from "./infra/schema";
@@ -25,6 +26,7 @@ export default defineSchema({
   ...reactionsTables,
   ...bookmarksTables,
   ...commentsTables,
+  ...discoveryTables,
   ...liveTables,
   ...chatTables,
   ...moderationTables,

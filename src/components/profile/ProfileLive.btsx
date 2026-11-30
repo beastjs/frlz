@@ -8,6 +8,7 @@ module
   }
 
 import { api } from '../../../convex/_generated/api'
+import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import StatusPill from '@/components/live/StatusPill.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
@@ -28,7 +29,7 @@ setup
   const now = useNow()
 
 if live === undefined
-  div(aria-busy={true} aria-label='Loading' className='min-h-40')
+  LiveSkeleton(count={1})
 elseif live === null
   div(className='flex flex-col items-center px-6 py-16 text-center')
     div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')

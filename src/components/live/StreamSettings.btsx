@@ -133,14 +133,14 @@ section(aria-labelledby={`${id}-title`} className='rounded-md border border-bord
           span(aria-hidden={true}) #{MASKED_KEY}
           span(className='sr-only') Hidden
       div(className='flex flex-wrap gap-2')
-        Button(variant='secondary' size='sm' pending={busy === 'reveal'} onClick={toggleReveal} aria-label={revealed ? 'Hide stream key' : 'Reveal stream key'})
+        Button(variant='secondary' size='sm' className='max-sm:min-h-11' pending={busy === 'reveal'} onClick={toggleReveal} aria-label={revealed ? 'Hide stream key' : 'Reveal stream key'})
           if busy !== 'reveal'
             Icon(name={revealed ? 'eye-off' : 'eye'} size={14})
           span(className='grid text-left')
             span(className={['col-start-1 row-start-1', revealed ? 'invisible' : '']}) Reveal
             span(className={['col-start-1 row-start-1', revealed ? '' : 'invisible']}) Hide
         CopyButton(what='stream key' getText={copyKey})
-        Button(variant='ghost' size='sm' onClick={() => setConfirmOpen(true)} aria-label='Reset stream key')
+        Button(variant='ghost' size='sm' className='max-sm:min-h-11' onClick={() => setConfirmOpen(true)} aria-label='Reset stream key')
           Icon(name='rotate-ccw' size={14})
           | Reset
     p(id={ids.keyHint} className='flex items-start gap-1.5 text-[13px] leading-5 text-muted-foreground')

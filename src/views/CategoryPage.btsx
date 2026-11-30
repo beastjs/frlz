@@ -4,7 +4,9 @@ module
 import { useEffect } from 'octane'
 import { api } from '../../convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
+import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import ReplayRow from '@/components/live/ReplayRow.btsx'
+import ReplaySkeleton from '@/components/live/ReplaySkeleton.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
@@ -47,8 +49,7 @@ else
     section(aria-label='Live now' className='border-b border-border')
       h2(className='px-4 pt-5 text-base font-semibold') Live now
       if liveView === 'loading'
-        div(className='grid min-h-24 place-items-center text-muted-foreground')
-          Spinner(label='Loading live streams')
+        LiveSkeleton
       elseif liveView === 'empty'
         p(className='px-4 pb-5 pt-2 text-sm text-muted-foreground') Nobody's live in this category right now.
       else
@@ -62,8 +63,7 @@ else
     section(aria-label='Recent replays' className='pb-12')
       h2(className='px-4 pb-2 pt-5 text-base font-semibold') Recent replays
       if replayView === 'loading'
-        div(className='grid min-h-24 place-items-center text-muted-foreground')
-          Spinner(label='Loading replays')
+        ReplaySkeleton
       elseif replayView === 'empty'
         p(className='px-4 pb-5 text-sm text-muted-foreground') No replays in this category yet.
       else

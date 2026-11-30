@@ -1,7 +1,6 @@
 import FollowingFeed from '@/components/feed/FollowingFeed.btsx'
-import PageHeader from '@/components/shell/PageHeader.btsx'
 
 // / — Home, signed in: the Following feed.
 fragment
-  // PageHeader(title='Home')
+  h1(tabIndex={-1} className='sr-only outline-none') Home
   FollowingFeed

@@ -5,10 +5,10 @@ module
 
 import { api } from '../../convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
+import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import PostCard from '@/components/posts/PostCard.btsx'
 import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
 import PersonResult from '@/components/search/PersonResult.btsx'
-import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
@@ -29,7 +29,7 @@ setup
   const postView = listView(posts.status, posts.results.length)
   const now = useNow()
 
-// PageHeader(title='Explore')
+h1(tabIndex={-1} className='sr-only outline-none') Explore
 nav(aria-label='Explore sections' className='flex border-b border-border px-2 sm:px-4')
   each item in EXPLORE_TABS key item.id
     Link(
@@ -55,8 +55,7 @@ switch tab
   case 'live'
     section(aria-label='Trending live')
       if streams === undefined
-        div(className={LOADING_CLASS})
-          Spinner(label='Loading live streams')
+        LiveSkeleton
       elseif streams.length === 0
         p(className={EMPTY_CLASS}) Nobody is streaming publicly right now.
       else

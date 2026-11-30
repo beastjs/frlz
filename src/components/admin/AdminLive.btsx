@@ -38,11 +38,11 @@ section(aria-label='Live monitoring')
   elseif streams.length === 0
     p(className='rounded-md border border-border p-5 text-sm text-muted-foreground') No broadcasts are on air.
   else
-    ul(className='grid gap-3')
+    ul(className='grid grid-cols-1 gap-3')
       each stream in streams key stream.sessionId
         li(className='flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface p-4')
           div(className='min-w-0')
-            h3(className='break-words text-sm font-semibold') #{stream.title}
+            h3(className='text-sm font-semibold [overflow-wrap:anywhere]') #{stream.title}
             p(className='mt-1 text-xs text-muted-foreground') #{stream.creator ? `@${stream.creator} · ` : ''}#{stream.status} · #{stream.visibility} · #{stream.viewers} watching
           if admin
             div(className='flex flex-wrap items-center gap-3')

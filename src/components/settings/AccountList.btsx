@@ -57,27 +57,26 @@ section(aria-label={title} className='border-b border-border pb-2 pt-5')
         div(className='flex-1')
           div(className='h-4 w-32 rounded-sm bg-surface-2')
           div(className='mt-1.5 h-3 w-20 rounded-sm bg-surface-2')
-  elseif items.length === 0
+  elseif items.length === 0 && status === 'exhausted'
     p(className='px-4 py-6 text-sm text-muted-foreground') #{emptyText}
-  else
-    fragment
-      ul(className='mt-2')
-        each profile in items key profile.userId
-          li(className={LEAVING_ROW_CLASS} data-leaving={leaving.includes(profile.userId) || undefined})
-            div(className='min-h-0 overflow-hidden')
-              div(className='flex items-center gap-3 px-4 py-3')
-                Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})
-                div(className='min-w-0 flex-1')
-                  p(className='truncate text-sm font-medium') #{profile.displayName}
-                  p(className='truncate text-[13px] text-muted-foreground') #{`@${profile.username}`}
-                Button(
-                  ~ variant='secondary'
-                  ~ size='sm'
-                  ~ disabled={leaving.includes(profile.userId)}
-                  ~ aria-label={`${actionLabel} @${profile.username}`}
-                  ~ onClick={run(profile)}
-                  ~ )
-                  | #{actionLabel}
-      if status === 'canLoadMore' || status === 'loadingMore'
-        div(className='px-4 py-2')
-          Button(variant='ghost' size='sm' pending={status === 'loadingMore'} onClick={onLoadMore}) Show more
+  elseif items.length > 0
+    ul(className='mt-2')
+      each profile in items key profile.userId
+        li(className={LEAVING_ROW_CLASS} data-leaving={leaving.includes(profile.userId) || undefined})
+          div(className='min-h-0 overflow-hidden')
+            div(className='flex items-center gap-3 px-4 py-3')
+              Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})
+              div(className='min-w-0 flex-1')
+                p(className='truncate text-sm font-medium') #{profile.displayName}
+                p(className='truncate text-[13px] text-muted-foreground') #{`@${profile.username}`}
+              Button(
+                ~ variant='secondary'
+                ~ size='sm'
+                ~ disabled={leaving.includes(profile.userId)}
+                ~ aria-label={`${actionLabel} @${profile.username}`}
+                ~ onClick={run(profile)}
+                ~ )
+                | #{actionLabel}
+  if status === 'canLoadMore' || status === 'loadingMore'
+    div(className='px-4 py-2')
+      Button(variant='ghost' size='sm' pending={status === 'loadingMore'} onClick={onLoadMore}) Show more

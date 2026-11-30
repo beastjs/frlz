@@ -3,6 +3,7 @@ module
 
 import { api } from '../../convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
+import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
@@ -18,29 +19,23 @@ import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 // first, leaving out creators you can't see. Live, so a stream that starts or ends
 // appears or leaves without a reload. One column on a phone, two from `sm`.
 setup
-  const { value: categories } = useQueryState(api.categories.list, {})
+  const { value: categories, error: categoriesError } = useQueryState(api.categories.list, {})
   const streams = usePaginatedQuery(api.live.listLive, {}, { initialNumItems: PAGE_SIZE })
   const sentinelRef = useLoadMoreOnScroll(streams.status, streams.loadMore, PAGE_SIZE)
   const view = listView(streams.status, streams.results.length)
   const now = useNow()
 
 PageHeader(title='Live')
-if categories && categories.length > 0
+if categories === undefined && categoriesError !== null
+  p(role='status' className='border-b border-border px-4 py-3 text-sm text-muted-foreground') Live categories couldn't load.
+elseif categories && categories.length > 0
   nav(aria-label='Live categories' className='border-b border-border px-4 py-3')
     ul(className='flex flex-wrap gap-2')
       each category in categories key category._id
         li
           Link(href={categoryPath(category.slug)} className='inline-flex min-h-10 items-center rounded-sm border border-border bg-surface px-3 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent') #{category.name}
 if view === 'loading'
-  div(aria-busy={true} aria-label='Loading live streams' className='grid gap-x-4 gap-y-6 p-4 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0 sm:grid-cols-2')
-    each item in [0, 1, 2, 3] key item
-      div(className='motion-safe:animate-pulse')
-        div(className='aspect-video rounded-md bg-surface-2')
-        div(className='mt-2.5 flex gap-2.5')
-          div(className='size-8 shrink-0 rounded-full bg-surface-2')
-          div(className='flex-1')
-            div(className='h-4 w-3/4 rounded-sm bg-surface-2')
-            div(className='mt-1.5 h-3 w-1/3 rounded-sm bg-surface-2')
+  LiveSkeleton(count={4})
 elseif view === 'empty'
   section(className='flex flex-col items-center px-6 py-20 text-center')
     div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')

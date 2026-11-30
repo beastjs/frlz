@@ -8,9 +8,9 @@ import Icon from '@/lib/icons/Icon.btsx'
 import ProfileHeader from '@/components/profile/ProfileHeader.btsx'
 import ProfileSkeleton from '@/components/profile/ProfileSkeleton.btsx'
 import ProfileTabs from '@/components/profile/ProfileTabs.btsx'
-import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQuery } from '@/lib/convex/hooks'
@@ -62,11 +62,11 @@ setup
 
 if profile === undefined
   fragment
-    // PageHeader(title={`@${username}`})
+    h1(tabIndex={-1} className='sr-only outline-none') #{`@${username}`}
     ProfileSkeleton
 elseif profile === null
   fragment
-    // PageHeader(title='Profile')
+    h1(tabIndex={-1} className='sr-only outline-none') Profile
     section(className={STATE_CLASS})
       div(className={STATE_ICON_CLASS})
         Icon(name='user' size={22})
@@ -75,10 +75,10 @@ elseif profile === null
       Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
 else
   fragment
-    // PageHeader(title={profile.displayName})
     ProfileHeader(profile={profile} signedIn={me !== null} relationship={relationship})
     if relationship === undefined
-      div(aria-hidden={true} className='min-h-40')
+      div(className='grid min-h-40 place-items-center text-muted-foreground')
+        Spinner(label='Loading profile content')
     elseif relationship.state === 'blocked'
       section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
         div(className={STATE_ICON_CLASS})

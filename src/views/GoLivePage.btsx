@@ -20,7 +20,7 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { useAction, useQueryState } from '@/lib/convex/hooks'
 import { errorMessage, errorCodeOf } from '@/lib/errors'
 import { useNow } from '@/lib/clock'
-import { CREATOR_PATH } from '@/lib/live/creatorPaths'
+import { CREATOR_ONBOARDING_PATH, CREATOR_PATH } from '@/lib/live/creatorPaths'
 import { isStreamingNotConfigured, pausedNotice, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
 import { broadcastStatus, prepareDefaults, statusAnnouncement, type BroadcastStatus } from '@/lib/live/status'
 import { toast } from '@/lib/toast'
@@ -73,14 +73,13 @@ setup
     }
   }
 
+  if (error !== null && config === undefined) throw error
+
 PageHeader(title='Go Live')
   Link(href={CREATOR_PATH} className={buttonClass('ghost', 'sm')}) Creator dashboard
 p(role='status' aria-live='polite' aria-atomic={true} className='sr-only') #{spoken}
 div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
-  if error && config === undefined
-    div(role='alert' className={CARD_CLASS})
-      p(className='text-sm') #{errorMessage(errorCodeOf(error))}
-  elseif config === undefined
+  if config === undefined
     div(aria-busy={true} aria-label='Loading' className='flex flex-col gap-4')
       div(className='h-40 rounded-md bg-surface-2 motion-safe:animate-pulse')
       div(className='h-64 rounded-md bg-surface-2 motion-safe:animate-pulse')
@@ -107,6 +106,7 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
           PrepareBroadcastForm(defaults={prepareDefaults(config.lastSession)})
       ModerationManager
       ObsHelp(rtmpUrl={config.rtmpUrl})
+      Link(href={CREATOR_ONBOARDING_PATH} className={buttonClass('secondary', 'md', 'min-h-11 self-start')}) Test your OBS connection
   elseif unavailable
     section(aria-labelledby='go-live-unavailable' className={[CARD_CLASS, 'flex gap-3', ENTER_CLASS]})
       span(className='mt-0.5 text-muted-foreground')
@@ -123,5 +123,6 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
         p(className='mt-1 text-sm leading-6 text-muted-foreground') You get a server address and a private stream key for OBS or any RTMP encoder. You set them up once; every broadcast after that uses the same ones.
       if setupError
         p(role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{setupError}
-      div
+      div(className='flex flex-wrap gap-2')
         Button(pending={settingUp} onClick={setUp}) Set up channel
+        Link(href={CREATOR_ONBOARDING_PATH} className={buttonClass('secondary', 'md', 'min-h-11')}) Start guided setup

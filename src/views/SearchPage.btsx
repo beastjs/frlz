@@ -7,7 +7,6 @@ import { MAX_LIMIT } from '../../convex/search/query'
 import SearchBox from '@/components/search/SearchBox.btsx'
 import SearchResultGroup from '@/components/search/SearchResultGroup.btsx'
 import type { SearchGroup } from '@/components/search/SearchResultGroup.btsx'
-import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
@@ -38,7 +37,7 @@ setup
   const announcement = view === 'results' ? `${count} ${count === 1 ? 'result' : 'results'}` : view === 'empty' ? 'No results' : ''
   const now = useNow()
 
-// PageHeader(title='Search')
+h1(tabIndex={-1} className='sr-only outline-none') Search
 div(className='border-b border-border px-4 py-3')
   SearchBox(value={search.draft} onValueChange={search.setDraft} busy={search.settling || view === 'loading'})
 nav(aria-label='Search result types' className='flex border-b border-border px-2 sm:px-4')

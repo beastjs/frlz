@@ -63,7 +63,7 @@ setup
       })
   }
 
-Button(variant='secondary' size='sm' pending={pending} disabled={disabled} onClick={handleClick} aria-label={copied ? `${what} copied` : `Copy ${what}`})
+Button(variant='secondary' size='sm' className='max-sm:min-h-11' pending={pending} disabled={disabled} onClick={handleClick} aria-label={copied ? `${what} copied` : `Copy ${what}`})
   span(ref={glyphRef} className={['inline-flex', pending ? 'hidden' : '']})
     Icon(name={copied ? 'check' : 'copy'} size={14})
   // Both labels share one grid cell, so the button keeps the width of the longer one.

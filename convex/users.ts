@@ -121,7 +121,7 @@ export const ensureCurrent = mutation({
       .unique();
     if (existing !== null) {
       if (existing.status === "deleted") return fail("UNAUTHENTICATED");
-      if (identity.email !== undefined && identity.email !== existing.email) {
+      if (existing.status === "active" && identity.email !== undefined && identity.email !== existing.email) {
         await ctx.db.patch("users", existing._id, { email: identity.email });
       }
       return existing._id;

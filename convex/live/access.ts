@@ -118,6 +118,8 @@ export async function sessionAccess(
   opts: SessionAccessOptions = {},
 ): Promise<SessionAccess> {
   const viewerId = viewer?._id ?? null;
+  const staffReview = viewer?.role === "admin" && viewer.status === "active";
+  if (session.moderationDisposition !== undefined && !staffReview) return { kind: "hidden" };
   const [creator, profile, access] = await Promise.all([
     ctx.db.get("users", session.creatorId),
     profileForUser(ctx, session.creatorId),
@@ -127,8 +129,8 @@ export async function sessionAccess(
   if (creator === null || creator.status === "deleted" || profile === null) return { kind: "hidden" };
   // Admins come before the block and private checks on purpose (Task 15 review M6: an
   // accepted moderation exception). A creator who blocked an admin, or a private
-  // broadcast, must still be reviewable. Making posts follow the same rule is Task 25's.
-  if (viewer?.role === "admin") return { kind: "granted", isCreator: false };
+  // broadcast, must still be reviewable.
+  if (staffReview) return { kind: "granted", isCreator: false };
   if (access.blocked || session.visibility === "private" || neverWentLive(session)) return { kind: "hidden" };
   if (viewerId !== null && (await isBannedFrom(ctx, viewerId, session, opts.now ?? Date.now()))) {
     return { kind: "denied", reason: "banned" };

@@ -223,6 +223,7 @@ async function applyLiveEvent(
   if (session === null) {
     if (event !== "connected" && event !== "active") return "no_open_session";
     if (stream.ingestDisabledAt !== undefined) return "ingest_paused";
+    if ((await ctx.db.get("users", stream.creatorId))?.status !== "active") return "ingest_paused";
     if (await predatesLastEnd(ctx, stream, occurredAt)) return "stale";
     session = await openUnpreparedSession(ctx, stream);
   } else if (session.status === "waiting" || session.lastEventAt === undefined) {
@@ -251,7 +252,7 @@ async function applyLiveEvent(
   const assetId = event === "active" && session.muxAssetId === undefined ? stringField(data, "active_asset_id") : undefined;
   await ctx.db.patch("live_stream_sessions", session._id, {
     status: next,
-    listed: isListed(next, session.visibility),
+    listed: session.moderationDisposition === undefined && isListed(next, session.visibility),
     lastEventAt: occurredAt,
     lastEvent: event,
     updatedAt: Date.now(),
@@ -262,7 +263,7 @@ async function applyLiveEvent(
   });
   const updated = (await ctx.db.get("live_stream_sessions", session._id))!;
   if (isFinal(next)) await closeViewerRoom(ctx, session._id);
-  if (firstLive) {
+  if (firstLive && updated.moderationDisposition === undefined) {
     await ensureLivePost(ctx, updated, "live_announcement");
     await liveHooks.onLiveStarted(ctx, updated._id);
   }

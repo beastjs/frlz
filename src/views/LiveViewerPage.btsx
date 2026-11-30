@@ -23,6 +23,7 @@ import LiveReactionBar from '@/components/live/LiveReactionBar.btsx'
 import MuxPlayer from '@/components/live/MuxPlayer.btsx'
 import StatusPill from '@/components/live/StatusPill.btsx'
 import ViewerCount from '@/components/live/ViewerCount.btsx'
+import ReportMenu from '@/components/moderation/ReportMenu.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
@@ -128,6 +129,8 @@ fragment
       PageHeader(title={result.session.title})
         if result.isCreator
           Link(href='/creator/go-live' className={buttonClass('secondary', 'sm')}) Manage
+        elseif signedIn
+          ReportMenu(type='live_session' targetId={result.session.sessionId})
       section(aria-label='Video' className='relative aspect-video w-full overflow-hidden bg-black')
         if playback !== null && tokens.value !== null
           div(className={`size-full ${ENTER_CLASS}`})

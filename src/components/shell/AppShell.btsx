@@ -3,6 +3,7 @@ module
 
   export interface AppShellProps {
     children?: OctaneNode
+    wide?: boolean
   }
 
   // 40 px to the eye; the ::after hit area reaches 44 px (it meets its neighbour's in the 4 px gap).
@@ -10,6 +11,7 @@ module
 
 import { useState } from 'octane'
 import Composer from '@/components/posts/Composer.btsx'
+import ReportDialog from '@/components/moderation/ReportDialog.btsx'
 import NavItemContent from '@/components/notifications/NavItemContent.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Toaster from '@/components/ui/Toast.btsx'
@@ -22,7 +24,7 @@ import { HOME, TOP_BAR_ITEMS, isActive, scrollTopIfActive } from './nav'
 
 // Three columns from 1024 px (nav | main | discovery), two from 768 px (no discovery),
 // one below 768 px with an app bar on top and the bottom nav.
-props { children }: AppShellProps
+props { children, wide = false }: AppShellProps
 
 setup
   const [composerOpen, setComposerOpen] = useState(false)
@@ -43,9 +45,11 @@ div(className='min-h-dvh bg-background text-foreground')
       UserMenu(placement='bar')
   div(className='flex w-full justify-center')
     NavRail(onCreate={openComposer})
-    main(className='min-w-0 flex-1 pb-(--bottom-nav-height) md:max-w-[600px] md:border-x md:border-border')
+    main(className={['min-w-0 flex-1 pb-(--bottom-nav-height) md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]']})
       | #{children}
-    DiscoveryRail
+    if !wide
+      DiscoveryRail
   BottomNav(onCreate={openComposer})
   Composer(open={composerOpen} onOpenChange={setComposerOpen})
+  ReportDialog
   Toaster

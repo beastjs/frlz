@@ -156,6 +156,8 @@ export function logLine(entry: LogEntry): string {
     case 'emergency_end':
       // Staff stay anonymous to creators; the reason is shown beside it.
       return 'An admin ended a broadcast'
+    default:
+      return `${actor} took a moderation action`
   }
 }
 
@@ -177,6 +179,7 @@ export function logIcon(action: LogEntry['action']): 'circle-alert' | 'ban' | 'v
       return 'users'
     case 'set_chat_mode':
     case 'set_slow_mode':
+    default:
       return 'settings'
   }
 }

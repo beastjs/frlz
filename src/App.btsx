@@ -4,6 +4,7 @@ import SessionError from './components/app/SessionError.btsx'
 import AppShell from './components/shell/AppShell.btsx'
 import Spinner from './components/ui/Spinner.btsx'
 import NotFoundPage from './views/NotFoundPage.btsx'
+import { ADMIN_PATH } from './lib/admin/console'
 import { guardBlocksPage, guardRedirect } from './lib/auth/guard'
 import { navigate, useRoute } from './lib/router'
 import { createRouteFocus } from './lib/routeFocus'
@@ -48,7 +49,7 @@ setup
     if (target !== null) navigate(target, { replace: true })
   }, [path, route, status, username])
 
-AppShell
+AppShell(wide={route?.path === ADMIN_PATH})
   if status === 'error'
     SessionError
   elseif blocked
@@ -56,7 +57,10 @@ AppShell
     div(className='grid min-h-[50dvh] place-items-center text-muted-foreground opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
       Spinner(size={20} label='Loading')
   else
-    try
-      Page
-    catch error, reset
-      RouteError(error={error} reset={reset})
+    fragment
+      if me?.user.status === 'suspended'
+        p(role='status' className='border-b border-border bg-surface px-4 py-3 text-sm text-muted-foreground') Your account is suspended. You can still browse.
+      try
+        Page
+      catch error, reset
+        RouteError(error={error} reset={reset})

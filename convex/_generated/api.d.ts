@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as admin from "../admin.js";
 import type * as blocks from "../blocks.js";
 import type * as bookmarks from "../bookmarks.js";
 import type * as bookmarks_read from "../bookmarks/read.js";
@@ -20,6 +21,7 @@ import type * as comments_counters from "../comments/counters.js";
 import type * as comments_rules from "../comments/rules.js";
 import type * as comments_types from "../comments/types.js";
 import type * as comments_view from "../comments/view.js";
+import type * as comments_write from "../comments/write.js";
 import type * as crons from "../crons.js";
 import type * as discovery from "../discovery.js";
 import type * as discovery_affinity from "../discovery/affinity.js";
@@ -75,7 +77,10 @@ import type * as media_video from "../media/video.js";
 import type * as moderation from "../moderation.js";
 import type * as moderation_bans from "../moderation/bans.js";
 import type * as moderation_channel from "../moderation/channel.js";
+import type * as moderation_reportRules from "../moderation/reportRules.js";
+import type * as moderation_reportTarget from "../moderation/reportTarget.js";
 import type * as moderation_rules from "../moderation/rules.js";
+import type * as moderation_siteActions from "../moderation/siteActions.js";
 import type * as moderation_types from "../moderation/types.js";
 import type * as mutes from "../mutes.js";
 import type * as notifications from "../notifications.js";
@@ -105,6 +110,7 @@ import type * as reactions_counters from "../reactions/counters.js";
 import type * as reactions_liveCounters from "../reactions/liveCounters.js";
 import type * as reactions_liveRules from "../reactions/liveRules.js";
 import type * as reactions_read from "../reactions/read.js";
+import type * as reports from "../reports.js";
 import type * as reposts from "../reposts.js";
 import type * as reposts_counters from "../reposts/counters.js";
 import type * as reposts_read from "../reposts/read.js";
@@ -124,6 +130,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  admin: typeof admin;
   blocks: typeof blocks;
   bookmarks: typeof bookmarks;
   "bookmarks/read": typeof bookmarks_read;
@@ -136,6 +143,7 @@ declare const fullApi: ApiFromModules<{
   "comments/rules": typeof comments_rules;
   "comments/types": typeof comments_types;
   "comments/view": typeof comments_view;
+  "comments/write": typeof comments_write;
   crons: typeof crons;
   discovery: typeof discovery;
   "discovery/affinity": typeof discovery_affinity;
@@ -191,7 +199,10 @@ declare const fullApi: ApiFromModules<{
   moderation: typeof moderation;
   "moderation/bans": typeof moderation_bans;
   "moderation/channel": typeof moderation_channel;
+  "moderation/reportRules": typeof moderation_reportRules;
+  "moderation/reportTarget": typeof moderation_reportTarget;
   "moderation/rules": typeof moderation_rules;
+  "moderation/siteActions": typeof moderation_siteActions;
   "moderation/types": typeof moderation_types;
   mutes: typeof mutes;
   notifications: typeof notifications;
@@ -221,6 +232,7 @@ declare const fullApi: ApiFromModules<{
   "reactions/liveCounters": typeof reactions_liveCounters;
   "reactions/liveRules": typeof reactions_liveRules;
   "reactions/read": typeof reactions_read;
+  reports: typeof reports;
   reposts: typeof reposts;
   "reposts/counters": typeof reposts_counters;
   "reposts/read": typeof reposts_read;

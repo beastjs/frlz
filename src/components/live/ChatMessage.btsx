@@ -12,6 +12,7 @@ module
     entering: boolean
     /** The ⋯ menu (lib/live/moderation.ts `messageMenu`): null hides it. */
     menu: MessageMenu | null
+    canReport?: boolean
     onRemove: (message: ChatMessageView) => void
     onTimeout: (message: ChatMessageView, seconds: number) => void
     /** Ban pressed: the panel asks first. */
@@ -35,6 +36,7 @@ module
 
 import { useLayoutEffect, useRef, useState } from 'octane'
 import { Menu } from '@octanejs/base-ui/menu'
+import { openReport } from '@/lib/moderation/report'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
@@ -46,7 +48,7 @@ import { profilePath } from '@/lib/profile/paths'
 // text, line breaks kept, no markdown or link previews. A ⋯ menu (Task 19): Delete on
 // your own message; for the creator, moderators and admins, Remove, Time out (1, 5 or 10
 // minutes) and Ban on others', each shown only where the rules allow it.
-props { rowKey, message, pending, entering, menu, onRemove, onTimeout, onBan, onResize }: ChatMessageProps
+props { rowKey, message, pending, entering, menu, canReport = false, onRemove, onTimeout, onBan, onResize }: ChatMessageProps
 
 setup
   const [expanded, setExpanded] = useState(false)
@@ -86,27 +88,29 @@ li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} classNa
         span(className='sr-only') (sending)
     if overflows || expanded
       button(type='button' onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className='mt-0.5 rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent') #{expanded ? 'Show less' : 'Show more'}
-  if menu !== null
+  if menu !== null || canReport
     Menu.Root
-      Menu.Trigger(className={TRIGGER_CLASS} aria-label={menu.own ? 'Your message options' : `Moderate message from @${message.username}`})
+      Menu.Trigger(className={TRIGGER_CLASS} aria-label={menu?.own ? 'Your message options' : `Message options for @${message.username}`})
         Icon(name='ellipsis' size={16})
       Menu.Portal
         Menu.Positioner(side='bottom' align='end' sideOffset={4} className='z-50 outline-none')
           Menu.Popup(className={MENU_POPUP_CLASS})
-            if menu.remove
+            if menu?.remove
               Menu.Item(className={MENU_ITEM_CLASS} onClick={() => onRemove(message)})
                 Icon(name='trash' size={16} className='text-muted-foreground')
                 | #{menu.own ? 'Delete message' : 'Remove message'}
-            if menu.timeouts.length > 0
+            if menu && menu.timeouts.length > 0
               Menu.Group
                 Menu.GroupLabel(className={GROUP_LABEL_CLASS}) #{`Time out @${message.username}`}
                 each seconds in menu.timeouts key seconds
                   Menu.Item(className={MENU_ITEM_CLASS} onClick={() => onTimeout(message, seconds)})
                     Icon(name='volume-x' size={16} className='text-muted-foreground')
                     | #{durationLabel(seconds)}
-            if menu.ban
+            if menu?.ban
               fragment
                 Menu.Separator(className='-mx-1 my-1 h-px bg-border')
                 Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => onBan(message)})
                   Icon(name='ban' size={16})
                   | Ban from channel…
+            if canReport
+              Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport('chat_message', message.messageId)}) Report message

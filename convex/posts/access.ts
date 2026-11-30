@@ -5,6 +5,12 @@ import type { QueryCtx } from "../_generated/server";
 import { fail } from "../lib/errors";
 import { canViewPost } from "../lib/visibility";
 
+/** Direct staff review of an existing post uses Convex's active admin role. */
+export async function canReadPost(ctx: QueryCtx, viewer: Doc<"users"> | null, post: Doc<"posts">): Promise<boolean> {
+  if (viewer?.role === "admin" && viewer.status === "active" && post.status === "published" && post.deletedAt === undefined) return true;
+  return await canViewPost(ctx, viewer?._id ?? null, post);
+}
+
 /**
  * The post, when `viewerId` may see it (`canViewPost`). Otherwise `NOT_FOUND`, however
  * it is hidden (missing, deleted, removed, private, followers-only, a private account,

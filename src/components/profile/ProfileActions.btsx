@@ -17,6 +17,7 @@ import Icon from '@/lib/icons/Icon.btsx'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
 import { useMutation, useQuery } from '@/lib/convex/hooks'
 import { confirmCopy, type GraphAction } from '@/lib/graph/confirm'
+import { openReport } from '@/lib/moderation/report'
 import { toast } from '@/lib/toast'
 import { MENU_ITEM_CLASS as ITEM_CLASS, MENU_POPUP_CLASS as POPUP_CLASS } from '@/components/ui/variants'
 
@@ -96,6 +97,7 @@ fragment
               else
                 Menu.Item(className={ITEM_CLASS} onClick={ask('mute')}) #{`Mute @${profile.username}`}
               Menu.Item(className={`${ITEM_CLASS} text-destructive`} onClick={ask('block')}) #{`Block @${profile.username}`}
+              Menu.Item(className={ITEM_CLASS} onClick={() => openReport('user', profile.userId)}) Report profile
   ConfirmDialog(
     ~ open={confirming !== null}
     ~ onOpenChange={handleOpenChange}

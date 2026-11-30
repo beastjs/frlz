@@ -20,7 +20,7 @@ import { internalAction, internalMutation, mutation, query } from "./_generated/
 import { requireRole, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { isActive, timeoutRows } from "./live/access";
-import { finishSession, openSessionOf, REENABLE_RETRY_MS } from "./live/channel";
+import { holdAndFinishSession, openSessionOf, REENABLE_RETRY_MS } from "./live/channel";
 import { viewerPresence } from "./live/presence";
 import { vChatMode } from "./live/schema";
 import { isFinal } from "./live/status";
@@ -268,15 +268,7 @@ export const emergencyEnd = mutation({
     if (session === null) return fail("NOT_FOUND");
     if (isFinal(session.status)) return null;
 
-    // The hold is written before the session ends, so the webhook pipeline opens no new
-    // session on this channel ("ingest_paused") even while Mux is still being told.
-    const now = Date.now();
-    const stream = await ctx.db.get("live_streams", session.streamId);
-    if (stream !== null) {
-      await ctx.db.patch("live_streams", stream._id, { ingestDisabledAt: now, ingestHeld: true, updatedAt: now });
-      await ctx.scheduler.runAfter(0, internal.moderation.holdIngest, { streamId: stream._id, disabledAt: now, attempt: 0 });
-    }
-    await finishSession(ctx, session);
+    await holdAndFinishSession(ctx, session);
     await logAction(ctx, {
       moderatorId: user._id,
       action: "emergency_end",

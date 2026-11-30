@@ -6,7 +6,7 @@ import type { FollowRequestCard, Relationship } from "./follows/types";
 import { followCounter, followersKey, followingKey } from "./graph/counters";
 import { createFollow, followRequestRow, removeFollow, removeFollowRequest } from "./graph/follows";
 import { isListable, profileCard, requireOtherUser } from "./graph/people";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { canViewProfileContent, hasBlocked, isBlockedEither, isFollowing } from "./lib/visibility";
 import { notify } from "./notifications/notify";
@@ -219,7 +219,7 @@ const PENDING_SCAN = 50;
 export const hasPendingRequests = query({
   args: {},
   handler: async (ctx): Promise<boolean> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const rows = await ctx.db
       .query("follow_requests")
       .withIndex("by_to", (q) => q.eq("toId", user._id))
@@ -236,7 +236,7 @@ export const hasPendingRequests = query({
 export const listRequests = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<FollowRequestCard>> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const result = await ctx.db
       .query("follow_requests")
       .withIndex("by_to", (q) => q.eq("toId", user._id))

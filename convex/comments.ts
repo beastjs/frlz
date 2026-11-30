@@ -15,11 +15,11 @@ import { commentCounter, commentRepliesKey, postCommentsKey } from "./comments/c
 import { commentTextProblem } from "./comments/rules";
 import type { CommentView } from "./comments/types";
 import { hiddenAuthors, likeOf, requireVisibleComment, toCommentView } from "./comments/view";
+import { deleteComment } from "./comments/write";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { canViewPost } from "./lib/visibility";
 import { requireVisibleTarget } from "./posts/access";
-import { POST_MENTIONS_MAX } from "./posts/rules";
 import { Recipients, notifyAll } from "./notifications/notify";
 import { mentionedUsers } from "./posts/write";
 import { profileForUser } from "./profiles/view";
@@ -176,14 +176,7 @@ export const remove = mutation({
       return fail("FORBIDDEN");
     }
 
-    await ctx.db.patch("comments", comment._id, { deletedAt: Date.now(), pinned: false });
-    await commentCounter.dec(ctx, postCommentsKey(comment.postId));
-    if (comment.parentId !== undefined) await commentCounter.dec(ctx, commentRepliesKey(comment.parentId));
-    const mentions = await ctx.db
-      .query("mentions")
-      .withIndex("by_comment", (q) => q.eq("commentId", comment._id))
-      .take(POST_MENTIONS_MAX);
-    for (const mention of mentions) await ctx.db.delete("mentions", mention._id);
+    await deleteComment(ctx, comment);
     return null;
   },
 });

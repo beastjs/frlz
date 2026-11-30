@@ -1,0 +1,63 @@
+module
+  import type { ReportReason } from '../../../convex/moderation/reportRules'
+
+import { useId, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import { REPORT_DETAILS_MAX, REPORT_REASONS } from '../../../convex/moderation/reportRules'
+import Button from '@/components/ui/Button.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import { FIELD_CLASS } from '@/components/ui/variants'
+import { useMutation } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { closeReport, REPORT_REASONS_COPY, REPORT_TARGET_COPY, useReportTarget } from '@/lib/moderation/report'
+import { toast } from '@/lib/toast'
+
+setup
+  const target = useReportTarget()
+  const create = useMutation(api.reports.create)
+  const id = useId()
+  const [pending, setPending, getPending] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const dismiss = () => {
+    if (getPending()) return
+    setFailure(null)
+    closeReport()
+  }
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (target === null || getPending()) return
+    const form = new FormData(event.currentTarget as HTMLFormElement)
+    const reason = REPORT_REASONS.find((value): value is ReportReason => value === form.get('reason'))
+    if (reason === undefined) return
+    const details = (form.get('details') as string | null)?.trim()
+    setPending(true)
+    setFailure(null)
+    try {
+      const result = await create({ targetType: target.type, targetId: target.id, reason, ...(details ? { details } : {}) })
+      toast.success(result.duplicate ? 'You already reported this' : 'Report submitted')
+      closeReport()
+    } catch (error) {
+      setFailure(errorMessage(errorCodeOf(error)))
+    } finally {
+      setPending(false)
+    }
+  }
+
+Dialog(open={target !== null} onOpenChange={(open) => { if (!open) dismiss() }} title={target ? `Report ${REPORT_TARGET_COPY[target.type]}` : 'Report'} description='Tell the moderation team what happened.')
+  form(onSubmit={submit} className='flex flex-col gap-4')
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={`${id}-reason`} className='text-sm font-medium') Reason
+      select(id={`${id}-reason`} name='reason' required={true} disabled={pending} className={[FIELD_CLASS, 'h-10']})
+        option(value='' selected={true}) Choose a reason
+        each item in REPORT_REASONS key item
+          option(value={item}) #{REPORT_REASONS_COPY[item]}
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={`${id}-details`} className='text-sm font-medium') Details (optional)
+      textarea(id={`${id}-details`} name='details' rows={3} maxLength={REPORT_DETAILS_MAX} disabled={pending} className={[FIELD_CLASS, 'resize-y py-2']})
+    if failure
+      p(role='alert' className='text-sm text-destructive') #{failure}
+    div(className='flex flex-wrap justify-end gap-2')
+      Button(variant='secondary' disabled={pending} onClick={dismiss}) Cancel
+      Button(type='submit' pending={pending}) Submit report

@@ -57,6 +57,7 @@ export async function ensureLivePost(ctx: MutationCtx, session: Doc<"live_stream
  * End, and the asset events. Safe to call again.
  */
 export async function maybePublishReplay(ctx: MutationCtx, session: Doc<"live_stream_sessions">): Promise<void> {
+  if (session.moderationDisposition !== undefined) return;
   if (session.status !== "ended" || session.startedAt === undefined || session.replayStatus !== "ready") return;
   await ensureLivePost(ctx, session, "replay");
 }

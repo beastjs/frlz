@@ -36,9 +36,9 @@ export interface SessionDeps {
 /** Waits between `ensureCurrent` retries after a transient failure; then the error state. */
 export const ENSURE_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000, 10_000]
 
-/** `needsUsername` until the account has claimed a username (`me.profile`), then `ready`. */
+/** Suspended accounts can browse even when they have no username yet. */
 export function statusFor(me: NonNullable<MeResult>): SessionStatus {
-  return me.profile === null ? 'needsUsername' : 'ready'
+  return me.profile === null && me.user.status !== 'suspended' ? 'needsUsername' : 'ready'
 }
 
 export interface Session {

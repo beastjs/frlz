@@ -235,7 +235,9 @@ export const updateSession = mutation({
     await ctx.db.patch("live_stream_sessions", session._id, {
       ...(args.title === undefined ? {} : { title: cleanTitle(args.title) }),
       ...(args.description === undefined ? {} : { description: cleanDescription(args.description) }),
-      ...(args.visibility === undefined ? {} : { visibility: args.visibility, listed: isListed(session.status, args.visibility) }),
+      ...(args.visibility === undefined ? {} : {
+        visibility: args.visibility, listed: session.moderationDisposition === undefined && isListed(session.status, args.visibility),
+      }),
       ...(args.categoryId === undefined ? {} : { categoryId: args.categoryId ?? undefined }),
       ...(args.thumbnailAssetId === undefined ? {} : { thumbnailAssetId: args.thumbnailAssetId ?? undefined }),
       updatedAt: Date.now(),

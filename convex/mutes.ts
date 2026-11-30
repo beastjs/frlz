@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { profileCard, requireOtherUser } from "./graph/people";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import type { ProfileView } from "./profiles/types";
 
 async function muteRow(ctx: QueryCtx, muterId: Id<"users">, mutedId: Id<"users">) {
@@ -55,7 +55,7 @@ export const isMuted = query({
 export const list = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<ProfileView>> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const result = await ctx.db
       .query("muted_users")
       .withIndex("by_muter", (q) => q.eq("muterId", user._id))

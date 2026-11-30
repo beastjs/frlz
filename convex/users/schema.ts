@@ -16,5 +16,9 @@ export const usersTables = {
     /** Verified badge, granted by staff (not email verification). */
     verified: v.boolean(),
     createdAt: v.number(),
-  }).index("by_token", ["tokenIdentifier"]),
+  })
+    .index("by_token", ["tokenIdentifier"])
+    .index("by_created", ["createdAt"])
+    .index("by_status", ["status"])
+    .index("by_role_and_status", ["role", "status"]),
 };

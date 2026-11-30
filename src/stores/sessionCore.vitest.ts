@@ -60,6 +60,9 @@ describe('statusFor', () => {
   test('needs a username until the profile exists', () => {
     expect(statusFor(me('user-1', null))).toBe('needsUsername')
     expect(statusFor(me('user-1', 'ana'))).toBe('ready')
+    const suspended = me('user-1', null)
+    suspended.user.status = 'suspended'
+    expect(statusFor(suspended)).toBe('ready')
   })
 })
 

@@ -7,7 +7,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { NOTIFICATION_TYPES, vNotificationType } from "./lib/validators";
 import { defaultChannels, effectiveChannels, NOTIFICATION_CHANNELS, preferenceRow, preferenceRows } from "./notifications/preferences";
@@ -27,7 +27,7 @@ export const MARK_BATCH = 200;
 export const list = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<NotificationView>> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const result = await ctx.db
       .query("notifications")
       .withIndex("by_user_and_created", (q) => q.eq("userId", user._id))
@@ -123,7 +123,7 @@ export const markAllReadBatch = internalMutation({
 export const getPreferences = query({
   args: {},
   handler: async (ctx): Promise<NotificationPreference[]> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const rows = await preferenceRows(ctx, user._id);
     return NOTIFICATION_TYPES.map((type) => ({ type, ...effectiveChannels(type, rows.find((row) => row.type === type) ?? null) }));
   },

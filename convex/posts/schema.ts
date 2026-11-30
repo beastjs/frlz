@@ -24,6 +24,7 @@ export const postsTables = {
     /** When the text last changed after posting. */
     editedAt: v.optional(v.number()),
     deletedAt: v.optional(v.number()),
+    moderationDisposition: v.optional(v.union(v.literal("hidden"), v.literal("removed"))),
     createdAt: v.number(),
   })
     .index("by_author_and_created", ["authorId", "createdAt"])

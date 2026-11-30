@@ -31,11 +31,13 @@ import { LEAVING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/componen
 import { useNow } from '@/lib/clock'
 import { useMutation } from '@/lib/convex/hooks'
 import { postPath } from '@/lib/posts/paths'
+import { openReport } from '@/lib/moderation/report'
 import { actionTarget, repostLabel } from '@/lib/posts/reposts'
 import { fullPostTime, relativePostTime } from '@/lib/posts/time'
 import { audienceLabel } from '@/lib/posts/visibility'
 import { profilePath } from '@/lib/profile/paths'
 import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
 import LivePostBlock from '@/components/live/LivePostBlock.btsx'
 import EditPostDialog from './EditPostDialog.btsx'
 import PostMediaGrid from './PostMediaGrid.btsx'
@@ -59,6 +61,7 @@ props { post, expanded = false, onDeleted, onComment }: PostCardProps
 
 setup
   const now = useNow()
+  const { me } = useSession()
   const [editing, setEditing] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -148,19 +151,23 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
               if audience
                 span(className='shrink-0 text-muted-foreground' title={audience.label})
                   Icon(name={audience.icon} size={13} label={audience.label})
-              if author.isSelf
+              if author.isSelf || me !== null
                 Menu.Root
                   Menu.Trigger(className={MENU_TRIGGER_CLASS} aria-label='Post options')
                     Icon(name='ellipsis' size={18})
                   Menu.Portal
                     Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
                       Menu.Popup(className={MENU_POPUP_CLASS})
-                        Menu.Item(className={MENU_ITEM_CLASS} onClick={() => setEditing(true)})
-                          Icon(name='pencil' size={16})
-                          | Edit
-                        Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirmingDelete(true)})
-                          Icon(name='trash' size={16})
-                          | Delete
+                        if author.isSelf
+                          fragment
+                            Menu.Item(className={MENU_ITEM_CLASS} onClick={() => setEditing(true)})
+                              Icon(name='pencil' size={16})
+                              | Edit
+                            Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirmingDelete(true)})
+                              Icon(name='trash' size={16})
+                              | Delete
+                        else
+                          Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport('post', card.postId)}) Report post
             if card.text
               div(className='mt-1')
                 PostText(text={card.text} large={expanded})

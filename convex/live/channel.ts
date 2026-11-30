@@ -273,6 +273,18 @@ export async function finishSession(ctx: MutationCtx, session: Doc<"live_stream_
   await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
 }
 
+/** Ends an open broadcast and holds its encoder until the creator prepares a new session. */
+export async function holdAndFinishSession(ctx: MutationCtx, session: Doc<"live_stream_sessions">): Promise<void> {
+  if (isFinal(session.status)) return;
+  const stream = await ctx.db.get("live_streams", session.streamId);
+  if (stream !== null) {
+    const now = Date.now();
+    await ctx.db.patch("live_streams", stream._id, { ingestDisabledAt: now, ingestHeld: true, updatedAt: now });
+    await ctx.scheduler.runAfter(0, internal.moderation.holdIngest, { streamId: stream._id, disabledAt: now, attempt: 0 });
+  }
+  await finishSession(ctx, session);
+}
+
 /**
  * Turns a paused channel's ingest back on at Mux, then clears the pause. Scheduled
  * INGEST_COOLDOWN_MS after an end, and at once by prepareSession. Its args are the row ID

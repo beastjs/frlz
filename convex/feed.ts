@@ -8,7 +8,7 @@ import { query } from "./_generated/server";
 import { recentTopics, secondDegreeFollows } from "./discovery/affinity";
 import { MAX_POSTS_PER_AUTHOR, RELEVANCE_WEIGHT } from "./discovery/score";
 import { discoveryVisibility } from "./discovery/visibility";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn } from "./lib/auth";
 import { authorAccessCache, canViewPostWith, isMuted } from "./lib/visibility";
 import { extractHashtags } from "./posts/parse";
 import { type PostView, vOriginalPostView } from "./posts/types";
@@ -24,7 +24,7 @@ import { toPostView } from "./posts/view";
 export const following = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<PostView>> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const viewerId = user._id;
     const result = await ctx.db
       .query("feed_items")

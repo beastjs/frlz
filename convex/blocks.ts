@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { removeFollow, removeFollowRequest } from "./graph/follows";
 import { profileCard, requireOtherUser } from "./graph/people";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { hasBlocked } from "./lib/visibility";
 import type { ProfileView } from "./profiles/types";
 
@@ -62,7 +62,7 @@ export const isBlocked = query({
 export const list = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<ProfileView>> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const result = await ctx.db
       .query("blocks")
       .withIndex("by_blocker", (q) => q.eq("blockerId", user._id))

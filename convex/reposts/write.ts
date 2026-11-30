@@ -8,7 +8,7 @@ import { repostCounter, repostsKey } from "./counters";
 export async function deleteRepost(ctx: MutationCtx, repost: Doc<"posts">): Promise<void> {
   if (repost.repostOfId === undefined) throw new Error("deleteRepost needs a repost");
   await ctx.db.delete("posts", repost._id);
-  await repostCounter.dec(ctx, repostsKey(repost.repostOfId));
+  if (repost.status !== "removed") await repostCounter.dec(ctx, repostsKey(repost.repostOfId));
   // Its feed rows go too (removePostItems treats a missing post as gone).
   await enqueuePostCleanup(ctx, repost._id);
 }

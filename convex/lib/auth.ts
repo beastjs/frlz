@@ -22,10 +22,16 @@ export async function getCurrentUser(ctx: QueryCtx): Promise<Doc<"users"> | null
   return user;
 }
 
-/** The caller's active row. `UNAUTHENTICATED` when signed out or deleted, `ACCOUNT_SUSPENDED` when suspended. */
-export async function requireUser(ctx: QueryCtx): Promise<Doc<"users">> {
+/** A signed-in account, including a suspended account reading its existing data. */
+export async function requireSignedIn(ctx: QueryCtx): Promise<Doc<"users">> {
   const user = await getCurrentUser(ctx);
   if (user === null) return fail("UNAUTHENTICATED");
+  return user;
+}
+
+/** The active caller for writes and staff operations. */
+export async function requireUser(ctx: QueryCtx): Promise<Doc<"users">> {
+  const user = await requireSignedIn(ctx);
   if (user.status === "suspended") return fail("ACCOUNT_SUSPENDED");
   return user;
 }

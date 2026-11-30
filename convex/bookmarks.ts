@@ -7,7 +7,7 @@ import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { bookmarkOf } from "./bookmarks/read";
-import { requireUser } from "./lib/auth";
+import { requireSignedIn, requireUser } from "./lib/auth";
 import { authorAccessCache, canViewPostWith } from "./lib/visibility";
 import { requireVisibleTarget } from "./posts/access";
 import type { PostView } from "./posts/types";
@@ -45,7 +45,7 @@ export const remove = mutation({
 export const list = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<PaginationResult<PostView>> => {
-    const user = await requireUser(ctx);
+    const user = await requireSignedIn(ctx);
     const viewerId = user._id;
     const result = await ctx.db
       .query("bookmarks")

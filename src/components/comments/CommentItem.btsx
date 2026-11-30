@@ -21,6 +21,7 @@ module
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import { Menu } from '@octanejs/base-ui/menu'
+import { openReport } from '@/lib/moderation/report'
 import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
@@ -56,7 +57,8 @@ setup
   const unpin = useMutation(api.comments.unpin)
   const author = comment.author
   const isReply = comment.parentId !== null
-  const hasMenu = !pending && (comment.canDelete || comment.canPin)
+  const canReport = signedIn && !comment.deleted && comment.author?.isSelf === false
+  const hasMenu = !pending && (comment.canDelete || comment.canPin || canReport)
   const likeRef = useRef<HTMLButtonElement | null>(null)
   const countRef = useRef<HTMLSpanElement | null>(null)
   const previous = useRef({ liked: like.liked, count: like.count })
@@ -145,6 +147,8 @@ div(className={FOLDING_ROW_CLASS} data-leaving={leaving || undefined})
                         Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirming(true)})
                           Icon(name='trash' size={16})
                           | Delete
+                      if canReport
+                        Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport('comment', comment.commentId)}) Report comment
           div(className='mt-0.5')
             PostText(text={comment.text ?? ''})
           if !pending

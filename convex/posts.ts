@@ -4,6 +4,7 @@
 // (getVideoPlayback) asks it again.
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
+import { canReadPost } from "./posts/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, mutation, query, type MutationCtx } from "./_generated/server";
@@ -136,7 +137,7 @@ export const get = query({
     if (post === null) return null;
     const viewer = await getCurrentUser(ctx);
     const viewerId = viewer?._id ?? null;
-    if (!(await canViewPost(ctx, viewerId, post))) return null;
+    if (!(await canReadPost(ctx, viewer, post))) return null;
     return await toPostView(ctx, post, viewerId);
   },
 });

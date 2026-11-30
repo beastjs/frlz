@@ -1,0 +1,27 @@
+module
+  const PAGE_SIZE = 20
+
+import { api } from '../../../convex/_generated/api'
+import { dateLabel } from '@/lib/admin/console'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import AdminMore from './AdminMore.btsx'
+
+setup
+  const log = usePaginatedQuery(api.admin.listLog, {}, { initialNumItems: PAGE_SIZE })
+
+section(aria-label='Moderation log')
+  h2(className='mb-4 text-lg font-semibold') Moderation log
+  if log.status === 'exhausted' && log.results.length === 0
+    p(className='rounded-md border border-border p-5 text-sm text-muted-foreground') No moderation actions yet.
+  ul(className='grid gap-3')
+    each entry in log.results key entry.logId
+      li(className='min-w-0 rounded-md border border-border bg-surface p-4')
+        div(className='flex flex-wrap items-baseline justify-between gap-2')
+          h3(className='text-sm font-semibold capitalize') #{entry.action.replaceAll('_', ' ')}
+          time(dateTime={new Date(entry.createdAt).toISOString()} className='text-xs text-muted-foreground') #{dateLabel(entry.createdAt)}
+        p(className='mt-1 break-all text-xs text-muted-foreground') #{entry.actor ? `@${entry.actor}` : 'Staff account'}#{entry.target ? ` → @${entry.target}` : entry.targetId ? ` · ${entry.targetId}` : ''}
+        if entry.detail
+          p(className='mt-2 text-sm text-muted-foreground') #{'role' in entry.detail ? `Role: ${entry.detail.role}` : 'verified' in entry.detail ? (entry.detail.verified ? 'Verified' : 'Verification removed') : 'seconds' in entry.detail ? `${entry.detail.seconds}s` : `Chat mode: ${entry.detail.chatMode}`}
+        if entry.reason
+          p(className='mt-2 break-words text-sm') #{entry.reason}
+  AdminMore(status={log.status} onLoadMore={() => log.loadMore(PAGE_SIZE)})

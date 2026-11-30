@@ -1,0 +1,14 @@
+module
+  import type { PaginatedStatus } from '@/lib/convex/paginated'
+
+import Button from '@/components/ui/Button.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+
+props { status, onLoadMore }: { status: PaginatedStatus; onLoadMore: () => void }
+
+if status === 'loading'
+  div(className='grid min-h-32 place-items-center text-muted-foreground')
+    Spinner(label='Loading')
+elseif status === 'canLoadMore' || status === 'loadingMore'
+  div(className='flex justify-center py-4')
+    Button(variant='secondary' pending={status === 'loadingMore'} onClick={onLoadMore}) Load more

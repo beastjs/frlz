@@ -94,6 +94,7 @@ export const liveTables = {
      * Task 15 stay valid: absent reads as not listed (they were all off air or are ended).
      */
     listed: v.optional(v.boolean()),
+    moderationDisposition: v.optional(v.union(v.literal("hidden"), v.literal("removed"))),
     /** A snapshot written by a cron (Task 18), not per join. */
     viewerCount: v.number(),
     peakViewerCount: v.number(),

@@ -37,6 +37,7 @@ import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { accountName } from '@/lib/auth/account'
+import { ADMIN_PATH, isStaff } from '@/lib/admin/console'
 import { signInPath } from '@/lib/auth/guard'
 import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
@@ -79,6 +80,8 @@ if me
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(PROFILE_SETTINGS_PATH)}) Edit profile
           else
             Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username
+          if isStaff(me)
+            Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ADMIN_PATH)}) Admin
           Menu.Separator(className='mx-1 my-1 h-px bg-border')
           Menu.Item(className={ITEM_CLASS} onClick={handleSignOut}) Sign out
 elseif status === 'signedOut'

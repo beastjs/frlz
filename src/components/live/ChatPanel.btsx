@@ -441,7 +441,7 @@ section(aria-labelledby='live-chat-heading' className='flex flex-col gap-3')
               // The first row takes the free space, so a short chat sits at the bottom, by the box.
               li(aria-hidden={true} className='flex-1')
               each row in rows key row.key
-                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} entering={isEntering(row.key)} menu={messageMenu(view, row.message, row.pending)} onRemove={remove} onTimeout={giveTimeout} onBan={askBan} onResize={handleRowResize})
+                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} entering={isEntering(row.key)} menu={messageMenu(view, row.message, row.pending)} canReport={signedIn && !row.pending && !row.message.isOwn} onRemove={remove} onTimeout={giveTimeout} onBan={askBan} onResize={handleRowResize})
         JumpToLatest(count={unseen} onClick={jumpToLatest} onFocusLost={() => listRef.current?.focus({ preventScroll: true })})
       if notice !== null
         div(className={[NOTICE_CLASS, ENTER_CLASS]})

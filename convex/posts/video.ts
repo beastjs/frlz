@@ -12,7 +12,7 @@ import { internalQuery, type MutationCtx, type QueryCtx } from "../_generated/se
 import { enqueueFanOut } from "../feed/pool";
 import { getCurrentUser } from "../lib/auth";
 import { fail } from "../lib/errors";
-import { canViewPost } from "../lib/visibility";
+import { canReadPost } from "./access";
 import { playbackTokenSeconds } from "../live/rules";
 import { postCounter, postsKey } from "./counters";
 import type { PostVideoView } from "./types";
@@ -94,7 +94,7 @@ export const videoPlaybackTarget = internalQuery({
   handler: async (ctx, args) => {
     const post = await ctx.db.get("posts", args.postId);
     const viewer = await getCurrentUser(ctx);
-    if (post === null || !(await canViewPost(ctx, viewer?._id ?? null, post))) return fail("NOT_FOUND");
+    if (post === null || !(await canReadPost(ctx, viewer, post))) return fail("NOT_FOUND");
     if (post.type !== "video" || post.repostOfId !== undefined) return fail("VALIDATION", "This post has no video.");
     const asset = await videoAssetOf(ctx, post._id);
     if (post.status !== "published" || asset === null || asset.status !== "ready" || asset.muxPlaybackId === undefined) {

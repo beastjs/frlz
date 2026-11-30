@@ -1,6 +1,7 @@
 // The route table. First match wins; an unmatched path renders NotFoundPage (see App.btsx).
 // `auth` is read by the sign-in guard (Task 3). `nav` gives a route a navigation item;
 // the shell decides where each item appears (src/components/shell/nav.ts).
+import { EXPLORE_PATH } from '@/lib/discovery'
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
 import { CATEGORY_ROUTE } from '@/lib/live/categories'
 import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
@@ -32,7 +33,7 @@ import SettingsPage from '@/views/SettingsPage.btsx'
 
 export const routes: readonly RouteDef[] = [
   { path: '/', page: HomePage, title: 'Home', auth: 'required', nav: { label: 'Home', icon: 'home' } },
-  { path: '/explore', page: ExplorePage, title: 'Explore', auth: 'optional', nav: { label: 'Explore', icon: 'compass' } },
+  { path: EXPLORE_PATH, page: ExplorePage, title: 'Explore', auth: 'optional', nav: { label: 'Explore', icon: 'compass' } },
   { path: SEARCH_PATH, page: SearchPage, title: 'Search', auth: 'optional', nav: { label: 'Search', icon: 'search' } },
   { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
   { path: LIVE_SESSION_ROUTE, page: LiveViewerPage, title: 'Live', auth: 'optional' },

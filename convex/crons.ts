@@ -8,5 +8,7 @@ const crons = cronJobs();
 // `peakViewerCount`), writing only what changed (live/presence.ts).
 crons.interval("snapshot viewer counts", { seconds: 10 }, internal.live.presence.snapshotViewerCounts, {});
 crons.interval("advance trending hashtag window", { minutes: 1 }, internal.hashtags.advanceTrendingWindow, {});
+crons.interval("refresh discovery post scores", { minutes: 5 }, internal.discovery.scores.refreshPosts, {});
+crons.interval("refresh discovery creator scores", { minutes: 5 }, internal.discovery.scores.refreshCreators, {});
 
 export default crons;

@@ -10,9 +10,27 @@ export const discoveryTables = {
     .index("by_slug", ["slug"])
     .index("by_order", ["order"]),
 
-  // A periodic write lets the rolling window expire even during quiet periods.
+  // Periodic writes let rolling windows expire even during quiet periods.
   discovery_clock: defineTable({
-    key: v.literal("trending"),
+    key: v.union(v.literal("trending"), v.literal("scores")),
     at: v.number(),
   }).index("by_key", ["key"]),
+
+  post_scores: defineTable({
+    postId: v.id("posts"),
+    baseScore: v.number(),
+    updatedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_score", ["baseScore"])
+    .index("by_post", ["postId"])
+    .index("by_expiry", ["expiresAt"]),
+
+  creator_scores: defineTable({
+    userId: v.id("users"),
+    followers: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_followers", ["followers"])
+    .index("by_user", ["userId"]),
 };

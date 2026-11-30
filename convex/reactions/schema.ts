@@ -14,5 +14,6 @@ export const reactionsTables = {
   })
     .index("by_post_and_user", ["postId", "userId"])
     // Account deletion (Task 27) finds a user's reactions here.
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_user_and_created", ["userId", "createdAt"]),
 };

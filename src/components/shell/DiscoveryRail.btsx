@@ -12,10 +12,15 @@ module
 
 import { useState, useSyncExternalStore } from 'octane'
 import { api } from '../../../convex/_generated/api'
+import ViewerCount from '@/components/live/ViewerCount.btsx'
+import PersonResult from '@/components/search/PersonResult.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
 import Card from '@/components/ui/Card.btsx'
 import Link from '@/components/ui/Link.btsx'
 import SearchBox from '@/components/search/SearchBox.btsx'
 import { useQueryState } from '@/lib/convex/hooks'
+import { explorePath } from '@/lib/discovery'
+import { watchPath } from '@/lib/live/status'
 import { hashtagPath } from '@/lib/posts/paths'
 import { navigate, useRoute } from '@/lib/router'
 import { SEARCH_PATH, searchPath } from '@/lib/search/search'
@@ -26,6 +31,8 @@ setup
   const [draft, setDraft] = useState('')
   const showRail = useSyncExternalStore(subscribeVisibility, visible, hidden)
   const { value: trending, error: trendingError } = useQueryState(api.hashtags.trending, showRail ? {} : 'skip')
+  const { value: live, error: liveError } = useQueryState(api.discovery.trendingLive, showRail ? {} : 'skip')
+  const { value: creators, error: creatorsError } = useQueryState(api.discovery.recommendedCreators, showRail ? {} : 'skip')
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
@@ -39,8 +46,27 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
     form(role='search' onSubmit={submit})
       SearchBox(value={draft} onValueChange={setDraft})
   Card
-    h2(className='px-4 pt-3 text-[15px] font-semibold') Live now
-    p(className='px-4 pb-4 pt-1 text-sm text-muted-foreground') Nobody you follow is live right now.
+    div(className='flex min-h-11 items-center justify-between gap-2 px-4')
+      h2(className='text-[15px] font-semibold') Trending live
+      Link(href={explorePath('live')} aria-label='See all trending live streams' className='rounded-sm py-1 text-xs text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') See all
+    if live && live.length > 0
+      ul(className='pb-2')
+        each stream in live key stream.sessionId
+          li
+            Link(href={watchPath(stream.sessionId)} className='flex min-h-12 items-center gap-3 px-4 py-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
+              span(className='relative shrink-0')
+                Avatar(src={stream.creator.avatarUrl} name={stream.creator.displayName} size='sm' decorative={true})
+                span(className='absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-live ring-2 ring-surface' aria-hidden={true})
+              span(className='min-w-0 flex-1')
+                span(className='block truncate text-sm font-medium') #{stream.title}
+                span(className='block truncate text-xs text-muted-foreground') #{stream.creator.displayName}
+              ViewerCount(count={stream.viewerCount} hideZero={true})
+    elseif liveError
+      p(className='px-4 pb-4 text-sm text-muted-foreground') Live streams are unavailable.
+    elseif live === undefined
+      p(role='status' className='px-4 pb-4 text-sm text-muted-foreground') Loading live streams…
+    else
+      p(className='px-4 pb-4 text-sm text-muted-foreground') Nobody is live right now.
   Card
     h2(className='px-4 pb-2 pt-3 text-[15px] font-semibold') Trending hashtags
     if trending && trending.length > 0
@@ -57,5 +83,17 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
     else
       p(className='px-4 pb-4 text-sm text-muted-foreground') No hashtags are trending today.
   Card
-    h2(className='px-4 pt-3 text-[15px] font-semibold') Who to follow
-    p(className='px-4 pb-4 pt-1 text-sm text-muted-foreground') Creator suggestions will show up here.
+    div(className='flex min-h-11 items-center justify-between gap-2 px-4')
+      h2(className='text-[15px] font-semibold') Suggested creators
+      Link(href={explorePath('creators')} aria-label='See all suggested creators' className='rounded-sm py-1 text-xs text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') See all
+    if creators && creators.length > 0
+      ul(className='pb-2')
+        each creator in creators key creator.userId
+          li
+            PersonResult(profile={creator})
+    elseif creatorsError
+      p(className='px-4 pb-4 text-sm text-muted-foreground') Creator suggestions are unavailable.
+    elseif creators === undefined
+      p(role='status' className='px-4 pb-4 text-sm text-muted-foreground') Loading creators…
+    else
+      p(className='px-4 pb-4 text-sm text-muted-foreground') No creator suggestions yet.

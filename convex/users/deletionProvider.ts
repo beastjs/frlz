@@ -8,6 +8,7 @@ import { components, internal } from "../_generated/api";
 import { env, internalAction } from "../_generated/server";
 import { createMuxClient } from "../live/providers/mux/client";
 import { deleteImageObject } from "../media/r2";
+import { closeTestMembership } from "../memberships/stripeCleanup";
 import { deletionArgs, type DeletionResource } from "./deletionTargets";
 
 async function unlessMuxMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
@@ -52,6 +53,7 @@ export const deletionServices = {
     }
   },
   image: deleteImageObject,
+  membership: closeTestMembership,
   async stream(streamId: string): Promise<void> {
     const mux = createMuxClient();
     const initial = await unlessMuxMissing(() => mux.video.liveStreams.retrieve(streamId));
@@ -84,7 +86,10 @@ export const remove = internalAction({
   returns: v.null(),
   handler: async (ctx, args): Promise<null> => {
     const resource: DeletionResource | null = await ctx.runQuery(internal.users.deletion.resource, args);
-    if (resource === null) return null;
+    if (resource === null) {
+      if (args.target.kind === "membership") await ctx.runMutation(internal.users.deletion.resourceRemoved, args);
+      return null;
+    }
     switch (resource.kind) {
       case "stream":
         await deletionServices.stream(resource.streamId);
@@ -105,6 +110,9 @@ export const remove = internalAction({
             await ctx.runMutation(components.mux.sync.markUploadDeletedPublic, { muxUploadId: resource.uploadId });
           }
         }
+        break;
+      case "membership":
+        await deletionServices.membership(resource.sessionId, resource.subscriptionId);
         break;
       case "firebase":
         await deletionServices.firebase(resource.uid);

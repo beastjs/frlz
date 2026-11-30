@@ -14,6 +14,7 @@ const limits = {
   /** reactions.sendLive, per user across broadcasts: 5 a second, the 6th waits for a token. */
   liveReaction: { kind: "token bucket", rate: 5, period: SECOND, capacity: 5 },
   uploadUrl: { kind: "fixed window", rate: 30, period: HOUR },
+  membershipCheckout: { kind: "fixed window", rate: 15, period: HOUR },
 } as const;
 
 const rateLimiter = new RateLimiter(components.rateLimiter);

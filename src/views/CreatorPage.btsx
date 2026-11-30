@@ -1,12 +1,14 @@
 module
   import type { IconName } from '@/lib/icons/icons'
   import { CREATOR_ANALYTICS_PATH, CREATOR_CONTENT_PATH, CREATOR_ONBOARDING_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+  import { CREATOR_SUBSCRIPTIONS_PATH } from '@/lib/memberships/paths'
 
   const LINKS = [
     { href: GO_LIVE_PATH, icon: 'broadcast', title: 'Go Live', detail: 'Set up or manage a broadcast' },
     { href: CREATOR_ONBOARDING_PATH, icon: 'video', title: 'Creator onboarding', detail: 'Set up OBS and check your connection' },
     { href: CREATOR_ANALYTICS_PATH, icon: 'eye', title: 'Analytics', detail: 'Review viewers and engagement' },
     { href: CREATOR_CONTENT_PATH, icon: 'image', title: 'Content', detail: 'Browse your posts and replays' },
+    { href: CREATOR_SUBSCRIPTIONS_PATH, icon: 'heart', title: 'Subscriptions', detail: 'Set your monthly price and membership benefits' },
   ] as const satisfies readonly { href: string; icon: IconName; title: string; detail: string }[]
 
 import PageHeader from '@/components/shell/PageHeader.btsx'

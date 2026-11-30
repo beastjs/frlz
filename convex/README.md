@@ -1,6 +1,6 @@
 # Welcome to your Convex functions directory!
 
-After deploying to a new environment, seed the live categories with `bunx convex run categories:seed` targeting that deployment. The command can be rerun without changing existing category IDs.
+After deploying to a new environment, seed the live categories with `bunx convex run categories:seed` targeting that deployment. The command adds missing seed categories. Admins can manage the catalog and broadcast defaults in **Admin → Configuration**.
 
 To grant the first admin on development, run `bun scripts/make-admin.ts <username>` for an active account with a claimed username. The script uses the Convex development deployment in `.env.local`. Existing admins can manage roles from `/admin`.
 

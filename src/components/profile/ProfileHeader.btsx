@@ -4,7 +4,6 @@ module
 
   export interface ProfileHeaderProps {
     profile: ProfileView
-    /** Signed-in viewers get Follow and the ⋯ menu (Mute, Block); signed out, Follow leads to sign in. */
     signedIn: boolean
     /** `follows.relationship` for this profile; undefined while it loads. */
     relationship: Relationship | undefined
@@ -12,8 +11,8 @@ module
 
 import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
-import FollowButton from '@/components/follows/FollowButton.btsx'
 import FollowCount from '@/components/follows/FollowCount.btsx'
+import MembershipLink from '@/components/memberships/MembershipLink.btsx'
 import ProfileActions from '@/components/profile/ProfileActions.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Badge from '@/components/ui/Badge.btsx'
@@ -28,8 +27,8 @@ import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
 
 // Cover, avatar overlapping it (ringed in the live colour with a Live tag, linking to the
 // broadcast, while they are live and you may watch), names, bio, website and live counts. Your own profile
-// gets Edit profile (and Requests while someone is waiting); other people's get Follow
-// and the ⋯ menu. Follower and following counts open their lists when you may see them.
+// gets Edit profile (and Requests while someone is waiting); other profiles get a
+// membership link when available and the ⋯ menu. Counts link to visible follow lists.
 props { profile, signedIn, relationship }: ProfileHeaderProps
 
 setup
@@ -66,10 +65,10 @@ section(aria-label='Profile')
           Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
       else
         div(className='flex items-end gap-2')
-          if follow.state !== undefined
-            FollowButton(username={profile.username} isPrivate={profile.isPrivate} state={follow.state} signedIn={signedIn} onPress={follow.press})
-          if signedIn
-            ProfileActions(profile={profile} blocked={blocked})
+          if relationship !== undefined && !blocked
+            MembershipLink(creatorId={profile.userId} username={profile.username})
+          if signedIn || (relationship !== undefined && !blocked)
+            ProfileActions(profile={profile} blocked={blocked} signedIn={signedIn} followState={follow.state} onFollowPress={follow.press})
     div(className='mt-3 min-w-0')
       div(className='flex items-center gap-1.5')
         h1(tabIndex={-1} className='truncate text-xl font-semibold tracking-tight outline-none') #{profile.displayName}

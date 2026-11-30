@@ -5,6 +5,7 @@ import presenceTest from "@convex-dev/presence/test";
 import r2Test from "@convex-dev/r2/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import shardedCounterTest from "@convex-dev/sharded-counter/test";
+import stripeTest from "@convex-dev/stripe/test";
 import workpoolTest from "@convex-dev/workpool/test";
 import muxSchema from "@mux/convex/schema";
 import { convexTest, type TestConvex } from "convex-test";
@@ -31,6 +32,7 @@ function registerComponents(t: Test): void {
   t.registerComponent("mux", muxSchema, muxModules);
   r2Test.register(t);
   shardedCounterTest.register(t);
+  stripeTest.register(t);
   workpoolTest.register(t, "feedPool");
   workpoolTest.register(t, "notifyPool");
   workpoolTest.register(t, "deletionPool");

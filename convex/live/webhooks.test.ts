@@ -340,6 +340,21 @@ describe("session lifecycle", () => {
     expect(session).toMatchObject({ creatorId: userId, streamId, title: "creator_one is live", visibility: "public", status: "connecting", chatMode: "open" });
   });
 
+  test("encoder-started broadcasts use the configured category and audience", async () => {
+    const t = setup();
+    const admin = await signUp(t, "broadcast_admin", { role: "admin" });
+    const categoryId = await admin.as.mutation(api.categories.create, { name: "Studio", slug: "studio" });
+    await admin.as.mutation(api.configuration.setLiveDefaults, { categoryId, visibility: "private" });
+    const { userId } = await creator(t);
+
+    await deliver(t, liveEvent("connected", T0 + 1_000));
+    await deliver(t, liveEvent("active", T0 + 2_000, { assetId: ASSET }));
+
+    const session = await onlySession(t);
+    expect(session).toMatchObject({ creatorId: userId, categoryId, visibility: "private", status: "live", listed: false });
+    expect(await t.query(api.live.getForViewer, { sessionId: session._id })).toBeNull();
+  });
+
   test("auto-created session is OCC-safe against prepareSession", async () => {
     // The webhook first: prepareSession then finds the open session.
     const t = setup();

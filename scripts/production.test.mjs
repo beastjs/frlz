@@ -45,6 +45,8 @@ test("asset check rejects server credential markers and old provider addresses",
     assert.doesNotThrow(() => assertPublicBundle(directory));
     writeFileSync(file, '"MUX_TOKEN_SECRET"');
     assert.throws(() => assertPublicBundle(directory), /server credential marker/);
+    writeFileSync(file, '"STRIPE_SECRET_KEY"');
+    assert.throws(() => assertPublicBundle(directory), /server credential marker/);
     writeFileSync(file, '"https://cool-cobra-150.convex.cloud"');
     assert.throws(() => assertPublicBundle(directory), /development provider identifier/);
   } finally {

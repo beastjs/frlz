@@ -13,6 +13,7 @@ import {
   GO_LIVE_PATH
 } from '@/lib/live/creatorPaths'
 import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
+import { CREATOR_SUBSCRIPTIONS_PATH, MEMBERSHIP_ROUTE, SUBSCRIPTIONS_PATH } from '@/lib/memberships/paths'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
@@ -26,6 +27,7 @@ import CreatorAnalyticsPage from '@/views/CreatorAnalyticsPage.btsx'
 import CreatorContentPage from '@/views/CreatorContentPage.btsx'
 import CreatorOnboardingPage from '@/views/CreatorOnboardingPage.btsx'
 import CreatorPage from '@/views/CreatorPage.btsx'
+import CreatorSubscriptionsPage from '@/views/CreatorSubscriptionsPage.btsx'
 import ExplorePage from '@/views/ExplorePage.btsx'
 import FollowRequestsPage from '@/views/FollowRequestsPage.btsx'
 import FollowsPage from '@/views/FollowsPage.btsx'
@@ -35,6 +37,7 @@ import HomePage from '@/views/HomePage.btsx'
 import LivePage from '@/views/LivePage.btsx'
 import LiveViewerPage from '@/views/LiveViewerPage.btsx'
 import LoginPage from '@/views/LoginPage.btsx'
+import MembershipPage from '@/views/MembershipPage.btsx'
 import NotificationSettingsPage from '@/views/NotificationSettingsPage.btsx'
 import NotificationsPage from '@/views/NotificationsPage.btsx'
 import OnboardingPage from '@/views/OnboardingPage.btsx'
@@ -45,6 +48,7 @@ import ProfileSettingsPage from '@/views/ProfileSettingsPage.btsx'
 import RegisterPage from '@/views/RegisterPage.btsx'
 import SearchPage from '@/views/SearchPage.btsx'
 import SettingsPage from '@/views/SettingsPage.btsx'
+import SubscriptionsPage from '@/views/SubscriptionsPage.btsx'
 
 export const routes: readonly RouteDef[] = [
   { path: '/', page: HomePage, title: 'Home', auth: 'required', nav: { label: 'Home', icon: 'home' } },
@@ -83,6 +87,7 @@ export const routes: readonly RouteDef[] = [
   },
   { path: FOLLOWERS_ROUTE, page: FollowsPage, title: 'Followers', auth: 'optional' },
   { path: FOLLOWING_ROUTE, page: FollowsPage, title: 'Following', auth: 'optional' },
+  { path: MEMBERSHIP_ROUTE, page: MembershipPage, title: 'Membership', auth: 'optional' },
   { path: POST_ROUTE, page: PostPage, title: 'Post', auth: 'optional' },
   { path: HASHTAG_ROUTE, page: HashtagPage, title: 'Hashtag', auth: 'optional' },
   { path: REQUESTS_PATH, page: FollowRequestsPage, title: 'Follow requests', auth: 'required' },
@@ -90,6 +95,7 @@ export const routes: readonly RouteDef[] = [
   { path: CREATOR_ANALYTICS_PATH, page: CreatorAnalyticsPage, title: 'Analytics', auth: 'required' },
   { path: CREATOR_CONTENT_PATH, page: CreatorContentPage, title: 'Content', auth: 'required' },
   { path: CREATOR_ONBOARDING_PATH, page: CreatorOnboardingPage, title: 'Creator onboarding', auth: 'required' },
+  { path: CREATOR_SUBSCRIPTIONS_PATH, page: CreatorSubscriptionsPage, title: 'Subscriptions', auth: 'required' },
   {
     path: GO_LIVE_PATH,
     page: GoLivePage,
@@ -99,6 +105,7 @@ export const routes: readonly RouteDef[] = [
   },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
   { path: ACCOUNT_SETTINGS_PATH, page: AccountSettingsPage, title: 'Account settings', auth: 'required' },
+  { path: SUBSCRIPTIONS_PATH, page: SubscriptionsPage, title: 'Your subscriptions', auth: 'required' },
   { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },
   { path: '/settings/privacy', page: PrivacySettingsPage, title: 'Privacy', auth: 'required' },
   { path: '/settings/blocked', page: BlockedSettingsPage, title: 'Blocked and muted', auth: 'required' },

@@ -3,6 +3,7 @@ import presence from "@convex-dev/presence/convex.config.js";
 import r2 from "@convex-dev/r2/convex.config.js";
 import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import shardedCounter from "@convex-dev/sharded-counter/convex.config.js";
+import stripe from "@convex-dev/stripe/convex.config.js";
 import workpool from "@convex-dev/workpool/convex.config.js";
 import { defineApp } from "convex/server";
 import { v } from "convex/values";
@@ -10,9 +11,15 @@ import { v } from "convex/values";
 // Convex components this app mounts. Each one is also registered for tests in
 // convex/test/helpers.testing.ts (`registerComponents`).
 const app = defineApp({
-  env: { FIREBASE_SERVICE_ACCOUNT: v.optional(v.string()) },
+  env: {
+    FIREBASE_SERVICE_ACCOUNT: v.optional(v.string()),
+    STRIPE_SECRET_KEY: v.optional(v.string()),
+    STRIPE_WEBHOOK_SECRET: v.optional(v.string()),
+    STRIPE_BILLING_ORIGIN: v.optional(v.string()),
+  },
 });
 app.use(r2);
+app.use(stripe);
 app.use(shardedCounter);
 // Feed fan-out and cleanup jobs (convex/feed/pool.ts).
 app.use(workpool, { name: "feedPool" });

@@ -16,6 +16,7 @@ test("category seed is idempotent and preserves category IDs", async () => {
   expect(first.map(({ slug, name }) => [slug, name])).toEqual([
     ["gaming", "Gaming"], ["music", "Music"], ["art", "Art"], ["finance", "Finance"],
     ["fitness", "Fitness"], ["education", "Education"], ["tech", "Tech"], ["irl", "IRL"],
+    ["casino", "Casino"], ["code", "Code"],
   ]);
   await t.mutation(internal.categories.seed, {});
   expect(await t.query(api.categories.list, {})).toEqual(first);
@@ -87,7 +88,7 @@ test("preparing a category lists its live broadcast and public replay in that ca
   await t.run((ctx) => ctx.db.delete("categories", gaming!._id));
   expect(await errorCode(creator.as.mutation(api.live.prepareSession, { ...prepare, categoryId: gaming!._id }))).toBe("VALIDATION");
   await t.mutation(internal.categories.seed, {});
-  const [newGaming] = await t.query(api.categories.list, {});
+  const newGaming = await t.query(api.categories.bySlug, { slug: "gaming" });
   const { sessionId } = await creator.as.mutation(api.live.prepareSession, prepare);
   expect((await t.query(api.live.listLive, { categoryId: music!._id, ...page })).page).toEqual([]);
 

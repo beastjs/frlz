@@ -1,13 +1,21 @@
 module
+  import type { RelationshipState } from '../../../convex/follows/types'
   import type { ProfileView } from '../../../convex/profiles/types'
 
   export interface ProfileActionsProps {
     profile: ProfileView
     /** You have blocked this account (`follows.relationship`): the menu offers only Unblock. */
     blocked: boolean
+    signedIn: boolean
+    followState: RelationshipState | undefined
+    onFollowPress: () => Promise<void>
   }
 
-  // 32 px to the eye beside Edit profile / Follow; the ::after hit area makes it 44 px.
+  type ProfileConfirmation = GraphAction | 'unfollow'
+
+  const FOLLOW_ACTION_LABELS = { requested: 'Cancel follow request', following: 'Unfollow' } as const
+
+  // 32 px beside Subscribe; the ::after hit area makes it 44 px.
   const TRIGGER_CLASS = 'relative mb-1 grid size-8 place-items-center rounded-sm border border-border bg-surface-2 text-foreground outline-none transition-[transform,background-color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface motion-reduce:active:scale-100'
 
 import { useState } from 'octane'
@@ -15,32 +23,42 @@ import { Menu } from '@octanejs/base-ui/menu'
 import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQuery } from '@/lib/convex/hooks'
 import { confirmCopy, type GraphAction } from '@/lib/graph/confirm'
+import { followButtonView, needsUnfollowConfirm, unfollowCopy } from '@/lib/graph/follow'
 import { openReport } from '@/lib/moderation/report'
+import { navigate, useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
 import { MENU_ITEM_CLASS as ITEM_CLASS, MENU_POPUP_CLASS as POPUP_CLASS } from '@/components/ui/variants'
 
-// The ⋯ menu on someone else's profile: Mute / Unmute and Block, or only Unblock once
-// you have blocked them. Mute and Block ask first; Unmute and Unblock do not (nothing
-// is lost by them).
-props { profile, blocked }: ProfileActionsProps
+props { profile, blocked, signedIn, followState, onFollowPress }: ProfileActionsProps
 
 setup
-  const muted = useQuery(api.mutes.isMuted, { userId: profile.userId }) ?? false
+  const { path, search } = useRoute()
+  const muted = useQuery(api.mutes.isMuted, signedIn && !blocked ? { userId: profile.userId } : 'skip') ?? false
   const block = useMutation(api.blocks.block)
   const mute = useMutation(api.mutes.mute)
   const unmute = useMutation(api.mutes.unmute)
   const unblock = useMutation(api.blocks.unblock)
-  const [confirming, setConfirming] = useState<GraphAction | null>(null)
+  const [confirming, setConfirming] = useState<ProfileConfirmation | null>(null)
   // The dialog keeps its copy while it animates out.
-  const [shown, setShown] = useState<GraphAction>('mute')
+  const [shown, setShown] = useState<ProfileConfirmation>('mute')
   const [pending, setPending] = useState(false)
-  const copy = confirmCopy(confirming ?? shown, profile.username)
+  const copy = shown === 'unfollow' ? unfollowCopy(profile.username) : confirmCopy(shown, profile.username)
+  const followView = followState === undefined ? null : followButtonView(followState)
+  const followLabel = followView && (followView.kind === 'follow' ? followView.label : FOLLOW_ACTION_LABELS[followView.kind])
 
-  const ask = (action: GraphAction) => () => {
+  const ask = (action: ProfileConfirmation) => () => {
     setShown(action)
     setConfirming(action)
+  }
+
+  const handleFollow = () => {
+    if (followState === undefined) return
+    if (!signedIn) navigate(signInPath(path + search))
+    else if (needsUnfollowConfirm(followState, profile.isPrivate)) ask('unfollow')()
+    else void onFollowPress()
   }
 
   const handleOpenChange = (open: boolean) => {
@@ -50,12 +68,17 @@ setup
   const handleConfirm = async () => {
     const action = confirming
     if (action === null || pending) return
+    if (action === 'unfollow') {
+      setConfirming(null)
+      await onFollowPress()
+      return
+    }
     setPending(true)
     try {
       if (action === 'block') await block({ userId: profile.userId })
       else await mute({ userId: profile.userId })
       setConfirming(null)
-      toast.success(copy.done)
+      if ('done' in copy) toast.success(copy.done)
     } catch (error) {
       toast.error(error)
     } finally {
@@ -92,19 +115,23 @@ fragment
             Menu.Item(className={ITEM_CLASS} onClick={handleUnblock}) #{`Unblock @${profile.username}`}
           else
             fragment
-              if muted
-                Menu.Item(className={ITEM_CLASS} onClick={handleUnmute}) #{`Unmute @${profile.username}`}
-              else
-                Menu.Item(className={ITEM_CLASS} onClick={ask('mute')}) #{`Mute @${profile.username}`}
-              Menu.Item(className={`${ITEM_CLASS} text-destructive`} onClick={ask('block')}) #{`Block @${profile.username}`}
-              Menu.Item(className={ITEM_CLASS} onClick={() => openReport('user', profile.userId)}) Report profile
+              if followLabel
+                Menu.Item(className={ITEM_CLASS} onClick={handleFollow}) #{followLabel}
+              if signedIn
+                fragment
+                  if muted
+                    Menu.Item(className={ITEM_CLASS} onClick={handleUnmute}) #{`Unmute @${profile.username}`}
+                  else
+                    Menu.Item(className={ITEM_CLASS} onClick={ask('mute')}) #{`Mute @${profile.username}`}
+                  Menu.Item(className={`${ITEM_CLASS} text-destructive`} onClick={ask('block')}) #{`Block @${profile.username}`}
+                  Menu.Item(className={ITEM_CLASS} onClick={() => openReport('user', profile.userId)}) Report profile
   ConfirmDialog(
     ~ open={confirming !== null}
     ~ onOpenChange={handleOpenChange}
     ~ title={copy.title}
     ~ description={copy.description}
     ~ confirmLabel={copy.confirmLabel}
-    ~ tone={copy.tone}
+    ~ tone={'tone' in copy ? copy.tone : 'danger'}
     ~ pending={pending}
     ~ onConfirm={handleConfirm}
     ~ )

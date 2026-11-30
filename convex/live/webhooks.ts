@@ -23,6 +23,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { httpAction, internalMutation, type MutationCtx } from "../_generated/server";
+import { readLiveDefaults } from "../discovery/configuration";
 import { vWebhookProvider } from "../infra/schema";
 import { profileForUser } from "../profiles/view";
 import { openSessionOf } from "./channel";
@@ -183,9 +184,9 @@ async function predatesLastEnd(ctx: MutationCtx, stream: Doc<"live_streams">, oc
   return occurredAt < Math.max(ended.endedAt ?? 0, ended.lastEventAt ?? 0);
 }
 
-/** "<displayName> is live", public, for an encoder that connected without a prepared broadcast. */
+/** Starting in the encoder uses the configured category and audience for a new broadcast. */
 async function openUnpreparedSession(ctx: MutationCtx, stream: Doc<"live_streams">): Promise<Doc<"live_stream_sessions">> {
-  const profile = await profileForUser(ctx, stream.creatorId);
+  const [profile, defaults] = await Promise.all([profileForUser(ctx, stream.creatorId), readLiveDefaults(ctx)]);
   const suffix = " is live";
   const name = (profile?.displayName ?? profile?.username ?? "").slice(0, SESSION_TITLE_MAX - suffix.length).trim();
   const now = Date.now();
@@ -194,7 +195,8 @@ async function openUnpreparedSession(ctx: MutationCtx, stream: Doc<"live_streams
     creatorId: stream.creatorId,
     title: name === "" ? "Live now" : `${name}${suffix}`,
     status: "waiting",
-    visibility: "public",
+    visibility: defaults.visibility,
+    ...(defaults.categoryId === null ? {} : { categoryId: defaults.categoryId }),
     listed: false,
     chatMode: "open",
     slowModeSeconds: 0,

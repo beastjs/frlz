@@ -7,6 +7,7 @@ export const ADMIN_TABS = [
   { id: 'users', label: 'Users' },
   { id: 'live', label: 'Live' },
   { id: 'log', label: 'Moderation log' },
+  { id: 'configuration', label: 'Configuration' },
 ] as const
 
 type AdminTab = (typeof ADMIN_TABS)[number]['id']

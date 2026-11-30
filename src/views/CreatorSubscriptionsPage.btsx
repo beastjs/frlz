@@ -1,0 +1,91 @@
+module
+  import type { FunctionReturnType } from 'convex/server'
+  type SavedOffer = FunctionReturnType<typeof api.memberships.myOffer>['offer']
+  const LABEL = 'text-sm font-medium'
+  const NOTE = 'text-[13px] leading-5 text-muted-foreground'
+
+import { useForm, useSelector } from '@octanejs/tanstack-form'
+import { useId, useState } from 'octane'
+import { api } from '../../convex/_generated/api'
+import { MAX_MONTHLY_AMOUNT, MEMBERSHIP_BENEFIT_MAX, MEMBERSHIP_BENEFITS_MAX, MEMBERSHIP_CURRENCIES, MEMBERSHIP_NAME_MAX, MIN_MONTHLY_AMOUNT, membershipOfferProblem, money } from '../../convex/memberships/rules'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Input from '@/components/ui/Input.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Textarea from '@/components/ui/Textarea.btsx'
+import { buttonClass, FIELD_CLASS } from '@/components/ui/variants'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { CREATOR_PATH } from '@/lib/live/creatorPaths'
+import { validationMessage } from '@/lib/live/goLive'
+import { offerFields, offerFromFields } from '@/lib/memberships/offer'
+import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
+
+component OfferEditor
+  props { saved }: { saved: SavedOffer }
+  setup
+    const id = useId()
+    const [error, setError] = useState<string | null>(null)
+    const save = useMutation(api.memberships.saveOffer)
+    const form = useForm({
+      defaultValues: offerFields(saved),
+      onSubmit: async ({ value }) => {
+        setError(null)
+        const offer = offerFromFields(value)
+        const problem = membershipOfferProblem(offer)
+        if (problem !== null) {
+          setError(problem)
+          return
+        }
+        try {
+          await save({ offer })
+          toast.success('Subscription plan saved')
+        } catch (failure) {
+          setError(validationMessage(failure) ?? errorMessage(errorCodeOf(failure)))
+        }
+      },
+    })
+    const values = useSelector(form.store, (state) => state.values)
+    const submitting = useSelector(form.store, (state) => state.isSubmitting)
+
+  form(noValidate onSubmit={(event: SubmitEvent) => { event.preventDefault(); void form.handleSubmit() }} className='grid gap-5 rounded-md border border-border bg-surface p-4')
+    div(className='grid gap-1.5')
+      label(htmlFor={`${id}-name`} className={LABEL}) Plan name
+      Input(id={`${id}-name`} name='name' value={values.name} onValueChange={(value) => form.setFieldValue('name', value)} maxLength={MEMBERSHIP_NAME_MAX} required disabled={submitting})
+    div(className='grid grid-cols-2 gap-3')
+      div(className='grid min-w-0 gap-1.5')
+        label(htmlFor={`${id}-price`} className={LABEL}) Monthly price
+        Input(id={`${id}-price`} name='price' value={values.price} onValueChange={(value) => form.setFieldValue('price', value)} inputMode='decimal' aria-describedby={`${id}-range`} maxLength={8} required disabled={submitting})
+      div(className='grid min-w-0 gap-1.5')
+        label(htmlFor={`${id}-currency`} className={LABEL}) Currency
+        select(id={`${id}-currency`} value={values.currency} disabled={submitting} onChange={(event) => { const selected = MEMBERSHIP_CURRENCIES.find((currency) => currency === event.currentTarget.value); if (selected) form.setFieldValue('currency', selected) }} className={[FIELD_CLASS, 'h-10']})
+          each currency in MEMBERSHIP_CURRENCIES key currency
+            option(value={currency}) #{currency.toUpperCase()}
+      p(id={`${id}-range`} className={['col-span-2', NOTE]}) #{money(MIN_MONTHLY_AMOUNT[values.currency], values.currency)} to #{money(MAX_MONTHLY_AMOUNT, values.currency)}. Price changes apply to new checkouts.
+    div(className='grid gap-1.5')
+      label(htmlFor={`${id}-benefits`} className={LABEL}) What’s included
+      Textarea(id={`${id}-benefits`} name='benefits' value={values.benefits} onValueChange={(value) => form.setFieldValue('benefits', value)} rows={5} maxLength={(MEMBERSHIP_BENEFIT_MAX + 1) * MEMBERSHIP_BENEFITS_MAX} aria-describedby={`${id}-benefit-hint`} required disabled={submitting})
+      p(id={`${id}-benefit-hint`} className={NOTE}) Enter one benefit per line, up to eight. Fans see this list with your price.
+    label(className='flex min-h-11 items-center gap-2 text-sm')
+      input(type='checkbox' checked={values.enabled} disabled={submitting} onChange={(event) => form.setFieldValue('enabled', event.currentTarget.checked)} className='size-4 accent-accent')
+      | Show this plan on my profile
+    if error
+      p(role='alert' className='text-sm text-destructive') #{error}
+    div
+      Button(type='submit' pending={submitting} className='min-h-11') Save plan
+
+setup
+  const data = useQuery(api.memberships.myOffer, {})
+  const { me } = useSession()
+
+PageHeader(title='Subscriptions')
+  Link(href={CREATOR_PATH} className={buttonClass('ghost', 'sm')}) Creator dashboard
+section(className='mx-auto grid w-full max-w-xl gap-4 px-4 py-6')
+  if data === undefined
+    p(role='status' className={NOTE}) Loading your plan…
+  else
+    fragment
+      h2(className='text-base font-semibold') Monthly fan subscription
+      p(className={NOTE}) #{data.checkoutReady ? 'Stripe test mode is active. Fans can try checkout with test payment details.' : 'Save your plan now. Test checkout becomes available after Stripe is configured.'}
+      OfferEditor(key={me?.user._id ?? 'guest'} saved={data.offer})

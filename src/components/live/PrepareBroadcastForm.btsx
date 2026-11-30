@@ -20,7 +20,7 @@ import Button from '@/components/ui/Button.btsx'
 import Input from '@/components/ui/Input.btsx'
 import Textarea from '@/components/ui/Textarea.btsx'
 import { FIELD_CLASS } from '@/components/ui/variants'
-import { useMutation, useQueryState } from '@/lib/convex/hooks'
+import { useMutation, useQuery, useQueryState } from '@/lib/convex/hooks'
 import { errorCodeOf } from '@/lib/errors'
 import { prepareArgs, prepareFormErrors, SESSION_DESCRIPTION_MAX, SESSION_TITLE_MAX, validationMessage, type PrepareFields } from '@/lib/live/goLive'
 import { shake } from '@/lib/motion'
@@ -35,14 +35,19 @@ setup
   const id = useId()
   const ids = { title: `${id}-title`, description: `${id}-description`, category: `${id}-category`, count: `${id}-count`, audience: `${id}-audience`, error: `${id}-error` }
   const [fields, setFields] = useState<PrepareFields>({ title: defaults?.title ?? '', description: defaults?.description ?? '' })
-  const [visibility, setVisibility] = useState<PostVisibility>(defaults?.visibility ?? 'public')
-  const [categoryId, setCategoryId] = useState<Id<'categories'> | undefined>(defaults?.categoryId)
+  const [visibilityChoice, setVisibilityChoice] = useState<PostVisibility | undefined>(undefined)
+  const [categoryChoice, setCategoryChoice] = useState<Id<'categories'> | null | undefined>(undefined)
   const [thumbnailAssetId, setThumbnailAssetId] = useState<Id<'media_assets'> | null>(null)
   const [attempted, setAttempted] = useState(false)
   const [pending, setPending] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
   const prepareSession = useMutation(api.live.prepareSession)
+  const liveDefaults = useQuery(api.configuration.liveDefaults, {})
   const { value: categories, error: categoriesError } = useQueryState(api.categories.list, {})
+  const visibility = visibilityChoice ?? defaults?.visibility ?? liveDefaults?.visibility ?? 'public'
+  const selectedCategory = categoryChoice !== undefined ? categoryChoice : defaults !== null ? defaults.categoryId : liveDefaults?.categoryId
+  const categoryId = categories === undefined ? selectedCategory ?? undefined : categories.find((category) => category._id === selectedCategory)?._id
+  const loadingDefaults = liveDefaults === undefined || (categories === undefined && categoriesError === null && selectedCategory != null)
   const errors = attempted ? prepareFormErrors(fields) : {}
   const descriptionLength = [...fields.description.trim()].length
 
@@ -53,7 +58,7 @@ setup
 
   const handleSubmit = async (event: SubmitEvent) => {
     event.preventDefault()
-    if (pending) return
+    if (pending || loadingDefaults) return
     setAttempted(true)
     const problems = prepareFormErrors(fields)
     const first = (['title', 'description'] as const).find((key) => problems[key] !== undefined)
@@ -123,7 +128,7 @@ section(aria-labelledby={`${id}-heading`} className='rounded-md border border-bo
         ~ name='category'
         ~ value={categoryId ?? ''}
         ~ disabled={pending || categories === undefined || categories.length === 0}
-        ~ onChange={(event) => setCategoryId(categories?.find((category) => category._id === event.currentTarget.value)?._id)}
+        ~ onChange={(event) => setCategoryChoice(categories?.find((category) => category._id === event.currentTarget.value)?._id ?? null)}
         ~ className={[FIELD_CLASS, 'h-10 pr-2']}
         ~ )
         option(value='') #{categories?.length === 0 || categoriesError ? 'No categories available' : categories === undefined ? 'Loading categories…' : 'No category'}
@@ -132,10 +137,10 @@ section(aria-labelledby={`${id}-heading`} className='rounded-md border border-bo
             option(value={category._id}) #{category.name}
     div(className='flex flex-col gap-1.5')
       span(id={ids.audience} className={LABEL_CLASS}) Who can watch
-      VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending} labelledBy={ids.audience})
+      VisibilityPicker(value={visibility} onValueChange={setVisibilityChoice} disabled={pending || loadingDefaults} labelledBy={ids.audience})
     div(className='max-w-sm')
       ImageUpload(label='Thumbnail' noun='thumbnail' shape='thumbnail' currentUrl={null} onUploaded={async (assetId: Id<'media_assets'>) => setThumbnailAssetId(assetId)})
     if serverError
       p(id={ids.error} role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{serverError}
     div(className='flex justify-end')
-      Button(type='submit' pending={pending}) Prepare broadcast
+      Button(type='submit' pending={pending} disabled={loadingDefaults}) Prepare broadcast

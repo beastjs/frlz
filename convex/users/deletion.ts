@@ -6,6 +6,7 @@ import { internalMutation, internalQuery, type MutationCtx } from "../_generated
 import { resetUserRateLimits } from "../lib/rateLimits";
 import { viewerPresence } from "../live/presence";
 import { IMAGE_UPLOAD_TTL_MS } from "../media/r2";
+import { CHECKOUT_LIFETIME_SECONDS } from "../memberships/rules";
 import { profileForUser } from "../profiles/view";
 import { liveReactionCounter, liveReactionKey } from "../reactions/liveCounters";
 import { LIVE_REACTION_TYPES } from "../reactions/liveRules";
@@ -64,11 +65,27 @@ export const purge = internalMutation({
     const user = await ctx.db.get("users", userId);
     if (user?.status !== "deleted") return null;
 
+    const offer = await ctx.db.query("membership_offers").withIndex("by_creator", (q) => q.eq("creatorId", userId)).unique();
+    if (offer !== null) await ctx.db.delete("membership_offers", offer._id);
+
     // Stop ingest first so the creator's channel cannot produce more recordings.
     const stream = await ctx.db.query("live_streams").withIndex("by_creator", (q) => q.eq("creatorId", userId)).first();
     if (stream !== null) return deleteResource(ctx, userId, { kind: "stream", id: stream._id });
     const session = await ctx.db.query("live_stream_sessions").withIndex("by_creator_and_status", (q) => q.eq("creatorId", userId)).first();
     if (session !== null) return purgeSession(ctx, session);
+
+    const membership = await ctx.db.query("memberships").withIndex("by_fan_and_creator", (q) => q.eq("fanId", userId)).first()
+      ?? await ctx.db.query("memberships").withIndex("by_creator", (q) => q.eq("creatorId", userId)).first();
+    if (membership !== null) {
+      if (membership.stripeSessionId !== undefined || membership.stripeSubscriptionId !== undefined) {
+        return deleteResource(ctx, userId, { kind: "membership", id: membership._id });
+      }
+      // An in-flight Stripe request can still return IDs before the pending checkout expires.
+      const remaining = membership.startedAt + CHECKOUT_LIFETIME_SECONDS * 1000 - Date.now();
+      if (!membership.expired && remaining > 0) return next(ctx, userId, remaining);
+      await ctx.db.delete("memberships", membership._id);
+      return next(ctx, userId);
+    }
 
     const post = await ctx.db.query("posts").withIndex("by_author_and_created", (q) => q.eq("authorId", userId)).first();
     if (post !== null) {
@@ -123,6 +140,12 @@ export const resource = internalQuery({
           kind: "media", r2Key: row.r2Key, assetId: row.muxAssetId, uploadId: row.muxUploadId,
         } : null;
       }
+      case "membership": {
+        const row = await ctx.db.get("memberships", target.id);
+        return row && (row.creatorId === userId || row.fanId === userId) ? {
+          kind: "membership", sessionId: row.stripeSessionId, subscriptionId: row.stripeSubscriptionId,
+        } : null;
+      }
       case "firebase":
         return { kind: "firebase", uid: user.firebaseUid };
     }
@@ -149,6 +172,13 @@ export const resourceRemoved = internalMutation({
         if ((await ctx.db.get("media_assets", target.id))?.ownerId !== userId) return null;
         await ctx.db.delete("media_assets", target.id);
         break;
+      case "membership": {
+        const row = await ctx.db.get("memberships", target.id);
+        if (!row) break; // The other party's deletion may already have removed the row.
+        if (row.creatorId !== userId && row.fanId !== userId) return null;
+        await ctx.db.delete("memberships", target.id);
+        break;
+      }
       case "firebase":
         await ctx.db.insert("deleted_identities", { fingerprint: await identityFingerprint(user.tokenIdentifier) });
         await ctx.db.delete("users", userId);

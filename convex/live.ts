@@ -8,6 +8,7 @@
 import { paginationOptsValidator, paginationResultValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { activeCategory } from "./discovery/configuration";
 import type { Id } from "./_generated/dataModel";
 import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { authorAccessCache, isBlockedEither } from "./lib/visibility";
@@ -150,7 +151,7 @@ async function checkThumbnail(ctx: MutationCtx, ownerId: Id<"users">, assetId: I
 }
 
 async function checkCategory(ctx: MutationCtx, categoryId: Id<"categories">): Promise<void> {
-  if ((await ctx.db.get("categories", categoryId)) === null) fail("VALIDATION", "Choose an available category.");
+  if (await activeCategory(ctx, categoryId) === null) fail("VALIDATION", "Choose an active category.");
 }
 
 /**
@@ -228,7 +229,7 @@ export const updateSession = mutation({
     if (session === null) return fail("NOT_FOUND");
     if (session.creatorId !== user._id) return fail("FORBIDDEN");
     if (isFinal(session.status)) return fail("VALIDATION", "This broadcast has ended.");
-    if (args.categoryId != null) await checkCategory(ctx, args.categoryId);
+    if (args.categoryId != null && args.categoryId !== session.categoryId) await checkCategory(ctx, args.categoryId);
     if (args.thumbnailAssetId !== undefined && args.thumbnailAssetId !== null) {
       await checkThumbnail(ctx, user._id, args.thumbnailAssetId);
     }

@@ -1,4 +1,5 @@
 import { api } from '../../convex/_generated/api'
+import AdminConfiguration from '@/components/admin/AdminConfiguration.btsx'
 import AdminLive from '@/components/admin/AdminLive.btsx'
 import AdminLog from '@/components/admin/AdminLog.btsx'
 import AdminReports from '@/components/admin/AdminReports.btsx'
@@ -35,7 +36,8 @@ else
   fragment
     nav(aria-label='Admin sections' className='flex flex-wrap border-b border-border px-2 sm:px-4')
       each item in ADMIN_TABS key item.id
-        Link(href={adminPath(item.id)} aria-current={tab === item.id ? 'page' : undefined} className='inline-flex min-h-12 items-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground') #{item.label}
+        if item.id !== 'configuration' || admin
+          Link(href={adminPath(item.id)} aria-current={tab === item.id ? 'page' : undefined} className='inline-flex min-h-12 items-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground') #{item.label}
     div(className='px-4 pb-16 pt-5 sm:px-6')
       switch tab
         case 'overview'
@@ -58,3 +60,8 @@ else
           AdminLive(admin={admin})
         case 'log'
           AdminLog
+        case 'configuration'
+          if admin
+            AdminConfiguration
+          else
+            p(className='text-sm text-muted-foreground') Administrator access is required to manage configuration.

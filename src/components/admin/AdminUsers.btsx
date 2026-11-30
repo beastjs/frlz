@@ -65,9 +65,9 @@ section(aria-label='Users')
     SearchBox(value={draft} onValueChange={setDraft} busy={draft.trim() !== q} placeholder='Search by name or username')
   if list.status === 'exhausted' && list.results.length === 0
     p(className='rounded-md border border-border p-5 text-sm text-muted-foreground') No accounts match.
-  ul(className='grid gap-3')
+  ul(className='grid divide-y-[0.5px] rounded-md overflow-hidden')
     each account in list.results key account.userId
-      li(className='flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface p-4')
+      li(className='flex min-w-0 flex-wrap items-center justify-between gap-3 _border border-border bg-surface p-4')
         div(className='min-w-0')
           div(className='flex items-center gap-1.5')
             if account.username
@@ -78,7 +78,7 @@ section(aria-label='Users')
               Icon(name='badge-check' size={15} label='Verified' className='shrink-0 text-accent')
           p(className='mt-0.5 break-words text-xs text-muted-foreground') #{account.username ? `@${account.username} · ` : ''}#{account.role} · #{account.status}
         if admin && account.status !== 'deleted'
-          div(className='flex flex-wrap items-center gap-2')
+          div(className='flex items-center gap-2')
             Button(size='sm' variant='secondary' onClick={() => setChoice({ action: 'verify', account })}) #{account.verified ? 'Unverify' : 'Verify'}
             if account.userId !== currentUserId
               fragment
@@ -88,6 +88,6 @@ section(aria-label='Users')
                 if account.status === 'suspended'
                   Button(size='sm' variant='secondary' onClick={() => setChoice({ action: 'reinstate', account })}) Reinstate
                 elseif account.role !== 'admin'
-                  Button(size='sm' variant='danger' onClick={() => setChoice({ action: 'suspend', account })}) Suspend
+                  Button(size='sm' variant='ghost' onClick={() => setChoice({ action: 'suspend', account })}) Suspend
   AdminMore(status={list.status} onLoadMore={() => list.loadMore(PAGE_SIZE)})
   AdminActionDialog(copy={copy} onClose={() => setChoice(null)} onConfirm={confirm})

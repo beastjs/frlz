@@ -98,10 +98,13 @@ export const liveTables = {
     /** A snapshot written by a cron (Task 18), not per join. */
     viewerCount: v.number(),
     peakViewerCount: v.number(),
+    // Snapshot of taps accepted before individual reaction timestamps were stored.
+    legacyLiveReactions: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_creator_and_status", ["creatorId", "status"])
+    .index("by_creator_and_status_and_ended", ["creatorId", "status", "endedAt"])
     .index("by_stream_and_created", ["streamId", "createdAt"])
     .index("by_status_and_started", ["status", "startedAt"])
     .index("by_mux_asset", ["muxAssetId"])

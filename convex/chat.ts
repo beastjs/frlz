@@ -233,16 +233,31 @@ export const listRecent = query({
     const isHidden = hiddenAuthors(ctx, viewerId);
     const author = authorRows(ctx);
     const isActive = async (userId: Id<"users">) => (await author(userId))?.status === "active";
-    const shown: Doc<"live_stream_chat_messages">[] = [];
-    let scanned = 0;
-    const newestFirst = ctx.db
+    const isVisible = async (row: Doc<"live_stream_chat_messages">) =>
+      row.deletedAt === undefined && await isActive(row.userId) && !(await isHidden(row.userId));
+    const newest = await ctx.db
       .query("live_stream_chat_messages")
       .withIndex("by_session_and_created", (q) => q.eq("sessionId", session._id))
-      .order("desc");
-    for await (const row of newestFirst) {
-      if (++scanned > RECENT_SCAN_MAX || shown.length === CHAT_RECENT_LIMIT) break;
-      if (row.deletedAt !== undefined || !(await isActive(row.userId)) || (await isHidden(row.userId))) continue;
-      shown.push(row);
+      .order("desc")
+      .paginate({ cursor: null, numItems: CHAT_RECENT_LIMIT });
+    // A busy room usually fills the result from this single page. Resolve the
+    // author checks concurrently, while retaining the index order.
+    const visible = await Promise.all(newest.page.map(isVisible));
+    const shown = newest.page.filter((_, index) => visible[index]);
+    const oldest = newest.page.at(-1);
+    if (!newest.isDone && oldest !== undefined && shown.length < CHAT_RECENT_LIMIT) {
+      const checked = new Set(newest.page.map((row) => row._id));
+      let scanned = newest.page.length;
+      const earlier = ctx.db
+        .query("live_stream_chat_messages")
+        .withIndex("by_session_and_created", (q) => q.eq("sessionId", session._id).lte("createdAt", oldest.createdAt))
+        .order("desc");
+      for await (const row of earlier) {
+        if (checked.has(row._id)) continue;
+        scanned += 1;
+        if (await isVisible(row)) shown.push(row);
+        if (scanned >= RECENT_SCAN_MAX || shown.length === CHAT_RECENT_LIMIT) break;
+      }
     }
     shown.reverse();
 

@@ -9,6 +9,9 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as analytics from "../analytics.js";
+import type * as analytics_model from "../analytics/model.js";
+import type * as analytics_reads from "../analytics/reads.js";
 import type * as blocks from "../blocks.js";
 import type * as bookmarks from "../bookmarks.js";
 import type * as bookmarks_read from "../bookmarks/read.js";
@@ -137,6 +140,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  analytics: typeof analytics;
+  "analytics/model": typeof analytics_model;
+  "analytics/reads": typeof analytics_reads;
   blocks: typeof blocks;
   bookmarks: typeof bookmarks;
   "bookmarks/read": typeof bookmarks_read;

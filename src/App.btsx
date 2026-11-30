@@ -6,6 +6,7 @@ import Spinner from './components/ui/Spinner.btsx'
 import NotFoundPage from './views/NotFoundPage.btsx'
 import { ADMIN_PATH } from './lib/admin/console'
 import { guardBlocksPage, guardRedirect } from './lib/auth/guard'
+import { CREATOR_ANALYTICS_PATH } from './lib/live/creatorPaths'
 import { navigate, useRoute } from './lib/router'
 import { createRouteFocus } from './lib/routeFocus'
 import { usePageTitleOverride } from './lib/pageTitle'
@@ -49,7 +50,7 @@ setup
     if (target !== null) navigate(target, { replace: true })
   }, [path, route, status, username])
 
-AppShell(wide={route?.path === ADMIN_PATH})
+AppShell(wide={route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH})
   if status === 'error'
     SessionError
   elseif blocked

@@ -14,10 +14,13 @@ import PrepareBroadcastForm from '@/components/live/PrepareBroadcastForm.btsx'
 import StreamSettings from '@/components/live/StreamSettings.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
 import Icon from '@/lib/icons/Icon.btsx'
 import { useAction, useQueryState } from '@/lib/convex/hooks'
 import { errorMessage, errorCodeOf } from '@/lib/errors'
 import { useNow } from '@/lib/clock'
+import { CREATOR_PATH } from '@/lib/live/creatorPaths'
 import { isStreamingNotConfigured, pausedNotice, STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
 import { broadcastStatus, prepareDefaults, statusAnnouncement, type BroadcastStatus } from '@/lib/live/status'
 import { toast } from '@/lib/toast'
@@ -71,6 +74,7 @@ setup
   }
 
 PageHeader(title='Go Live')
+  Link(href={CREATOR_PATH} className={buttonClass('ghost', 'sm')}) Creator dashboard
 p(role='status' aria-live='polite' aria-atomic={true} className='sr-only') #{spoken}
 div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
   if error && config === undefined

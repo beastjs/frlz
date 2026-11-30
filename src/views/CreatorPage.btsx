@@ -1,0 +1,24 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+  import { CREATOR_ANALYTICS_PATH, CREATOR_CONTENT_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+
+  const LINKS = [
+    { href: GO_LIVE_PATH, icon: 'broadcast', title: 'Go Live', detail: 'Set up or manage a broadcast' },
+    { href: CREATOR_ANALYTICS_PATH, icon: 'eye', title: 'Analytics', detail: 'Review viewers and engagement' },
+    { href: CREATOR_CONTENT_PATH, icon: 'image', title: 'Content', detail: 'Browse your posts and replays' },
+  ] as const satisfies readonly { href: string; icon: IconName; title: string; detail: string }[]
+
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+
+PageHeader(title='Creator dashboard')
+nav(aria-label='Creator tools' className='grid gap-3 px-4 py-6')
+  each item in LINKS key item.href
+    Link(href={item.href} className='flex min-h-20 items-center gap-4 rounded-md border border-border bg-surface px-4 py-3 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent')
+      span(className='grid size-10 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
+        Icon(name={item.icon} size={20})
+      span(className='min-w-0 flex-1')
+        span(className='block text-sm font-semibold') #{item.title}
+        span(className='mt-1 block text-sm text-muted-foreground') #{item.detail}
+      Icon(name='arrow-right' size={18} className='shrink-0 text-muted-foreground')

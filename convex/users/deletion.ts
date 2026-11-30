@@ -46,6 +46,7 @@ async function purgeSession(ctx: MutationCtx, session: Doc<"live_stream_sessions
   const { _id: id, creatorId } = session;
   if (
     await drainRows(ctx, "live_stream_chat_messages", ctx.db.query("live_stream_chat_messages").withIndex("by_session_and_created", (q) => q.eq("sessionId", id)))
+    || await drainRows(ctx, "live_reaction_events", ctx.db.query("live_reaction_events").withIndex("by_session_and_created", (q) => q.eq("sessionId", id)))
     || await drainRows(ctx, "notifications", ctx.db.query("notifications").withIndex("by_session", (q) => q.eq("sessionId", id)))
     || !await viewerPresence.clear(ctx, id, DELETION_BATCH)
   ) return next(ctx, creatorId);

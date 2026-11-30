@@ -1,0 +1,143 @@
+module
+  import type { AnalyticsDays, CreatorOverview, SessionStats } from '../../convex/analytics/model'
+
+  const PERIODS = [7, 30] as const
+  const NUMBER = new Intl.NumberFormat()
+  const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const METRICS = [
+    { key: 'durationMs', label: 'Time live', rowLabel: 'Duration' },
+    { key: 'peakViewers', label: 'Peak viewers', rowLabel: 'Peak viewers' },
+    { key: 'chatMessages', label: 'Chat messages', rowLabel: 'Chat' },
+    { key: 'reactions', label: 'Reactions', rowLabel: 'Reactions' },
+    { key: 'newFollowers', label: 'New followers', rowLabel: 'New followers' },
+  ] as const
+  const SUMMARY = [{ key: 'broadcasts', label: 'Broadcasts' }, ...METRICS] as const
+
+  function formatMetric(key: (typeof SUMMARY)[number]['key'], value: number): string {
+    return key === 'durationMs' ? broadcastDuration(0, value) ?? '0 sec' : NUMBER.format(value)
+  }
+
+import { useEffect, useRef, useState } from 'octane'
+import { api } from '../../convex/_generated/api'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useAction } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+import { broadcastDuration } from '@/lib/live/status'
+
+component BroadcastList
+  props { sessions }: { sessions: SessionStats[] }
+  fragment
+    ul(className='grid gap-3 md:hidden' aria-label='Broadcasts')
+      each session in sessions key session.sessionId
+        li(className='rounded-md border border-border bg-surface p-4')
+          h3(className='break-words text-sm font-semibold') #{session.title}
+          if session.startedAt !== null
+            time(dateTime={new Date(session.startedAt).toISOString()} className='mt-1 block text-xs text-muted-foreground') #{DATE.format(session.startedAt)}
+          dl(className='mt-4 grid grid-cols-2 gap-x-4 gap-y-3')
+            each metric in METRICS key metric.key
+              div
+                dt(className='text-xs text-muted-foreground') #{metric.label}
+                dd(className='mt-1 text-sm font-medium tabular-nums') #{formatMetric(metric.key, session[metric.key])}
+    div(className='hidden overflow-x-auto rounded-md border border-border md:block')
+      table(className='w-full min-w-[610px] text-left text-sm')
+        caption(className='sr-only') Analytics by broadcast
+        thead(className='bg-surface text-xs text-muted-foreground')
+          tr
+            th(scope='col' className='px-4 py-3 font-medium') Broadcast
+            each metric in METRICS key metric.key
+              th(scope='col' className='px-3 py-3 text-right font-medium') #{metric.rowLabel}
+        tbody
+          each session in sessions key session.sessionId
+            tr(className='border-t border-border')
+              th(scope='row' className='max-w-72 break-words px-4 py-3 font-medium')
+                | #{session.title}
+                if session.startedAt !== null
+                  time(dateTime={new Date(session.startedAt).toISOString()} className='mt-1 block text-xs font-normal text-muted-foreground') #{DATE.format(session.startedAt)}
+              each metric in METRICS key metric.key
+                td(className='whitespace-nowrap px-3 py-3 text-right tabular-nums') #{formatMetric(metric.key, session[metric.key])}
+
+setup
+  const [days, setDays] = useState<AnalyticsDays>(7)
+  const [reload, setReload] = useState(0)
+  const [result, setResult] = useState<{ days: AnalyticsDays; data: CreatorOverview } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [pageError, setPageError] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const periodVersion = useRef(0)
+  const overview = result?.days === days ? result.data : null
+  const fetchOverview = useAction(api.analytics.creatorOverview)
+  const fetchPage = useAction(api.analytics.creatorSessions)
+
+  useEffect(() => {
+    let active = true
+    void fetchOverview({ days }).then(
+      (data) => { if (active) setResult({ days, data }) },
+      (failure: unknown) => { if (active) setError(errorMessage(errorCodeOf(failure))) },
+    )
+    return () => { active = false }
+  }, [days, reload, fetchOverview])
+
+  const select = (nextDays: AnalyticsDays) => {
+    if (nextDays === days) return
+    periodVersion.current += 1
+    setError(null)
+    setPageError(null)
+    setLoadingMore(false)
+    setResult(null)
+    setDays(nextDays)
+  }
+
+  const loadMore = async () => {
+    if (overview?.cursor == null || loadingMore) return
+    const version = periodVersion.current
+    setLoadingMore(true)
+    setPageError(null)
+    try {
+      const next = await fetchPage({ days, asOf: overview.asOf, cursor: overview.cursor })
+      setResult((current) => current?.data === overview ? {
+        days, data: { ...overview, sessions: [...overview.sessions, ...next.sessions], cursor: next.cursor },
+      } : current)
+    } catch (failure) {
+      if (periodVersion.current === version) setPageError(errorMessage(errorCodeOf(failure)))
+    } finally {
+      if (periodVersion.current === version) setLoadingMore(false)
+    }
+  }
+
+PageHeader(title='Analytics')
+  Link(href={CREATOR_PATH} className={buttonClass('ghost', 'sm')}) Creator dashboard
+div(className='mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6')
+  div(role='group' aria-label='Reporting period' className='flex gap-2')
+    each period in PERIODS key period
+      button(type='button' aria-pressed={days === period} onClick={() => select(period)} className={buttonClass(days === period ? 'primary' : 'secondary', 'sm', 'min-h-11')}) #{`Last ${period} days`}
+  if error !== null
+    div(role='alert' className='rounded-md border border-border bg-surface p-4')
+      p(className='text-sm') #{error}
+      Button(variant='secondary' className='mt-3' onClick={() => { setError(null); setReload(reload + 1) }}) Try again
+  elseif overview === null
+    p(role='status' className='min-h-28 text-sm text-muted-foreground') Loading analytics…
+  else
+    fragment
+      dl(aria-label='Period totals' className='grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6')
+        each metric in SUMMARY key metric.key
+          div(className='min-w-0 rounded-md border border-border bg-surface p-3 sm:p-4')
+            dt(className='text-xs text-muted-foreground') #{metric.label}
+            dd(className='mt-2 break-words text-lg font-semibold tracking-tight tabular-nums') #{formatMetric(metric.key, overview.totals[metric.key])}
+      section(aria-labelledby='broadcasts-heading' className='flex flex-col gap-3')
+        h2(id='broadcasts-heading' className='text-base font-semibold') Broadcasts
+        if overview.totals.broadcasts === 0
+          div(className='flex flex-col items-start gap-3 rounded-md border border-border bg-surface p-4')
+            p(className='text-sm text-muted-foreground') No completed broadcasts in this period.
+            Link(href={GO_LIVE_PATH} className={buttonClass('secondary', 'sm')}) Go Live
+        else
+          fragment
+            if overview.sessions.length > 0
+              BroadcastList(sessions={overview.sessions})
+            if pageError !== null
+              p(role='alert' className='text-sm text-destructive') #{pageError}
+            if overview.cursor !== null
+              Button(variant='secondary' className='self-start' pending={loadingMore} onClick={loadMore}) Load more broadcasts

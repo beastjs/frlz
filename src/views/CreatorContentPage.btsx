@@ -1,0 +1,15 @@
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import ProfileTabs from '@/components/profile/ProfileTabs.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { CREATOR_PATH } from '@/lib/live/creatorPaths'
+import { useSession } from '@/stores/session'
+
+setup
+  const { me } = useSession()
+  const profile = me?.profile
+
+PageHeader(title='Content')
+  Link(href={CREATOR_PATH} className={buttonClass('ghost', 'sm')}) Creator dashboard
+if profile
+  ProfileTabs(userId={profile.userId} username={profile.username} isSelf={true})

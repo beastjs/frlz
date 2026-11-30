@@ -22,4 +22,10 @@ export const chatTables = {
     // Slow mode: the sender's newest message in this session (M21).
     .index("by_session_and_user", ["sessionId", "userId", "createdAt"])
     .index("by_user_and_created", ["userId", "createdAt"]),
+
+  // Anonymous event times for analytics. The live reaction bar still reads sharded totals.
+  live_reaction_events: defineTable({
+    sessionId: v.id("live_stream_sessions"),
+    createdAt: v.number(),
+  }).index("by_session_and_created", ["sessionId", "createdAt"]),
 };

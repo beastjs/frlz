@@ -39,6 +39,7 @@ import { buttonClass } from '@/components/ui/variants'
 import { accountName } from '@/lib/auth/account'
 import { ADMIN_PATH, isStaff } from '@/lib/admin/console'
 import { signInPath } from '@/lib/auth/guard'
+import { CREATOR_PATH } from '@/lib/live/creatorPaths'
 import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
@@ -78,6 +79,7 @@ if me
             fragment
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Your profile
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(PROFILE_SETTINGS_PATH)}) Edit profile
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(CREATOR_PATH)}) Creator dashboard
           else
             Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username
           if isStaff(me)

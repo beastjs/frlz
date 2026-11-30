@@ -5,6 +5,7 @@ import { ADMIN_PATH } from '@/lib/admin/console'
 import { EXPLORE_PATH } from '@/lib/discovery'
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
 import { CATEGORY_ROUTE } from '@/lib/live/categories'
+import { CREATOR_ANALYTICS_PATH, CREATOR_CONTENT_PATH, CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
 import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
@@ -15,6 +16,9 @@ import AdminPage from '@/views/AdminPage.btsx'
 import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
 import BookmarksPage from '@/views/BookmarksPage.btsx'
 import CategoryPage from '@/views/CategoryPage.btsx'
+import CreatorAnalyticsPage from '@/views/CreatorAnalyticsPage.btsx'
+import CreatorContentPage from '@/views/CreatorContentPage.btsx'
+import CreatorPage from '@/views/CreatorPage.btsx'
 import ExplorePage from '@/views/ExplorePage.btsx'
 import FollowRequestsPage from '@/views/FollowRequestsPage.btsx'
 import FollowsPage from '@/views/FollowsPage.btsx'
@@ -51,7 +55,10 @@ export const routes: readonly RouteDef[] = [
   { path: POST_ROUTE, page: PostPage, title: 'Post', auth: 'optional' },
   { path: HASHTAG_ROUTE, page: HashtagPage, title: 'Hashtag', auth: 'optional' },
   { path: REQUESTS_PATH, page: FollowRequestsPage, title: 'Follow requests', auth: 'required' },
-  { path: '/creator/go-live', page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
+  { path: CREATOR_PATH, page: CreatorPage, title: 'Creator dashboard', auth: 'required' },
+  { path: CREATOR_ANALYTICS_PATH, page: CreatorAnalyticsPage, title: 'Analytics', auth: 'required' },
+  { path: CREATOR_CONTENT_PATH, page: CreatorContentPage, title: 'Content', auth: 'required' },
+  { path: GO_LIVE_PATH, page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
   { path: ACCOUNT_SETTINGS_PATH, page: AccountSettingsPage, title: 'Account settings', auth: 'required' },
   { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },

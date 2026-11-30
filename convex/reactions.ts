@@ -15,7 +15,7 @@ import { type LiveReactionType, type ReactionType, vReactionType } from "./lib/v
 import { sessionAccess, timedOutUntil } from "./live/access";
 import { TIMED_OUT } from "./chat/rules";
 import { isOnAir } from "./live/status";
-import { liveReactionCounter, liveReactionKey, liveReactionTotals } from "./reactions/liveCounters";
+import { countLiveReactions, liveReactionCounter, liveReactionKey, liveReactionTotals } from "./reactions/liveCounters";
 import { isLiveReactionType } from "./reactions/liveRules";
 import { canViewPost } from "./lib/visibility";
 import { notify } from "./notifications/notify";
@@ -94,9 +94,7 @@ export const summary = query({
 });
 
 // ---------------------------------------------------------------------------------------
-// Live reactions (Task 18): taps on a broadcast, counted per type on a 16-shard counter
-// (reactions/liveCounters.ts). There are no rows: a tap is anonymous and only the totals
-// exist. Viewers see other people's taps as the change in liveTotals.
+// Live reactions: viewers see changes in sharded totals. Analytics uses anonymous event times.
 
 /**
  * Taps a reaction on a broadcast. Signed in only. Checked in this order:
@@ -123,6 +121,10 @@ export const sendLive = mutation({
     if (until !== null) return fail("BANNED", TIMED_OUT, { retryAfter: until - now });
     if (!isOnAir(session.status)) return fail("FORBIDDEN", "Reactions are closed");
     await enforceRateLimit(ctx, "liveReaction", user._id);
+    if (session.legacyLiveReactions === undefined) {
+      await ctx.db.patch("live_stream_sessions", session._id, { legacyLiveReactions: await countLiveReactions(ctx, session._id) });
+    }
+    await ctx.db.insert("live_reaction_events", { sessionId: session._id, createdAt: now });
     await liveReactionCounter.inc(ctx, liveReactionKey(session._id, reaction));
     return null;
   },

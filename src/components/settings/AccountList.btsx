@@ -1,5 +1,5 @@
 module
-  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { ProfileView } from '@@/convex/profiles/types'
   import type { PaginatedStatus } from '@/lib/convex/paginated'
 
   export interface AccountListProps {

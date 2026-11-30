@@ -1,9 +1,9 @@
 module
-  import type { ProfileView } from '../../convex/profiles/types'
+  import type { ProfileView } from '@@/convex/profiles/types'
 
   const PAGE_SIZE = 20
 
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import AccountList from '@/components/settings/AccountList.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'

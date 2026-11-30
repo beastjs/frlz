@@ -3,7 +3,7 @@ module
   const LOADING_CLASS = 'grid min-h-32 place-items-center text-muted-foreground'
   const EMPTY_CLASS = 'px-4 py-12 text-center text-sm text-muted-foreground'
 
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import PostCard from '@/components/posts/PostCard.btsx'

@@ -1,6 +1,6 @@
 module
-  import type { AdminAccount } from '../../../convex/admin'
-  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { AdminAccount } from '@@/convex/admin'
+  import type { Id } from '@@/convex/_generated/dataModel'
 
   type Choice =
     | { action: 'role'; account: AdminAccount; role: AdminAccount['role'] }
@@ -9,7 +9,7 @@ module
   const ROLES: AdminAccount['role'][] = ['user', 'moderator', 'admin']
 
 import { useState } from 'octane'
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import SearchBox from '@/components/search/SearchBox.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Link from '@/components/ui/Link.btsx'

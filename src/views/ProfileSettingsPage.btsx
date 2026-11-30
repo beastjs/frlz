@@ -4,9 +4,9 @@ module
   const ERROR_CLASS = 'text-xs text-destructive transition-opacity duration-150 ease-out starting:opacity-0'
 
 import { useId, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
-import type { Id } from '../../convex/_generated/dataModel'
-import { BIO_MAX, DISPLAY_NAME_MAX, WEBSITE_MAX } from '../../convex/profiles/fields'
+import { api } from '@@/convex/_generated/api'
+import type { Id } from '@@/convex/_generated/dataModel'
+import { BIO_MAX, DISPLAY_NAME_MAX, WEBSITE_MAX } from '@@/convex/profiles/fields'
 import ImageUpload from '@/components/media/ImageUpload.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'

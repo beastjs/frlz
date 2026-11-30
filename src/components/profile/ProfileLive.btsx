@@ -1,5 +1,5 @@
 module
-  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { Id } from '@@/convex/_generated/dataModel'
 
   export interface ProfileLiveProps {
     userId: Id<'users'>
@@ -7,7 +7,7 @@ module
     isSelf: boolean
   }
 
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import StatusPill from '@/components/live/StatusPill.btsx'
 import Link from '@/components/ui/Link.btsx'

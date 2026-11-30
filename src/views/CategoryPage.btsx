@@ -2,7 +2,7 @@ module
   const PAGE_SIZE = 12
 
 import { useEffect } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import ReplayRow from '@/components/live/ReplayRow.btsx'

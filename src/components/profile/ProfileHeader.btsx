@@ -1,6 +1,6 @@
 module
-  import type { Relationship } from '../../../convex/follows/types'
-  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { Relationship } from '@@/convex/follows/types'
+  import type { ProfileView } from '@@/convex/profiles/types'
 
   export interface ProfileHeaderProps {
     profile: ProfileView
@@ -9,7 +9,7 @@ module
     relationship: Relationship | undefined
   }
 
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import FollowCount from '@/components/follows/FollowCount.btsx'
 import MembershipLink from '@/components/memberships/MembershipLink.btsx'

@@ -1,10 +1,10 @@
 module
-  import type { FollowRequestCard } from '../../convex/follows/types'
+  import type { FollowRequestCard } from '@@/convex/follows/types'
 
   const PAGE_SIZE = 20
 
 import { useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import PersonRow from '@/components/follows/PersonRow.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'

@@ -4,7 +4,7 @@ module
   const TOUCH = 'min-h-11'
 
 import { useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import ObsHelp from '@/components/live/ObsHelp.btsx'
 import StreamSettings from '@/components/live/StreamSettings.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'

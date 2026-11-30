@@ -1,7 +1,7 @@
 module
   const PAGE_SIZE = 12
 
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'

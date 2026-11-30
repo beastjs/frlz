@@ -1,8 +1,8 @@
 module
-  import type { NotificationType } from '../../convex/lib/validators'
+  import type { NotificationType } from '@@/convex/lib/validators'
 
 import { useId, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Switch from '@/components/ui/Switch.btsx'

@@ -1,6 +1,6 @@
 module
-  import type { Id } from '../../convex/_generated/dataModel'
-  import type { ViewerPhase } from '../../convex/live/types'
+  import type { Id } from '@@/convex/_generated/dataModel'
+  import type { ViewerPhase } from '@@/convex/live/types'
 
   const NOTICE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
   // A state that replaces another (loading → player, live → replay notice) fades in:
@@ -16,7 +16,7 @@ module
   }
 
 import { useEffect, useRef, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import ChatPanel from '@/components/live/ChatPanel.btsx'
 import CreatorFollow from '@/components/live/CreatorFollow.btsx'
 import LiveReactionBar from '@/components/live/LiveReactionBar.btsx'

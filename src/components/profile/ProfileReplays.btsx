@@ -1,5 +1,5 @@
 module
-  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { Id } from '@@/convex/_generated/dataModel'
 
   export interface ProfileReplaysProps {
     userId: Id<'users'>
@@ -9,7 +9,7 @@ module
 
   const PAGE_SIZE = 10
 
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import ReplayRow from '@/components/live/ReplayRow.btsx'
 import ReplaySkeleton from '@/components/live/ReplaySkeleton.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'

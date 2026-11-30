@@ -2,9 +2,9 @@ module
   const LABEL_CLASS = 'text-sm font-medium'
 
 import { useId, useRef, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
-import { DISPLAY_NAME_MAX, validateDisplayName } from '../../convex/profiles/fields'
-import { USERNAME_MAX } from '../../convex/profiles/username'
+import { api } from '@@/convex/_generated/api'
+import { DISPLAY_NAME_MAX, validateDisplayName } from '@@/convex/profiles/fields'
+import { USERNAME_MAX } from '@@/convex/profiles/username'
 import UsernameStatus from '@/components/profile/UsernameStatus.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'

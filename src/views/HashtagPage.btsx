@@ -2,8 +2,8 @@ module
   const PAGE_SIZE = 20
 
 import { useEffect } from 'octane'
-import { api } from '../../convex/_generated/api'
-import { normalizeHashtag } from '../../convex/posts/parse'
+import { api } from '@@/convex/_generated/api'
+import { normalizeHashtag } from '@@/convex/posts/parse'
 import PostCard from '@/components/posts/PostCard.btsx'
 import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'

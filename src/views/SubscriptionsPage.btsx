@@ -1,8 +1,8 @@
 module
   const NOTE = 'text-sm leading-6 text-muted-foreground'
 
-import { api } from '../../convex/_generated/api'
-import { money } from '../../convex/memberships/rules'
+import { api } from '@@/convex/_generated/api'
+import { money } from '@@/convex/memberships/rules'
 import BillingButton from '@/components/memberships/BillingButton.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'

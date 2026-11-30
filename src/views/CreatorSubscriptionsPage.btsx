@@ -6,7 +6,7 @@ module
 
 import { useForm, useSelector } from '@octanejs/tanstack-form'
 import { useId, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import { MAX_MONTHLY_AMOUNT, MEMBERSHIP_BENEFIT_MAX, MEMBERSHIP_BENEFITS_MAX, MEMBERSHIP_CURRENCIES, MEMBERSHIP_NAME_MAX, MIN_MONTHLY_AMOUNT, membershipOfferProblem, money } from '../../convex/memberships/rules'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'

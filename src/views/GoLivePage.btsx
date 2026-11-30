@@ -4,7 +4,7 @@ module
   const ENTER_CLASS = 'transition-opacity duration-200 ease-out starting:opacity-0'
 
 import { useEffect, useRef, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import ActiveSessionCard from '@/components/live/ActiveSessionCard.btsx'
 import ChatPanel from '@/components/live/ChatPanel.btsx'
 import LastBroadcastCard from '@/components/live/LastBroadcastCard.btsx'

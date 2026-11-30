@@ -11,7 +11,7 @@ module
   }
 
 import { useState, useSyncExternalStore } from 'octane'
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import ViewerCount from '@/components/live/ViewerCount.btsx'
 import PersonResult from '@/components/search/PersonResult.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'

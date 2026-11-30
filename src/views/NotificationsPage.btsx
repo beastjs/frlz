@@ -1,10 +1,10 @@
 module
-  import type { NotificationView } from '../../convex/notifications/types'
+  import type { NotificationView } from '@@/convex/notifications/types'
 
   const PAGE_SIZE = 20
 
 import { useEffect, useMemo, useRef, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import NotificationRow from '@/components/notifications/NotificationRow.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'

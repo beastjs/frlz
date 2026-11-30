@@ -1,5 +1,5 @@
 module
-  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { Id } from '@@/convex/_generated/dataModel'
   import type { ProfileTabValue as TabValue } from '@/lib/profile/tabs'
 
   export interface ProfileTabsProps {

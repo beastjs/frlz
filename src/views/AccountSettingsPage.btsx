@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'octane'
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Dialog from '@/components/ui/Dialog.btsx'

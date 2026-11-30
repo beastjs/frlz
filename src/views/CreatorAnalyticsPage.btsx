@@ -1,5 +1,5 @@
 module
-  import type { AnalyticsDays, CreatorOverview, SessionStats } from '../../convex/analytics/model'
+  import type { AnalyticsDays, CreatorOverview, SessionStats } from '@@/convex/analytics/model'
 
   const PERIODS = [7, 30] as const
   const NUMBER = new Intl.NumberFormat()

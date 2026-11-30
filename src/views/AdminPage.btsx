@@ -1,4 +1,4 @@
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import AdminConfiguration from '@/components/admin/AdminConfiguration.btsx'
 import AdminLive from '@/components/admin/AdminLive.btsx'
 import AdminLog from '@/components/admin/AdminLog.btsx'

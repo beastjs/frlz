@@ -1,5 +1,5 @@
 module
-  import type { SearchResults } from '../../../convex/search'
+  import type { SearchResults } from '@@/convex/search'
 
   export type SearchGroup =
     | { tab: 'people'; label: string; items: SearchResults['users'] }

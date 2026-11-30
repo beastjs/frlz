@@ -1,11 +1,11 @@
 module
-  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { ProfileView } from '@@/convex/profiles/types'
 
   export interface PersonResultProps {
     profile: ProfileView
   }
 
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import FollowButton from '@/components/follows/FollowButton.btsx'
 import PersonRow from '@/components/follows/PersonRow.btsx'
 import { useQueryState } from '@/lib/convex/hooks'

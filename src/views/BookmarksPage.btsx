@@ -4,7 +4,7 @@ module
   // A row added after the first render (the next page) fades in; reduced motion keeps the fade only.
   const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
 
-import { api } from '../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import PostCard from '@/components/posts/PostCard.btsx'
 import PostSkeleton from '@/components/posts/PostSkeleton.btsx'

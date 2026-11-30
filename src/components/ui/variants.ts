@@ -19,7 +19,7 @@ const BUTTON_VARIANTS = {
   primary: 'bg-accent text-accent-foreground hover:bg-accent/90',
   secondary: 'border border-border bg-surface-2 text-foreground hover:bg-surface-2/70',
   ghost: 'text-foreground hover:bg-surface-2',
-  danger: 'bg-destructive text-white hover:bg-destructive/90',
+  danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
 } as const satisfies Record<ButtonVariant, string>
 
 const BUTTON_SIZES = {

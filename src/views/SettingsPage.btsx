@@ -14,9 +14,20 @@ module
 import Icon from '@/lib/icons/Icon.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
+import Switch from '@/components/ui/Switch.btsx'
+import { useDarkMode } from '@/lib/settings/theme'
 
-// Settings sections.
+setup
+  const { darkMode, setDarkMode } = useDarkMode()
+
 PageHeader(title='Settings')
+section(aria-labelledby='appearance-heading' className='border-b border-border py-2')
+  h2#appearance-heading(className='px-4 pt-2 text-xs font-medium text-muted-foreground') Appearance
+  div(className='flex min-h-14 items-center gap-3 px-4 py-3')
+    span(className='grid size-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
+      Icon(name='moon' size={18})
+    label#dark-mode-label(htmlFor='dark-mode' className='flex flex-1 cursor-pointer items-center self-stretch text-sm font-medium') Dark mode
+    Switch(id='dark-mode' checked={darkMode} onCheckedChange={setDarkMode} aria-labelledby='dark-mode-label')
 nav(aria-label='Settings' className='flex flex-col py-2')
   each section in SECTIONS key section.href
     Link(

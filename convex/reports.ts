@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { enforceRateLimit } from "./lib/rateLimits";
 import { REPORT_DETAILS_MAX } from "./moderation/reportRules";
 import { requireReportable } from "./moderation/reportTarget";
 import { vModerationTargetType, vReportReason } from "./moderation/schema";
@@ -21,6 +22,7 @@ export const create = mutation({
     if (details !== undefined && [...details].length > REPORT_DETAILS_MAX) {
       return fail("VALIDATION", `Report details can be up to ${REPORT_DETAILS_MAX} characters.`);
     }
+    await enforceRateLimit(ctx, "report", reporter._id);
     const reportId = await ctx.db.insert("reports", {
       reporterId: reporter._id, targetType: args.targetType, targetId, reason: args.reason,
       ...(details ? { details } : {}), status: "open", createdAt: Date.now(),

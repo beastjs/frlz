@@ -11,6 +11,7 @@ const CODES = [
   "VALIDATION",
   "BLOCKED",
   "RATE_LIMITED",
+  "SPAM",
   "USERNAME_TAKEN",
   "SESSION_ACTIVE",
   "BANNED",

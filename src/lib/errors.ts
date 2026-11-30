@@ -17,6 +17,7 @@ export const ERROR_MESSAGES = {
   VALIDATION: 'Some details need fixing. Check them and try again.',
   BLOCKED: "You can't interact with this account.",
   RATE_LIMITED: "You're going a little fast. Wait a moment and try again.",
+  SPAM: 'Use three links or fewer and avoid repeating the same text.',
   USERNAME_TAKEN: 'That username is taken. Try another.',
   SESSION_ACTIVE: 'You already have a live session running.',
   BANNED: "You've been banned from this space.",

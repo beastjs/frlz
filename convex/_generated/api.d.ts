@@ -43,6 +43,7 @@ import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
+import type * as lib_spam from "../lib/spam.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as lib_visibility from "../lib/visibility.js";
 import type * as live from "../live.js";
@@ -165,6 +166,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/errors": typeof lib_errors;
   "lib/rateLimits": typeof lib_rateLimits;
+  "lib/spam": typeof lib_spam;
   "lib/validators": typeof lib_validators;
   "lib/visibility": typeof lib_visibility;
   live: typeof live;

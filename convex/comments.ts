@@ -18,6 +18,8 @@ import { hiddenAuthors, likeOf, requireVisibleComment, toCommentView } from "./c
 import { deleteComment } from "./comments/write";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { enforceRateLimit } from "./lib/rateLimits";
+import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { canViewPost } from "./lib/visibility";
 import { requireVisibleTarget } from "./posts/access";
 import { Recipients, notifyAll } from "./notifications/notify";
@@ -66,6 +68,11 @@ export const create = mutation({
     }
 
     const now = Date.now();
+    await enforceRateLimit(ctx, "commentCreate", user._id);
+    const recent = ctx.db.query("comments").withIndex("by_author_and_created", (q) =>
+      q.eq("authorId", user._id).gt("createdAt", now - SPAM_WINDOW_MS),
+    );
+    await enforceSpamCheck(text, recent, (comment) => comment.text);
     const commentId = await ctx.db.insert("comments", {
       postId: post._id,
       authorId: user._id,

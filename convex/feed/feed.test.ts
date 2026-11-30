@@ -152,7 +152,10 @@ describe("feed.following", () => {
     const t = setup();
     const ana = await signUp(t, "ana");
     const ben = await signUp(t, "ben");
-    for (let i = 1; i <= 25; i++) await post(ben.as, `post ${i}`, i % 2 === 0 ? "followers" : "public");
+    for (let i = 1; i <= 25; i++) {
+      if (i === 11 || i === 21) vi.setSystemTime(Date.now() + 60_000);
+      await post(ben.as, `post ${i}`, i % 2 === 0 ? "followers" : "public");
+    }
     // Newer than all of those, but not for ana: private, deleted.
     await post(ben.as, "private one", "private");
     const deleted = await post(ben.as, "deleted one");

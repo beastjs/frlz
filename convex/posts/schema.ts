@@ -28,6 +28,7 @@ export const postsTables = {
     createdAt: v.number(),
   })
     .index("by_author_and_created", ["authorId", "createdAt"])
+    .index("by_author_and_edited", ["authorId", "editedAt"])
     .index("by_visibility_and_status_and_created", ["visibility", "status", "createdAt"])
     .index("by_live_session", ["liveSessionId"])
     // A post's reposts, and one account's repost of it (one per user per post).

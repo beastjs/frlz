@@ -8,6 +8,7 @@ import { createFollow, followRequestRow, removeFollow, removeFollowRequest } fro
 import { isListable, profileCard, requireOtherUser } from "./graph/people";
 import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { enforceRateLimit } from "./lib/rateLimits";
 import { canViewProfileContent, hasBlocked, isBlockedEither, isFollowing } from "./lib/visibility";
 import { notify } from "./notifications/notify";
 import type { ProfileView } from "./profiles/types";
@@ -31,15 +32,17 @@ export const follow = mutation({
     if (await hasBlocked(ctx, user._id, target._id)) return fail("BLOCKED");
     if (await hasBlocked(ctx, target._id, user._id)) return fail("NOT_FOUND");
     if (await isFollowing(ctx, user._id, target._id)) return { status: "following" };
+    const request = await followRequestRow(ctx, user._id, target._id);
+    if (request === null) await enforceRateLimit(ctx, "follow", user._id);
     if (profile.isPrivate) {
-      if ((await followRequestRow(ctx, user._id, target._id)) === null) {
+      if (request === null) {
         await ctx.db.insert("follow_requests", { fromId: user._id, toId: target._id, createdAt: Date.now() });
         await notify(ctx, { userId: target._id, type: "follow_request", actorId: user._id });
       }
       return { status: "requested" };
     }
     // A request left from when the account was private is answered by following.
-    await removeFollowRequest(ctx, user._id, target._id);
+    if (request !== null) await ctx.db.delete("follow_requests", request._id);
     if (await createFollow(ctx, user._id, target._id)) {
       await notify(ctx, { userId: target._id, type: "follow", actorId: user._id });
     }

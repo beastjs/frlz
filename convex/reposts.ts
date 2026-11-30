@@ -10,6 +10,7 @@ import { mutation } from "./_generated/server";
 import { enqueueFanOut } from "./feed/pool";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { enforceRateLimit } from "./lib/rateLimits";
 import { canViewPost } from "./lib/visibility";
 import { notify } from "./notifications/notify";
 import { requireVisibleTarget } from "./posts/access";
@@ -37,6 +38,7 @@ export const create = mutation({
 
     const existing = await repostOf(ctx, user._id, original._id);
     if (existing !== null) return existing._id;
+    await enforceRateLimit(ctx, "postCreate", user._id);
     const repostId = await ctx.db.insert("posts", {
       authorId: user._id,
       type: original.type,

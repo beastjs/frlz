@@ -10,7 +10,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
-import { rateLimiter } from "./lib/rateLimits";
+import { enforceRateLimit } from "./lib/rateLimits";
 import { type LiveReactionType, type ReactionType, vReactionType } from "./lib/validators";
 import { sessionAccess, timedOutUntil } from "./live/access";
 import { TIMED_OUT } from "./chat/rules";
@@ -122,8 +122,7 @@ export const sendLive = mutation({
     const until = await timedOutUntil(ctx, session, user._id, now);
     if (until !== null) return fail("BANNED", TIMED_OUT, { retryAfter: until - now });
     if (!isOnAir(session.status)) return fail("FORBIDDEN", "Reactions are closed");
-    const limit = await rateLimiter.limit(ctx, "liveReaction", { key: user._id });
-    if (!limit.ok) return fail("RATE_LIMITED", undefined, { retryAfter: limit.retryAfter });
+    await enforceRateLimit(ctx, "liveReaction", user._id);
     await liveReactionCounter.inc(ctx, liveReactionKey(session._id, reaction));
     return null;
   },

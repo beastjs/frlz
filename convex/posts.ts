@@ -11,6 +11,8 @@ import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { enqueueFanOut, enqueuePostCleanup, widensFeedAudience } from "./feed/pool";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { enforceRateLimit } from "./lib/rateLimits";
+import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { vPostType, vVisibility } from "./lib/validators";
 import { authorAccess, authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
 import { requireMuxSigning } from "./live/providers/mux/config";
@@ -72,6 +74,23 @@ async function requirePostVideo(ctx: MutationCtx, user: Doc<"users">, assetId: I
   return asset.status === "ready";
 }
 
+/** Each post contributes its current text once, dated to its last text change. */
+async function* recentPosts(ctx: MutationCtx, authorId: Id<"users">, exclude?: Id<"posts">) {
+  const since = Date.now() - SPAM_WINDOW_MS;
+  const edited = ctx.db.query("posts").withIndex("by_author_and_edited", (q) =>
+    q.eq("authorId", authorId).gt("editedAt", since),
+  );
+  const created = ctx.db.query("posts").withIndex("by_author_and_created", (q) =>
+    q.eq("authorId", authorId).gt("createdAt", since),
+  );
+  for await (const post of edited) {
+    if (post._id !== exclude) yield post;
+  }
+  for await (const post of created) {
+    if (post._id !== exclude && post.editedAt === undefined && post.liveSessionId === undefined) yield post;
+  }
+}
+
 /**
  * Posts now. `text` is trimmed: required for a `text` post, an optional caption otherwise,
  * at most 2,000 characters. `mediaIds` are the caller's uploads in display order: none for
@@ -100,6 +119,8 @@ export const create = mutation({
     const mediaIds = args.mediaIds ?? [];
     const problem = postContentProblem(args.type, text, mediaIds.length);
     if (problem !== null) return fail("VALIDATION", problem);
+    await enforceRateLimit(ctx, "postCreate", user._id);
+    await enforceSpamCheck(text, recentPosts(ctx, user._id), (post) => post.text);
     const isVideo = args.type === "video";
     const ready = isVideo ? await requirePostVideo(ctx, user, mediaIds[0]!) : true;
     if (!isVideo) await requirePostImages(ctx, user, profile, mediaIds);
@@ -174,6 +195,7 @@ export const update = mutation({
     if (text !== undefined && text !== (post.text ?? "")) {
       const problem = postTextProblem(post.type, text);
       if (problem !== null) return fail("VALIDATION", problem);
+      await enforceSpamCheck(text, recentPosts(ctx, user._id, post._id), (recent) => recent.text);
       patch.text = text === "" ? undefined : text;
       patch.editedAt = Date.now();
     }

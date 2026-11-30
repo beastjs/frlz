@@ -32,7 +32,8 @@ import { CHAT_RECENT_LIMIT, chatContentProblem, cleanChatContent, TIMED_OUT } fr
 import type { ChatMessageView, ChatRole, ChatView } from "./chat/types";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
-import { rateLimiter } from "./lib/rateLimits";
+import { enforceRateLimit } from "./lib/rateLimits";
+import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { hiddenAuthors, isFollowing } from "./lib/visibility";
 import { sessionAccess, timedOutUntil, timeoutRows } from "./live/access";
 import { isFinal } from "./live/status";
@@ -193,8 +194,11 @@ export const send = mutation({
     }
 
     // 6. The token bucket, for everyone.
-    const limit = await rateLimiter.limit(ctx, "chatSend", { key: user._id });
-    if (!limit.ok) return fail("RATE_LIMITED", undefined, { retryAfter: limit.retryAfter });
+    await enforceRateLimit(ctx, "chatSend", user._id);
+    const recent = ctx.db.query("live_stream_chat_messages").withIndex("by_user_and_created", (q) =>
+      q.eq("userId", user._id).gt("createdAt", now - SPAM_WINDOW_MS),
+    );
+    await enforceSpamCheck(content, recent, (message) => message.content);
 
     const messageId = await ctx.db.insert("live_stream_chat_messages", {
       sessionId: session._id,

@@ -15,6 +15,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { requireUser } from "../lib/auth";
 import { fail } from "../lib/errors";
+import { enforceRateLimit } from "../lib/rateLimits";
 import { mirrorAsset, mirrorUpload } from "../live/providers/mux/sanitize";
 import { failVideoPost, postOfAsset, publishVideoPost } from "../posts/video";
 import { isVideoContentType, validateVideoFile } from "./rules";
@@ -27,6 +28,7 @@ export const reserveVideoAsset = internalMutation({
     const user = await requireUser(ctx);
     const problem = validateVideoFile(args);
     if (problem !== null || !isVideoContentType(args.contentType)) return fail("VALIDATION", problem ?? undefined);
+    await enforceRateLimit(ctx, "uploadUrl", user._id);
     return await ctx.db.insert("media_assets", {
       ownerId: user._id,
       kind: "video",

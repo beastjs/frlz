@@ -488,8 +488,9 @@ describe("posts.count", () => {
     const ben = await signUp(t, "ben");
     await follow(t, fan.userId, ana.userId);
     await follow(t, ben.userId, ana.userId);
-    for (const visibility of ["public", "public", "followers", "followers", "followers", "private"] as const) {
-      await textPost(ana.as, visibility, visibility);
+    const visibilities = ["public", "public", "followers", "followers", "followers", "private"] as const;
+    for (const [index, visibility] of visibilities.entries()) {
+      await textPost(ana.as, `Post ${index} for ${visibility}`, visibility);
     }
     const count = (as: TestAs | Test) => as.query(api.posts.count, { userId: ana.userId });
     expect(await count(ana.as)).toBe(6);

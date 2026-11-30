@@ -33,6 +33,7 @@ import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { signInPath } from '@/lib/auth/guard'
 import { useAction, useMutation } from '@/lib/convex/hooks'
+import { errorCodeOf } from '@/lib/errors'
 import { putWithProgress, uploadErrorMessage, uploadImage } from '@/lib/media/imageUpload'
 import { isVideoFile, uploadVideo, videoUploadErrorMessage } from '@/lib/media/videoUpload'
 import { shake } from '@/lib/motion'
@@ -293,7 +294,8 @@ setup
       toast.success(wasVideo ? 'Posted. Your video is processing.' : 'Posted')
       navigate(postPath(postId))
     } catch (error) {
-      setNotice(postErrorMessage(error))
+      if (errorCodeOf(error) === 'RATE_LIMITED') toast.error(error)
+      else setNotice(postErrorMessage(error))
       shake(formRef.current)
     } finally {
       setPending(false)

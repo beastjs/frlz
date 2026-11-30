@@ -32,8 +32,8 @@ export const commentsTables = {
     .index("by_post_and_pinned", ["postId", "pinned"])
     // A comment's replies, oldest first (`_creationTime` breaks the tie).
     .index("by_parent", ["parentId"])
-    // Account deletion (Task 27) finds a user's comments here.
-    .index("by_author", ["authorId"]),
+    // Spam checks use the time range; account deletion can use the author prefix.
+    .index("by_author_and_created", ["authorId", "createdAt"]),
 
   // Who liked which comment: at most one row per user per comment.
   comment_likes: defineTable({

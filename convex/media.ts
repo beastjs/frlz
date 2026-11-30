@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { action, internalQuery, mutation } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { enforceRateLimit } from "./lib/rateLimits";
 import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
 import { isPublicImage } from "./media/publicImage";
@@ -25,6 +26,7 @@ export const createImageUploadUrl = mutation({
     // An operator problem, not the caller's: surfaces as a generic server error.
     if (!r2Configured()) throw new Error("Image uploads are not configured: set the R2_* environment variables.");
 
+    await enforceRateLimit(ctx, "uploadUrl", user._id);
     const r2Key = `images/${crypto.randomUUID()}`;
     const uploadUrl = await signImageUpload(r2Key, args.contentType, args.size);
     const assetId = await ctx.db.insert("media_assets", {

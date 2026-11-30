@@ -8,6 +8,7 @@ export type ErrorCode =
   | "VALIDATION"
   | "BLOCKED"
   | "RATE_LIMITED"
+  | "SPAM"
   | "USERNAME_TAKEN"
   | "SESSION_ACTIVE"
   | "BANNED";

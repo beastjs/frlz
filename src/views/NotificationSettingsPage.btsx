@@ -1,14 +1,5 @@
 module
-  import type { NotificationChannel } from '../../convex/notifications/preferences'
   import type { NotificationType } from '../../convex/lib/validators'
-
-  const COLUMNS = [
-    { channel: 'inApp', label: 'In app', available: true },
-    { channel: 'push', label: 'Push', available: false },
-    { channel: 'email', label: 'Email', available: false },
-  ] as const satisfies readonly { channel: NotificationChannel; label: string; available: boolean }[]
-
-  const key = (type: NotificationType, channel: NotificationChannel) => `${type}:${channel}`
 
 import { useId, useState } from 'octane'
 import { api } from '../../convex/_generated/api'
@@ -21,35 +12,29 @@ import { PREFERENCE_ROWS } from '@/lib/notifications/notifications'
 import { SETTINGS_PATH } from '@/lib/settings/paths'
 import { toast } from '@/lib/toast'
 
-// /settings/notifications: which notifications you get, by type and channel. A switch
-// flips at once and saves in the background; a failure flips it back with a toast. Push
-// and email show off and stay disabled until Task 21 delivers them (nothing is sent on
-// them yet, so "on" would be untrue); their stored values are kept for then.
+// Switches update immediately while saved preferences catch up. A failure rolls back
+// the switch and shows an error.
 setup
   const prefs = useQuery(api.notifications.getPreferences, {})
   const update = useMutation(api.notifications.updatePreferences)
-  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({})
+  const [optimistic, setOptimistic, getOptimistic] = useState<Partial<Record<NotificationType, boolean>>>({})
   const id = useId()
-  const colId = (channel: NotificationChannel) => `${id}-col-${channel}`
   const rowId = (type: NotificationType) => `${id}-row-${type}`
+  const hintId = (type: NotificationType) => `${id}-hint-${type}`
 
-  const valueOf = (type: NotificationType, channel: NotificationChannel): boolean => {
-    const pending = optimistic[key(type, channel)]
-    if (pending !== undefined) return pending
-    return prefs?.find((pref) => pref.type === type)?.[channel] ?? channel === 'inApp'
-  }
+  const valueOf = (type: NotificationType) =>
+    optimistic[type] ?? prefs?.find((pref) => pref.type === type)?.inApp ?? false
 
-  const handleChange = (type: NotificationType, channel: NotificationChannel) => async (next: boolean) => {
-    const k = key(type, channel)
-    if (optimistic[k] !== undefined) return
-    setOptimistic((current) => ({ ...current, [k]: next }))
+  const handleChange = (type: NotificationType) => async (inApp: boolean) => {
+    if (getOptimistic()[type] !== undefined) return
+    setOptimistic((current) => ({ ...current, [type]: inApp }))
     try {
-      await update({ type, [channel]: next })
+      await update({ type, inApp })
     } catch (error) {
       toast.error(error)
     } finally {
       setOptimistic((current) => {
-        const { [k]: _done, ...rest } = current
+        const { [type]: _done, ...rest } = current
         return rest
       })
     }
@@ -58,30 +43,17 @@ setup
 PageHeader(title='Notifications')
   Link(href={SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Settings
 div(className='mx-auto w-full max-w-xl px-4 pb-16 pt-6')
-  p(className='px-1 text-[13px] leading-5 text-muted-foreground') Choose what shows up under the bell. Push and email are coming soon.
-  div(className='mt-4 overflow-hidden rounded-md border border-border bg-surface')
-    table(className='w-full border-collapse text-left' aria-busy={prefs === undefined})
-      thead
-        tr(className='border-b border-border')
-          th(scope='col' className='px-4 py-2.5 text-[13px] font-medium text-muted-foreground')
-            span(className='sr-only') Notification
-          each column in COLUMNS key column.channel
-            th(id={colId(column.channel)} scope='col' className='w-14 px-1 py-2.5 text-center text-[12px] font-medium text-muted-foreground sm:w-20')
-              | #{column.label}
-              if !column.available
-                span(className='sr-only') #{' (coming soon)'}
-      tbody
-        each row in PREFERENCE_ROWS key row.type
-          tr(className='border-b border-border last:border-b-0')
-            th(scope='row' className='px-4 py-3 align-middle font-normal')
-              span(id={rowId(row.type)} className='block text-sm font-medium') #{row.title}
-              span(className='mt-0.5 block text-[13px] leading-5 text-muted-foreground') #{row.hint}
-            each column in COLUMNS key column.channel
-              td(className='px-1 py-3 text-center align-middle')
-                span(className='inline-flex')
-                  Switch(
-                    ~ checked={column.available && valueOf(row.type, column.channel)}
-                    ~ onCheckedChange={handleChange(row.type, column.channel)}
-                    ~ disabled={!column.available || prefs === undefined}
-                    ~ aria-labelledby={`${rowId(row.type)} ${colId(column.channel)}`}
-                    ~ )
+  p(className='px-1 text-sm text-muted-foreground') Choose which notifications appear under the bell.
+  ul(className='mt-4 divide-y divide-border rounded-md border border-border bg-surface' aria-busy={prefs === undefined})
+    each row in PREFERENCE_ROWS key row.type
+      li(className='flex items-center justify-between gap-4 px-4 py-3')
+        div(className='min-w-0')
+          p(id={rowId(row.type)} className='text-sm font-medium') #{row.title}
+          p(id={hintId(row.type)} className='mt-0.5 text-[13px] leading-5 text-muted-foreground') #{row.hint}
+        Switch(
+          ~ checked={valueOf(row.type)}
+          ~ onCheckedChange={handleChange(row.type)}
+          ~ disabled={prefs === undefined}
+          ~ aria-labelledby={rowId(row.type)}
+          ~ aria-describedby={hintId(row.type)}
+          ~ )

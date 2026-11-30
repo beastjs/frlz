@@ -12,7 +12,7 @@ import { fail } from "./lib/errors";
 import { NOTIFICATION_TYPES, vNotificationType } from "./lib/validators";
 import { defaultChannels, effectiveChannels, NOTIFICATION_CHANNELS, preferenceRow, preferenceRows } from "./notifications/preferences";
 import type { NotificationPreference, NotificationView } from "./notifications/types";
-import { actorCheck, notificationReader } from "./notifications/view";
+import { notificationReader, notificationVisibility } from "./notifications/view";
 
 /** The bell counts this far, then shows "99+". */
 export const UNREAD_CAP = 100;
@@ -39,24 +39,26 @@ export const list = query({
   },
 });
 
-/**
- * How many of your notifications are unread, up to UNREAD_CAP, leaving out those from
- * actors the list would drop: blocked either way, muted, or no longer active (checked
- * per actor). Rows whose post or session has since been hidden still count until the
- * list is opened (those checks are left to the list). 0 when signed out.
- */
+/** Counts visible unread notifications. Checks up to two batches of recent rows. */
 export const unreadCount = query({
   args: {},
+  returns: v.number(),
   handler: async (ctx): Promise<number> => {
     const user = await getCurrentUser(ctx);
     if (user === null) return 0;
     const rows = await ctx.db
       .query("notifications")
       .withIndex("by_user_unread", (q) => q.eq("userId", user._id).eq("readAt", undefined))
-      .take(UNREAD_CAP);
-    const actorOk = actorCheck(ctx, user);
-    const shown = await Promise.all(rows.map((row) => (row.actorId === undefined ? false : actorOk(row.actorId))));
-    return shown.filter(Boolean).length;
+      .order("desc")
+      .take(UNREAD_CAP * 2);
+    const visible = notificationVisibility(ctx, user);
+    let count = 0;
+    for (let offset = 0; offset < rows.length; offset += UNREAD_CAP) {
+      const batch = await Promise.all(rows.slice(offset, offset + UNREAD_CAP).map(visible));
+      count += batch.filter((row) => row !== null).length;
+      if (count >= UNREAD_CAP) return UNREAD_CAP;
+    }
+    return count;
   },
 });
 

@@ -4,10 +4,9 @@
 // Review Focus 2). The checks are memoised per actor, post and session for one read.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { profileCard } from "../graph/people";
 import { authorAccessCache, canViewPostWith, hiddenAuthors } from "../lib/visibility";
 import { sessionAccess } from "../live/access";
-import type { ProfileView } from "../profiles/types";
+import { profileForUser, toProfileView } from "../profiles/view";
 import type { NotificationView } from "./types";
 
 /** How long a snippet may be, in characters. */
@@ -33,31 +32,16 @@ function memo<K, V>(load: (key: K) => Promise<V>): (key: K) => Promise<V> {
   };
 }
 
-/**
- * Whether `viewer` should still hear from an actor: they are active, and not blocked
- * either way or muted. Memoised per actor for one query run. Shared by the list and the
- * unread count, so the bell never counts what the list leaves out for its actor.
- */
-export function actorCheck(ctx: QueryCtx, viewer: Doc<"users">): (actorId: Id<"users">) => Promise<boolean> {
+/** The list and the bell use the same checks. Display fields are built only for the list. */
+export function notificationVisibility(ctx: QueryCtx, viewer: Doc<"users">) {
   const isHidden = hiddenAuthors(ctx, viewer._id);
-  return memo(async (actorId: Id<"users">): Promise<boolean> => {
-    const [actor, hidden] = await Promise.all([ctx.db.get("users", actorId), isHidden(actorId)]);
-    return actor !== null && actor.status === "active" && !hidden;
-  });
-}
-
-/**
- * A reader for `viewer`'s notifications: each row becomes its NotificationView, or null
- * when it should no longer show. One reader per query run; never keep it across runs.
- */
-export function notificationReader(ctx: QueryCtx, viewer: Doc<"users">): (row: Doc<"notifications">) => Promise<NotificationView | null> {
-  const actorOk = actorCheck(ctx, viewer);
   const accessOf = authorAccessCache(ctx, viewer._id);
 
-  /** The actor's card, or null: not active, no username, blocked either way or muted. */
-  const actorCard = memo(async (actorId: Id<"users">): Promise<ProfileView | null> => {
-    if (!(await actorOk(actorId))) return null;
-    return await profileCard(ctx, actorId, viewer._id);
+  const visibleActor = memo(async (actorId: Id<"users">) => {
+    const [user, hidden] = await Promise.all([ctx.db.get("users", actorId), isHidden(actorId)]);
+    if (user === null || user.status !== "active" || hidden) return null;
+    const profile = await profileForUser(ctx, actorId);
+    return profile === null ? null : { user, profile };
   });
 
   /** The post, when the viewer may see it now. */
@@ -75,46 +59,52 @@ export function notificationReader(ctx: QueryCtx, viewer: Doc<"users">): (row: D
     return access.kind === "granted" ? session : null;
   });
 
-  return async (row) => {
+  return async (row: Doc<"notifications">) => {
     if (row.actorId === undefined) return null;
-    const actor = await actorCard(row.actorId);
+    const actor = await visibleActor(row.actorId);
     if (actor === null) return null;
-    let snippet: string | null = null;
-    let reply = false;
 
     const post = row.postId === undefined ? null : await visiblePost(row.postId);
     if (row.postId !== undefined && post === null) return null;
-    if (post !== null) snippet = snippetOf(post.text);
 
-    if (row.commentId !== undefined) {
-      const comment = await ctx.db.get("comments", row.commentId);
-      if (comment === null || comment.deletedAt !== undefined || post === null) return null;
-      snippet = snippetOf(comment.text);
-      if (row.type === "comment") {
-        if (row.reply !== undefined) reply = row.reply;
-        else if (comment.parentId !== undefined) {
-          // A row from before `reply` was stored. Only the post's author and the author
-          // of the comment answered are told of a comment, so anyone else was answered;
-          // the post's author is taken as answered when they wrote the thread's top
-          // comment (wrong for a reply to a reply under it, hence the stored field).
-          const parent = await ctx.db.get("comments", comment.parentId);
-          reply = viewer._id !== post.authorId || parent?.authorId === viewer._id;
-        }
+    const comment = row.commentId === undefined ? null : await ctx.db.get("comments", row.commentId);
+    if (row.commentId !== undefined && (comment === null || comment.deletedAt !== undefined || comment.postId !== post?._id)) return null;
+
+    const session = row.sessionId === undefined ? null : await visibleSession(row.sessionId);
+    if (row.sessionId !== undefined && session === null) return null;
+
+    return { actor, post, comment, session };
+  };
+}
+
+/** One reader per query run, so visibility checks and actor cards are reused within a page. */
+export function notificationReader(ctx: QueryCtx, viewer: Doc<"users">): (row: Doc<"notifications">) => Promise<NotificationView | null> {
+  const visible = notificationVisibility(ctx, viewer);
+  const actorCard = memo(({ user, profile }: { user: Doc<"users">; profile: Doc<"profiles"> }) =>
+    toProfileView(ctx, profile, user, viewer._id),
+  );
+
+  return async (row) => {
+    const target = await visible(row);
+    if (target === null) return null;
+    const { actor, post, comment, session } = target;
+    let reply = false;
+    if (row.type === "comment" && comment !== null && post !== null) {
+      if (row.reply !== undefined) reply = row.reply;
+      else if (comment.parentId !== undefined) {
+        // Legacy rows stored the thread's top comment, which is the best clue for replies.
+        const parent = await ctx.db.get("comments", comment.parentId);
+        reply = viewer._id !== post.authorId || parent?.authorId === viewer._id;
       }
     }
 
-    if (row.sessionId !== undefined) {
-      const session = await visibleSession(row.sessionId);
-      if (session === null) return null;
-      snippet = snippetOf(session.title);
-    }
-
+    const snippet = snippetOf(session ? session.title : comment ? comment.text : post?.text);
     return {
       notificationId: row._id,
       type: row.type,
       createdAt: row.createdAt,
       readAt: row.readAt ?? null,
-      actor,
+      actor: await actorCard(actor),
       postId: row.postId ?? null,
       commentId: row.commentId ?? null,
       sessionId: row.sessionId ?? null,

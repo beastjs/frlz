@@ -89,7 +89,7 @@ const PREFERENCE_COPY = {
   live_started: { title: 'Live broadcasts', hint: 'Someone you follow goes live' },
 } as const satisfies Record<NotificationType, { title: string; hint: string }>
 
-/** The settings matrix's rows, in order. */
+/** The notification settings, in display order. */
 export const PREFERENCE_ROWS: readonly { type: NotificationType; title: string; hint: string }[] = NOTIFICATION_TYPES.map((type) => ({
   type,
   ...PREFERENCE_COPY[type],

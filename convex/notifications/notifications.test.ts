@@ -532,6 +532,19 @@ describe("live_started", () => {
     expect(await types(t, ben.userId)).toEqual(["live_started"]);
   });
 
+  test("unreadCount drops a live alert when the viewer loses access", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const ben = await signUp(t, "ben");
+    await follow(t, ben.userId, c.userId);
+    await goLive(t, c);
+    expect(await ben.as.query(api.notifications.unreadCount, {})).toBe(1);
+
+    await c.as.mutation(api.moderation.banFromStream, { userId: ben.userId });
+    expect(await list(ben.as)).toEqual([]);
+    expect(await ben.as.query(api.notifications.unreadCount, {})).toBe(0);
+  });
+
   test("private session sends no live_started", async () => {
     const t = setup();
     const c = await creator(t);
@@ -607,6 +620,7 @@ describe("reading", () => {
     await eve.as.mutation(api.follows.follow, { userId: ana.userId });
     const deleted = await comment(eve.as, second, "soon gone");
     expect((await list(ana.as)).map((view) => view.type)).toEqual(["comment", "follow", "follow", "comment", "like"]);
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(5);
 
     await ana.as.mutation(api.posts.remove, { postId: first });
     await ana.as.mutation(api.blocks.block, { userId: cyd.userId });
@@ -614,6 +628,7 @@ describe("reading", () => {
     await eve.as.mutation(api.comments.remove, { commentId: deleted });
     const views = await list(ana.as);
     expect(views.map((view) => [view.type, view.actor.username])).toEqual([["follow", "eve"]]);
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(1);
 
     // An account that is no longer active drops out too.
     await t.run((ctx) => ctx.db.patch("users", eve.userId, { status: "suspended" }));
@@ -628,6 +643,7 @@ describe("reading", () => {
     expect(await list(ben.as)).toHaveLength(1);
     await ana.as.mutation(api.posts.update, { postId, visibility: "followers" });
     expect(await list(ben.as)).toEqual([]);
+    expect(await ben.as.query(api.notifications.unreadCount, {})).toBe(0);
   });
 
   test("unreadCount caps at 100", async () => {
@@ -638,6 +654,21 @@ describe("reading", () => {
     await insertUnread(t, ana.userId, ben.userId, 150);
     expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(100);
     expect(await t.query(api.notifications.unreadCount, {})).toBe(0);
+  });
+
+  test("unreadCount checks beyond the first 100 rows when some are hidden", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const ben = await signUp(t, "ben");
+    const cyd = await signUp(t, "cyd");
+    await insertUnread(t, ana.userId, cyd.userId, 50);
+    tick();
+    await insertUnread(t, ana.userId, ben.userId, 100);
+    tick();
+    await insertUnread(t, ana.userId, cyd.userId, 50);
+    await ana.as.mutation(api.mutes.mute, { userId: cyd.userId });
+
+    expect(await ana.as.query(api.notifications.unreadCount, {})).toBe(100);
   });
 
   test("unreadCount leaves out actors you blocked, muted, or who are no longer active", async () => {

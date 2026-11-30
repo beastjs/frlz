@@ -3,6 +3,7 @@ module
     /** `rail`: bottom of the NavRail (768 px and up). `bar`: the phone top bar. */
     placement?: 'rail' | 'bar'
   }
+  const BOOKMARKS_PATH='/bookmarks'
 
   // Rail: matches the rail's items, 44 px square, a full-width row from 1280 px.
   // Bar: a 40 px avatar button like the bar's icons; the ::after hit area reaches 44 px.
@@ -39,12 +40,14 @@ import { buttonClass } from '@/components/ui/variants'
 import { accountName } from '@/lib/auth/account'
 import { ADMIN_PATH, isStaff } from '@/lib/admin/console'
 import { signInPath } from '@/lib/auth/guard'
-import { CREATOR_PATH } from '@/lib/live/creatorPaths'
+import { CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
 import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
 import { signOut, useSession } from '@/stores/session'
 import { SETTINGS_PATH } from '@/lib/settings/paths';
+import { EXPLORE_PATH } from '@/lib/discovery';
+import { SEARCH_PATH } from '@/lib/search/search';
 
 // The signed-in account (avatar, menu with sign out), a Sign in button when signed out,
 // and a quiet placeholder while the session loads. Rendered in the NavRail and, on
@@ -65,12 +68,11 @@ if me
     Menu.Trigger(className={TRIGGER_CLASS[placement]} aria-label={`Account menu: ${name}`})
       Avatar(src={me.profile?.avatarUrl} name={name} size='sm' decorative={true})
       if placement === 'rail'
-        span(className='hidden min-w-0 flex-1 truncate text-left text-[15px] font-medium xl:block' aria-hidden={true}) #{name}
+        span(className='hidden min-w-0 flex-1 truncate font-[600] text-[15px] text-left tracking-tight xl:block' aria-hidden={true}) #{name}
     Menu.Portal
       Menu.Positioner(side={placement === 'rail' ? 'top' : 'bottom'} align={placement === 'rail' ? 'start' : 'end'} sideOffset={8} className='z-50 outline-none')
         Menu.Popup(className={POPUP_CLASS})
           div(className='px-3 py-2')
-            p(className='truncate text-sm font-medium') #{name}
             if username
               p(className='truncate text-[13px] text-muted-foreground') #{`@${username}`}
             elseif me.user.email
@@ -78,9 +80,12 @@ if me
           Menu.Separator(className='mx-1 my-1 h-px bg-border')
           if username
             fragment
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Your profile
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(PROFILE_SETTINGS_PATH)}) Edit profile
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(CREATOR_PATH)}) Creator dashboard
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Profile
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(EXPLORE_PATH)}) Explore
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(CREATOR_PATH)}) Creator
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(GO_LIVE_PATH)}) Go Live
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(BOOKMARKS_PATH)}) Bookmarks
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SEARCH_PATH)}) Search
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SETTINGS_PATH)}) Settings
           else
             Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username

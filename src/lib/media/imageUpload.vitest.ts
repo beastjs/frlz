@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from 'vitest'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { imageFileProblem, PutFailedError, uploadErrorMessage, uploadImage, type UploadDeps } from './imageUpload'
+import { optimizeForUpload } from '../images/optimize-for-upload'
+
+vi.mock('../images/optimize-for-upload', () => ({
+  optimizeForUpload: vi.fn(async (file: File) => file),
+}))
 
 const MB = 1024 * 1024
 const file = (type: string, size: number) => ({ type, size }) as unknown as File
@@ -42,6 +47,48 @@ describe('imageFileProblem', () => {
 })
 
 describe('uploadImage', () => {
+  test('signs and uploads the optimized bytes', async () => {
+    const { deps, calls } = fakeDeps()
+    const original = file('image/jpeg', 2000)
+    const optimized = new Blob(['webp'], { type: 'image/webp' })
+    vi.mocked(optimizeForUpload).mockResolvedValueOnce(optimized)
+
+    await uploadImage(original, deps, () => {}, { maxDimension: 512 })
+
+    expect(optimizeForUpload).toHaveBeenLastCalledWith(original, { maxDimension: 512 })
+    expect(calls).toEqual(['create image/webp 4', 'put https://r2.example/put', 'confirm asset-1'])
+    expect(deps.put).toHaveBeenCalledWith('https://r2.example/put', optimized, expect.any(Function))
+  })
+
+  test('cancelling during optimization skips URL creation and upload', async () => {
+    const { deps } = fakeDeps()
+    const controller = new AbortController()
+    vi.mocked(optimizeForUpload).mockImplementationOnce(async (file) => {
+      controller.abort()
+      return file
+    })
+
+    await expect(uploadImage(file('image/jpeg', 2000), deps, () => {}, { signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(deps.createUploadUrl).not.toHaveBeenCalled()
+    expect(deps.put).not.toHaveBeenCalled()
+  })
+
+  test('cancelling while the signed URL is requested skips the PUT', async () => {
+    const controller = new AbortController()
+    const { deps } = fakeDeps({
+      createUploadUrl: async () => {
+        controller.abort()
+        return { assetId: 'asset-1' as Id<'media_assets'>, uploadUrl: 'https://r2.example/put' }
+      },
+    })
+
+    await expect(uploadImage(file('image/png', 2000), deps, () => {}, { signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(deps.put).not.toHaveBeenCalled()
+    expect(deps.confirm).not.toHaveBeenCalled()
+  })
+
   test('asks for a URL, PUTs the file, then confirms it', async () => {
     const { deps, calls } = fakeDeps()
     const progress: number[] = []

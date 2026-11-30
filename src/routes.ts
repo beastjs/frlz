@@ -5,7 +5,13 @@ import { ADMIN_PATH } from '@/lib/admin/console'
 import { EXPLORE_PATH } from '@/lib/discovery'
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
 import { CATEGORY_ROUTE } from '@/lib/live/categories'
-import { CREATOR_ANALYTICS_PATH, CREATOR_CONTENT_PATH, CREATOR_ONBOARDING_PATH, CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+import {
+  CREATOR_ANALYTICS_PATH,
+  CREATOR_CONTENT_PATH,
+  CREATOR_ONBOARDING_PATH,
+  CREATOR_PATH,
+  GO_LIVE_PATH
+} from '@/lib/live/creatorPaths'
 import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
@@ -42,15 +48,39 @@ import SettingsPage from '@/views/SettingsPage.btsx'
 
 export const routes: readonly RouteDef[] = [
   { path: '/', page: HomePage, title: 'Home', auth: 'required', nav: { label: 'Home', icon: 'home' } },
-  { path: EXPLORE_PATH, page: ExplorePage, title: 'Explore', auth: 'optional', nav: { label: 'Explore', icon: 'compass' } },
+  {
+    path: EXPLORE_PATH,
+    page: ExplorePage,
+    title: 'Explore',
+    auth: 'optional',
+    nav: { label: 'Explore', icon: 'compass' }
+  },
   { path: SEARCH_PATH, page: SearchPage, title: 'Search', auth: 'optional', nav: { label: 'Search', icon: 'search' } },
-  { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
+  { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'stream' } },
   { path: LIVE_SESSION_ROUTE, page: LiveViewerPage, title: 'Live', auth: 'optional' },
   { path: CATEGORY_ROUTE, page: CategoryPage, title: 'Category', auth: 'optional' },
-  { path: '/notifications', page: NotificationsPage, title: 'Notifications', auth: 'required', nav: { label: 'Notifications', icon: 'bell' } },
-  { path: '/bookmarks', page: BookmarksPage, title: 'Bookmarks', auth: 'required', nav: { label: 'Bookmarks', icon: 'bookmark' } },
+  {
+    path: '/notifications',
+    page: NotificationsPage,
+    title: 'Notifications',
+    auth: 'required',
+    nav: { label: 'Notifications', icon: 'bell' }
+  },
+  {
+    path: '/bookmarks',
+    page: BookmarksPage,
+    title: 'Bookmarks',
+    auth: 'required',
+    nav: { label: 'Bookmarks', icon: 'bookmark' }
+  },
   { path: ADMIN_PATH, page: AdminPage, title: 'Admin', auth: 'required' },
-  { path: '/u/:username', page: ProfilePage, title: 'Profile', auth: 'optional', nav: { label: 'Profile', icon: 'user' } },
+  {
+    path: '/u/:username',
+    page: ProfilePage,
+    title: 'Profile',
+    auth: 'optional',
+    nav: { label: 'Profile', icon: 'user' }
+  },
   { path: FOLLOWERS_ROUTE, page: FollowsPage, title: 'Followers', auth: 'optional' },
   { path: FOLLOWING_ROUTE, page: FollowsPage, title: 'Following', auth: 'optional' },
   { path: POST_ROUTE, page: PostPage, title: 'Post', auth: 'optional' },
@@ -60,7 +90,13 @@ export const routes: readonly RouteDef[] = [
   { path: CREATOR_ANALYTICS_PATH, page: CreatorAnalyticsPage, title: 'Analytics', auth: 'required' },
   { path: CREATOR_CONTENT_PATH, page: CreatorContentPage, title: 'Content', auth: 'required' },
   { path: CREATOR_ONBOARDING_PATH, page: CreatorOnboardingPage, title: 'Creator onboarding', auth: 'required' },
-  { path: GO_LIVE_PATH, page: GoLivePage, title: 'Go Live', auth: 'required', nav: { label: 'Go Live', icon: 'video' } },
+  {
+    path: GO_LIVE_PATH,
+    page: GoLivePage,
+    title: 'Go Live',
+    auth: 'required',
+    nav: { label: 'Go Live', icon: 'video' }
+  },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
   { path: ACCOUNT_SETTINGS_PATH, page: AccountSettingsPage, title: 'Account settings', auth: 'required' },
   { path: '/settings/profile', page: ProfileSettingsPage, title: 'Edit profile', auth: 'required' },
@@ -69,5 +105,5 @@ export const routes: readonly RouteDef[] = [
   { path: '/settings/notifications', page: NotificationSettingsPage, title: 'Notification settings', auth: 'required' },
   { path: '/onboarding', page: OnboardingPage, title: 'Choose a username', auth: 'required' },
   { path: '/login', page: LoginPage, title: 'Sign in', auth: 'optional' },
-  { path: '/register', page: RegisterPage, title: 'Create account', auth: 'optional' },
+  { path: '/register', page: RegisterPage, title: 'Create account', auth: 'optional' }
 ]

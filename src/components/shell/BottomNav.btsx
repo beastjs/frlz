@@ -31,7 +31,7 @@ nav(aria-label='Primary' className='fixed inset-x-0 bottom-0 z-40 flex h-(--bott
       ~ aria-label='Create'
       ~ className='relative grid h-9 w-12 place-items-center rounded-sm bg-accent text-accent-foreground outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.97] motion-reduce:active:scale-100 after:absolute after:-inset-y-1 after:inset-x-0'
       ~ )
-      Icon(name='plus-square' size={20})
+      Icon(name='create-post' size={20})
   each item in rightItems key item.path
     Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ITEM_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
       Icon(name={item.icon} size={24})

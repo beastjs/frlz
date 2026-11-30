@@ -13,10 +13,10 @@ import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
 
-PageHeader(title='Creator dashboard')
+PageHeader(title='Creator Dashboard')
 nav(aria-label='Creator tools' className='grid gap-3 px-4 py-6')
   each item in LINKS key item.href
-    Link(href={item.href} className='flex min-h-20 items-center gap-4 rounded-md border border-border bg-surface px-4 py-3 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent')
+    Link(href={item.href} className='flex min-h-20 items-center gap-4 rounded-md _border border-border bg-surface px-4 py-3 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent')
       span(className='grid size-10 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
         Icon(name={item.icon} size={20})
       span(className='min-w-0 flex-1')

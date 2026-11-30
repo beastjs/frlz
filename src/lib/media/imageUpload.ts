@@ -1,8 +1,8 @@
-// Uploading one image: check it in the browser, get a signed URL from Convex, PUT the
-// file straight to R2 with progress, then confirm it. ImageUpload.btsx drives this.
+// Prepare one image in the browser, sign the final bytes, PUT to R2, then confirm.
 import type { Id } from '../../../convex/_generated/dataModel'
 import { validateImageFile } from '../../../convex/media/rules'
 import { errorCodeOf, errorMessage } from '../errors'
+import { optimizeForUpload, type ImageOptimizationOptions } from '../images/optimize-for-upload'
 
 export interface UploadDeps {
   /** `media.createImageUploadUrl`. */
@@ -33,12 +33,20 @@ export async function uploadImage(
   file: File,
   deps: UploadDeps,
   onProgress: (fraction: number) => void,
+  options: ImageOptimizationOptions = {},
 ): Promise<Id<'media_assets'>> {
   const problem = imageFileProblem(file)
   if (problem !== null) throw new ImageFileError(problem)
-  const { assetId, uploadUrl } = await deps.createUploadUrl({ contentType: file.type, size: file.size })
-  await deps.put(uploadUrl, file, onProgress)
+  const { signal } = options
+  signal?.throwIfAborted()
+  const body = await optimizeForUpload(file, options)
+  signal?.throwIfAborted()
+  const { assetId, uploadUrl } = await deps.createUploadUrl({ contentType: body.type, size: body.size })
+  signal?.throwIfAborted()
+  await deps.put(uploadUrl, body, onProgress)
+  signal?.throwIfAborted()
   await deps.confirm({ assetId })
+  signal?.throwIfAborted()
   return assetId
 }
 
@@ -66,7 +74,9 @@ export function putWithProgress(
   signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted()
     const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
     xhr.open('PUT', url)
     xhr.setRequestHeader('Content-Type', body.type)
     xhr.upload.onprogress = (event) => {
@@ -82,7 +92,13 @@ export function putWithProgress(
     }
     xhr.onerror = () => reject(new PutFailedError(0))
     xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'))
-    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
-    xhr.send(body)
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort)
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      xhr.send(body)
+    } catch (error) {
+      signal?.removeEventListener('abort', abort)
+      reject(error)
+    }
   })
 }

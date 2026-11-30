@@ -1,12 +1,12 @@
 // Navigation items, derived from the route table, and where each surface shows them.
 // "Create" is not a route: it opens the composer dialog, so surfaces render it themselves.
-import { useMemo } from 'octane'
 import type { IconName } from '@/lib/icons/icons'
 import { scrollToTop } from '@/lib/motion'
 import { isNavActive } from '@/lib/navMatch'
 import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
 import { routes } from '@/routes'
 import { useSession } from '@/stores/session'
+import { useMemo } from 'octane'
 
 export interface NavItem {
   /** The route pattern this item belongs to. */
@@ -19,7 +19,7 @@ export interface NavItem {
 // Every item links to its route's path, except Profile, whose link depends on who is
 // signed in: surfaces pass their items through `useNavItems`.
 const NAV_ITEMS: readonly NavItem[] = routes.flatMap((route) =>
-  route.nav ? [{ path: route.path, href: route.path, ...route.nav }] : [],
+  route.nav ? [{ path: route.path, href: route.path, ...route.nav }] : []
 )
 
 function item(path: string): NavItem {
@@ -37,7 +37,7 @@ export function useNavItems(items: readonly NavItem[]): readonly NavItem[] {
   const profileHref = profileNavHref(status, me?.profile?.username ?? null)
   return useMemo(
     () => items.map((navItem) => (navItem.path === PROFILE_ROUTE ? { ...navItem, href: profileHref } : navItem)),
-    [items, profileHref],
+    [items, profileHref]
   )
 }
 
@@ -63,4 +63,4 @@ export const BOTTOM_LEFT = [HOME, item('/explore')]
 export const BOTTOM_RIGHT = [item('/live'), item('/u/:username')]
 
 /** Phone top bar icons: what the bottom bar has no room for. */
-export const TOP_BAR_ITEMS = [item('/search'), GO_LIVE, item('/bookmarks'), item('/notifications')]
+export const TOP_BAR_ITEMS = [item('/notifications')]

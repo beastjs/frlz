@@ -1,4 +1,4 @@
-import { getImageExtension, IMAGE_FORMATS, isImageContentType, type ImageContentType } from '@/lib/r2/images'
+import { getImageExtension, isImageContentType, type ImageContentType } from '@/lib/r2/images'
 
 export type ImageOptimizationSettings = {
   imageOptimizationTimeoutMs: number
@@ -9,6 +9,8 @@ export type ImageOptimizationSettings = {
 type CanvasBlobEncoder = Pick<HTMLCanvasElement, 'toBlob'>
 
 type EncodedImageBlob = Blob & { readonly type: ImageContentType }
+
+const DEFAULT_CONTENT_TYPES = ['image/webp', 'image/jpeg', 'image/png'] as const
 
 const CONTENT_TYPE_LABELS: Record<ImageContentType, string> = {
   'image/webp': 'WEBP',
@@ -46,7 +48,7 @@ const encodeCanvasAs = (canvas: CanvasBlobEncoder, contentType: ImageContentType
 export async function encodeCanvasImage(
   canvas: CanvasBlobEncoder,
   {
-    contentTypes = IMAGE_FORMATS.map(({ contentType }) => contentType),
+    contentTypes = DEFAULT_CONTENT_TYPES,
     imageQuality,
     timeoutMs
   }: {

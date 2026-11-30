@@ -104,7 +104,7 @@ setup
     const controller = new AbortController()
     uploads.current.set(key, controller)
     const put = (url: string, body: Blob, onProgress: (fraction: number) => void) => putWithProgress(url, body, onProgress, controller.signal)
-    uploadImage(file, { createUploadUrl, confirm, put }, (progress) => dispatch({ type: 'progress', key, progress }))
+    uploadImage(file, { createUploadUrl, confirm, put }, (progress) => dispatch({ type: 'progress', key, progress }), { signal: controller.signal })
       .then((assetId) => {
         if (!controller.signal.aborted) dispatch({ type: 'uploaded', key, assetId })
       })
@@ -348,7 +348,7 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
               img(src={image.previewUrl} alt={`Image ${index + 1}`} className={['size-full object-cover transition-opacity duration-150', image.status === 'ready' ? 'opacity-100' : 'opacity-60']})
               if image.status === 'uploading'
                 // Progress is constant motion: linear, short, keeping up with the bytes.
-                div(role='progressbar' aria-label={`Uploading image ${index + 1}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(image.progress * 100)} className='absolute inset-x-0 bottom-0 h-1 bg-background/60')
+                div(role='progressbar' aria-label={`Uploading image ${index + 1}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(image.progress * 100)} aria-valuetext={image.progress === 0 ? 'Preparing image' : undefined} className='absolute inset-x-0 bottom-0 h-1 bg-background/60')
                   div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${image.progress})` }})
               elseif image.status === 'error'
                 div(title={image.error ?? undefined} className='absolute inset-0 grid place-items-center bg-destructive/40 text-white')

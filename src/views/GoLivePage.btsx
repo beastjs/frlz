@@ -116,8 +116,8 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-6')
         p(className='mt-1 text-sm leading-6 text-muted-foreground') Live streaming needs a Mux account connected to this site. Once it is, you can set up your channel here.
   else
     section(aria-labelledby='go-live-setup' className={[CARD_CLASS, 'flex flex-col gap-4 p-5']})
-      span(className='grid size-10 place-items-center rounded-full bg-accent/15 text-accent')
-        Icon(name='broadcast' size={20})
+      div(className='size-10 flex items-center justify-center rounded-full bg-accent/15 text-accent')
+        Icon(name='broadcast' className='size-7')
       div
         h2#go-live-setup(className='text-base font-semibold') Set up your channel
         p(className='mt-1 text-sm leading-6 text-muted-foreground') You get a server address and a private stream key for OBS or any RTMP encoder. You set them up once; every broadcast after that uses the same ones.

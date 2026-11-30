@@ -44,6 +44,7 @@ import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profi
 import { navigate, useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
 import { signOut, useSession } from '@/stores/session'
+import { SETTINGS_PATH } from '@/lib/settings/paths';
 
 // The signed-in account (avatar, menu with sign out), a Sign in button when signed out,
 // and a quiet placeholder while the session loads. Rendered in the NavRail and, on
@@ -80,6 +81,7 @@ if me
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Your profile
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(PROFILE_SETTINGS_PATH)}) Edit profile
               Menu.Item(className={ITEM_CLASS} onClick={() => navigate(CREATOR_PATH)}) Creator dashboard
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SETTINGS_PATH)}) Settings
           else
             Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username
           if isStaff(me)

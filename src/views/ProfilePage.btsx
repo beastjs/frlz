@@ -62,11 +62,11 @@ setup
 
 if profile === undefined
   fragment
-    PageHeader(title={`@${username}`})
+    // PageHeader(title={`@${username}`})
     ProfileSkeleton
 elseif profile === null
   fragment
-    PageHeader(title='Profile')
+    // PageHeader(title='Profile')
     section(className={STATE_CLASS})
       div(className={STATE_ICON_CLASS})
         Icon(name='user' size={22})
@@ -75,7 +75,7 @@ elseif profile === null
       Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
 else
   fragment
-    PageHeader(title={profile.displayName})
+    // PageHeader(title={profile.displayName})
     ProfileHeader(profile={profile} signedIn={me !== null} relationship={relationship})
     if relationship === undefined
       div(aria-hidden={true} className='min-h-40')

@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "rsbuild dev",
     "build": "rsbuild build",
+    "build:production": "node scripts/build-production.mjs",
     "preview": "rsbuild preview",
     "typecheck": "tsrx-tsc --noEmit && tsc -p convex/tsconfig.json --noEmit",
     "check": "bun run typecheck && bun run build",
-    "test": "vitest run && bun test src/lib/firebase-admin",
+    "test": "vitest run && bun test src/lib/firebase-admin && node --test scripts/production.test.mjs",
     "convex:dev": "convex dev",
     "deploy:staging": "bash scripts/deploy-staging.sh",
     "icons:build": "bun scripts/build-icons.ts --svg src/lib/icons/svg --out src/lib/icons/icons.ts",

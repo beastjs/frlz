@@ -3,5 +3,5 @@ import PageHeader from '@/components/shell/PageHeader.btsx'
 
 // / — Home, signed in: the Following feed.
 fragment
-  PageHeader(title='Home')
+  // PageHeader(title='Home')
   FollowingFeed

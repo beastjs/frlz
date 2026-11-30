@@ -38,7 +38,7 @@ setup
   const announcement = view === 'results' ? `${count} ${count === 1 ? 'result' : 'results'}` : view === 'empty' ? 'No results' : ''
   const now = useNow()
 
-PageHeader(title='Search')
+// PageHeader(title='Search')
 div(className='border-b border-border px-4 py-3')
   SearchBox(value={search.draft} onValueChange={search.setDraft} busy={search.settling || view === 'loading'})
 nav(aria-label='Search result types' className='flex border-b border-border px-2 sm:px-4')

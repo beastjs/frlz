@@ -29,7 +29,7 @@ setup
   const postView = listView(posts.status, posts.results.length)
   const now = useNow()
 
-PageHeader(title='Explore')
+// PageHeader(title='Explore')
 nav(aria-label='Explore sections' className='flex border-b border-border px-2 sm:px-4')
   each item in EXPLORE_TABS key item.id
     Link(

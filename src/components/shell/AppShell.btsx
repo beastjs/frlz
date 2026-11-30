@@ -34,8 +34,8 @@ setup
 div(className='min-h-dvh bg-background text-foreground')
   header(className='flex h-14 items-center justify-between border-b border-border px-4 md:hidden')
     Link(href='/' onClick={() => scrollTopIfActive(HOME, path)} className='flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label='freshpic home')
-      span(className='grid size-7 place-items-center rounded-sm bg-accent text-sm font-bold text-accent-foreground' aria-hidden={true}) f
-      span(className='text-lg font-semibold tracking-tight' aria-hidden={true}) freshpic
+      img(src='/logo-mono.svg' className='grid size-6 place-items-center rounded-sm text-base font-bold text-accent-foreground' aria-hidden={true})
+      span(className='text-lg font-semibold tracking-tighter' aria-hidden={true}) Pound Daddy
     nav(className='flex items-center gap-1' aria-label='Shortcuts')
       each item in TOP_BAR_ITEMS key item.path
         // The label is visually hidden; for Notifications it carries the unread count.

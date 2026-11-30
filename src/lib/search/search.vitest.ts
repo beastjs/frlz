@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { historyMode, searchPath, searchView } from "./search";
+import { historyMode, searchPath, searchTab, searchView } from "./search";
 
 describe("searchPath", () => {
   test("puts the trimmed query in ?q=, encoded", () => {
@@ -12,6 +12,18 @@ describe("searchPath", () => {
     expect(searchPath("")).toBe("/search");
     expect(searchPath("   ")).toBe("/search");
   });
+
+  test("preserves a selected tab with or without a query", () => {
+    expect(searchPath("  #café ", "tags")).toBe("/search?q=%23caf%C3%A9&tab=tags");
+    expect(searchPath("", "live")).toBe("/search?tab=live");
+    expect(searchPath("music", "all")).toBe("/search?q=music");
+  });
+});
+
+test("unknown or missing tabs open All", () => {
+  expect(searchTab("posts")).toBe("posts");
+  expect(searchTab("streams")).toBe("all");
+  expect(searchTab(undefined)).toBe("all");
 });
 
 describe("historyMode", () => {

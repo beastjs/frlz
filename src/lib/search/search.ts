@@ -8,10 +8,27 @@ export const SEARCH_DEBOUNCE_MS = 200
 /** The longest search the server accepts; the search box stops there. */
 export const SEARCH_MAX_LENGTH = MAX_QUERY_LENGTH
 
-/** The search page for `q`, trimmed; plain `/search` when nothing is left. */
-export function searchPath(q: string): string {
+export const SEARCH_TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'people', label: 'People' },
+  { id: 'posts', label: 'Posts' },
+  { id: 'live', label: 'Live' },
+  { id: 'tags', label: 'Tags' },
+] as const
+
+export type SearchTab = (typeof SEARCH_TABS)[number]['id']
+
+export function searchTab(value: string | undefined): SearchTab {
+  return SEARCH_TABS.find((tab) => tab.id === value)?.id ?? 'all'
+}
+
+/** A shareable search, omitting the default All tab and an empty query. */
+export function searchPath(q: string, tab: SearchTab = 'all'): string {
   const query = q.trim()
-  return query === '' ? SEARCH_PATH : `${SEARCH_PATH}?q=${encodeURIComponent(query)}`
+  const parts = []
+  if (query !== '') parts.push(`q=${encodeURIComponent(query)}`)
+  if (tab !== 'all') parts.push(`tab=${tab}`)
+  return parts.length === 0 ? SEARCH_PATH : `${SEARCH_PATH}?${parts.join('&')}`
 }
 
 /**

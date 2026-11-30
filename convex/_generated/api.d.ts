@@ -105,6 +105,7 @@ import type * as reposts_counters from "../reposts/counters.js";
 import type * as reposts_read from "../reposts/read.js";
 import type * as reposts_write from "../reposts/write.js";
 import type * as search from "../search.js";
+import type * as search_content from "../search/content.js";
 import type * as search_people from "../search/people.js";
 import type * as search_query from "../search/query.js";
 import type * as settings from "../settings.js";
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   "reposts/read": typeof reposts_read;
   "reposts/write": typeof reposts_write;
   search: typeof search;
+  "search/content": typeof search_content;
   "search/people": typeof search_people;
   "search/query": typeof search_query;
   settings: typeof settings;

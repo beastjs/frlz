@@ -110,7 +110,8 @@ export const liveTables = {
       "categoryId", "status", "replayStatus", "visibility", "endedAt",
     ])
     // /img/ asks whether an image is a restricted session's thumbnail (media.servableImage).
-    .index("by_thumbnail", ["thumbnailAssetId"]),
+    .index("by_thumbnail", ["thumbnailAssetId"])
+    .searchIndex("search_title", { searchField: "title", filterFields: ["status", "visibility"] }),
 
   // S18: a creator's chat moderators (Task 19).
   live_stream_moderators: defineTable({

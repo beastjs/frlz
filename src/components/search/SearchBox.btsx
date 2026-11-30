@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 // delay), so a quick answer shows no flicker at all; it leaves at once when the results
 // land. The end of the field stays free for the browser's clear button. Focus is the
 // field's own ring (no motion: it is focused many times a day).
-props { value, onValueChange, busy = false, placeholder = 'Search people', className }: SearchBoxProps
+props { value, onValueChange, busy = false, placeholder = 'Search freshpic', className }: SearchBoxProps
 
 div(className={cn('relative', className)})
   span(className={cn('pointer-events-none absolute left-3 top-1/2 flex -translate-y-1/2 text-muted-foreground transition-opacity duration-150 ease-out', busy && 'opacity-0 delay-300')})
@@ -32,7 +32,7 @@ div(className={cn('relative', className)})
     ~ value={value}
     ~ onValueChange={onValueChange}
     ~ placeholder={placeholder}
-    ~ aria-label='Search people'
+    ~ aria-label='Search'
     ~ autoComplete='off'
     ~ autoCapitalize='none'
     ~ spellCheck={false}

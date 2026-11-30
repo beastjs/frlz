@@ -14,7 +14,7 @@ import { authorAccessCache, isBlockedEither } from "./lib/visibility";
 import { sessionAccess } from "./live/access";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
-import { vLiveStatus, vVisibility } from "./lib/validators";
+import { vVisibility } from "./lib/validators";
 import { channelOf, lastBroadcastOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
 import { muxApiConfigured, requireMuxApi, requireMuxSigning, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
 import { followSessionVisibility } from "./live/livePosts";
@@ -24,12 +24,12 @@ import { isFinal, isListed, isOnAir } from "./live/status";
 import { isTabToken, viewerKeyOf, viewerPresence } from "./live/presence";
 import { thumbnailImageProblem } from "./live/thumbnails";
 import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
+import { vLiveCard } from "./live/types";
 import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
 import { requireOwnReadyImage } from "./media/assets";
 import { isChannelBanned } from "./moderation/bans";
 import { isListedModerator, logAction, requireCreator } from "./moderation/channel";
 import { MODERATORS_MAX } from "./moderation/rules";
-import { vProfileView } from "./profiles/types";
 import { profileForUser } from "./profiles/view";
 
 export { isFinal };
@@ -320,15 +320,7 @@ export const getPlaybackToken = action({
  */
 export const listLive = query({
   args: { categoryId: v.optional(v.id("categories")), paginationOpts: paginationOptsValidator },
-  returns: paginationResultValidator(v.object({
-    sessionId: v.id("live_stream_sessions"),
-    title: v.string(),
-    status: vLiveStatus,
-    startedAt: v.union(v.number(), v.null()),
-    viewerCount: v.number(),
-    thumbnailUrl: v.union(v.string(), v.null()),
-    creator: vProfileView,
-  })),
+  returns: paginationResultValidator(vLiveCard),
   handler: async (ctx, args): Promise<PaginationResult<LiveCard>> => {
     const viewer = await getCurrentUser(ctx);
     const access = authorAccessCache(ctx, viewer?._id ?? null);

@@ -1,66 +1,71 @@
 module
-  import type { ProfileView } from '../../convex/profiles/types'
-
-  const LIMIT = 20
   const STATE_CLASS = 'flex flex-col items-center px-6 py-16 text-center'
   const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
 
-import { useRef } from 'octane'
 import { api } from '../../convex/_generated/api'
-import Icon from '@/lib/icons/Icon.btsx'
-import PersonResult from '@/components/search/PersonResult.btsx'
+import { MAX_LIMIT } from '../../convex/search/query'
 import SearchBox from '@/components/search/SearchBox.btsx'
+import SearchResultGroup from '@/components/search/SearchResultGroup.btsx'
+import type { SearchGroup } from '@/components/search/SearchResultGroup.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useNow } from '@/lib/clock'
 import { useQuery } from '@/lib/convex/hooks'
-import { searchView } from '@/lib/search/search'
+import { SEARCH_TABS, searchPath, searchView } from '@/lib/search/search'
 import { useSearchQuery } from '@/lib/search/useSearchQuery'
 
-// /search?q=…: people by name or @username, best match first, each with Follow. The
-// query is in the URL (useSearchQuery), so Back and Forward step through searches. While
-// a new search is on its way the last results stay (dimmed after a beat), so typing never
-// flashes an empty page; rows that are new fade in, rows that stay don't move.
 setup
   const search = useSearchQuery()
-  const live = useQuery(api.search.users, search.q === '' ? 'skip' : { q: search.q, limit: LIMIT })
-  // The last answer, shown while the next one loads.
-  const last = useRef<ProfileView[] | undefined>(undefined)
-  if (search.q === '') last.current = undefined
-  else if (live !== undefined) last.current = live
-  const results = live ?? last.current
-  const stale = live === undefined && results !== undefined
-  const view = searchView(search.q, results)
-  const count = results?.length ?? 0
-  const announcement = view === 'results' ? (count === 1 ? '1 person found' : `${count} people found`) : view === 'empty' ? 'No people found' : ''
+  const allTab = search.tab === 'all'
+  const args = { q: search.q, limit: MAX_LIMIT }
+  const all = useQuery(api.search.all, search.q !== '' && allTab ? { q: search.q } : 'skip')
+  const people = useQuery(api.search.users, search.q !== '' && search.tab === 'people' ? args : 'skip')
+  const posts = useQuery(api.search.posts, search.q !== '' && search.tab === 'posts' ? args : 'skip')
+  const live = useQuery(api.search.live, search.q !== '' && search.tab === 'live' ? args : 'skip')
+  const tags = useQuery(api.search.hashtags, search.q !== '' && search.tab === 'tags' ? args : 'skip')
+  const active = { all, people, posts, live, tags }[search.tab]
+  const groups: SearchGroup[] = [
+    { tab: 'people', label: 'People', items: (allTab ? all?.users : people) ?? [] },
+    { tab: 'posts', label: 'Posts', items: (allTab ? all?.posts : posts) ?? [] },
+    { tab: 'live', label: 'Live', items: (allTab ? all?.live : live) ?? [] },
+    { tab: 'tags', label: 'Tags', items: (allTab ? all?.hashtags : tags) ?? [] },
+  ]
+  const populated = groups.filter((group) => group.items.length > 0)
+  const view = searchView(search.q, active === undefined ? undefined : populated)
+  const count = populated.reduce((total, group) => total + group.items.length, 0)
+  const announcement = view === 'results' ? `${count} ${count === 1 ? 'result' : 'results'}` : view === 'empty' ? 'No results' : ''
+  const now = useNow()
 
 PageHeader(title='Search')
 div(className='border-b border-border px-4 py-3')
-  SearchBox(value={search.draft} onValueChange={search.setDraft} busy={search.settling || (search.q !== '' && live === undefined)})
+  SearchBox(value={search.draft} onValueChange={search.setDraft} busy={search.settling || view === 'loading'})
+nav(aria-label='Search result types' className='flex border-b border-border px-2 sm:px-4')
+  each item in SEARCH_TABS key item.id
+    Link(
+      ~ href={searchPath(search.draft, item.id)}
+      ~ aria-current={search.tab === item.id ? 'page' : undefined}
+      ~ className='flex min-h-12 min-w-0 flex-1 items-center justify-center border-b-2 border-transparent px-1 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground'
+      ~ ) #{item.label}
 p(className='sr-only' aria-live='polite') #{announcement}
 if view === 'idle'
   section(className={STATE_CLASS})
     div(className={STATE_ICON_CLASS})
       Icon(name='search' size={22})
-    p(className='mt-4 text-sm font-medium') Find people on freshpic
-    p(className='mt-1 max-w-xs text-sm text-muted-foreground') Search by name or @username.
+    p(className='mt-4 max-w-xs text-sm text-muted-foreground') Find people, posts, live streams, and hashtags.
 elseif view === 'loading'
-  div(aria-busy={true} aria-label='Searching' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
-    each row in [0, 1, 2] key row
-      div(className='flex items-center gap-3 px-4 py-3.5 motion-safe:animate-pulse')
-        div(className='size-10 rounded-full bg-surface-2')
-        div(className='flex-1')
-          div(className='h-4 w-32 rounded-sm bg-surface-2')
-          div(className='mt-1.5 h-3 w-20 rounded-sm bg-surface-2')
+  div(className='grid min-h-32 place-items-center text-muted-foreground')
+    Spinner(label='Searching')
 elseif view === 'empty'
   section(className={STATE_CLASS})
     div(className={STATE_ICON_CLASS})
-      Icon(name='user' size={22})
-    p(className='mt-4 max-w-xs break-words text-sm font-medium') #{`No one matches “${search.q}”`}
-    p(className='mt-1 max-w-xs text-sm text-muted-foreground') Check the spelling, or try fewer letters.
+      Icon(name='search' size={22})
+    p(className='mt-4 max-w-xs break-all text-sm font-medium') #{`No matches for “${search.q}”`}
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') Check the spelling or try a shorter search.
 else
   div(className='pb-16')
-    ul(aria-label='People' aria-busy={stale || undefined} className='py-1 transition-opacity duration-150 ease-out aria-busy:opacity-60 aria-busy:delay-150')
-      each person in results ?? [] key person.userId
-        li(className='opacity-100 transition-opacity duration-150 ease-out starting:opacity-0')
-          PersonResult(profile={person})
-    if count >= LIMIT
-      p(className='px-4 py-3 text-center text-[13px] text-muted-foreground') #{`Showing the top ${LIMIT}. Add more letters to narrow it down.`}
+    each group in populated key group.tab
+      SearchResultGroup(group={group} q={search.q} preview={allTab} now={now})
+    if !allTab && count === MAX_LIMIT
+      p(className='px-4 py-3 text-center text-[13px] text-muted-foreground') #{`Showing the top ${MAX_LIMIT} results. Narrow your search to see different matches.`}

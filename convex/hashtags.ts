@@ -3,49 +3,15 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, query } from "./_generated/server";
 import { getCurrentUser } from "./lib/auth";
-import { vLiveStatus, vPostStatus, vPostType, vReactionType, vVisibility } from "./lib/validators";
 import { authorAccessCache, canViewPostWith, hiddenAuthors } from "./lib/visibility";
-import { vReplayStatus } from "./live/schema";
 import { normalizeHashtag } from "./posts/parse";
+import { vOriginalPostView } from "./posts/types";
 import { toPostView } from "./posts/view";
-import { vProfileView } from "./profiles/types";
-
-const vNullableNumber = v.union(v.number(), v.null());
-const vNullableString = v.union(v.string(), v.null());
-
-// Only originals have tag rows. Their cards never carry the recursive repost field.
-const vTaggedPost = v.object({
-  postId: v.id("posts"),
-  type: vPostType,
-  text: vNullableString,
-  visibility: vVisibility,
-  status: vPostStatus,
-  createdAt: v.number(),
-  editedAt: vNullableNumber,
-  author: vProfileView,
-  media: v.array(v.object({ assetId: v.id("media_assets"), url: vNullableString })),
-  counts: v.object({ reactions: v.number(), comments: v.number(), reposts: v.number() }),
-  viewerReaction: v.optional(vReactionType),
-  bookmarked: v.boolean(),
-  viewerReposted: v.boolean(),
-  live: v.optional(v.union(v.null(), v.object({
-    sessionId: v.id("live_stream_sessions"),
-    title: v.string(),
-    status: vLiveStatus,
-    startedAt: vNullableNumber,
-    endedAt: vNullableNumber,
-    replayStatus: v.union(vReplayStatus, v.null()),
-  }))),
-  video: v.optional(v.union(v.null(), v.object({
-    aspectRatio: vNullableNumber,
-    durationSeconds: vNullableNumber,
-  }))),
-});
 
 /** Published originals with this tag, newest first, filtered for the current viewer. */
 export const posts = query({
   args: { tag: v.string(), paginationOpts: paginationOptsValidator },
-  returns: paginationResultValidator(vTaggedPost),
+  returns: paginationResultValidator(vOriginalPostView),
   handler: async (ctx, args) => {
     const viewerId = (await getCurrentUser(ctx))?._id ?? null;
     const access = authorAccessCache(ctx, viewerId);

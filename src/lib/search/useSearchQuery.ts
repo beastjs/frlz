@@ -3,8 +3,7 @@
 // the URL changes some other way (Back, Forward, a link), the box shows the URL's query.
 import { useEffect, useRef, useState } from 'octane'
 import { navigate, useRoute } from '../router'
-import { useDebouncedValue } from '../useDebouncedValue'
-import { historyMode, SEARCH_DEBOUNCE_MS, searchPath } from './search'
+import { historyMode, SEARCH_DEBOUNCE_MS, searchPath, searchTab, type SearchTab } from './search'
 
 export interface SearchQuery {
   /** The box's text. */
@@ -12,6 +11,7 @@ export interface SearchQuery {
   setDraft: (value: string) => void
   /** The query in the URL: what the results are for. */
   q: string
+  tab: SearchTab
   /** True while the box holds text the URL hasn't caught up with yet. */
   settling: boolean
 }
@@ -19,11 +19,10 @@ export interface SearchQuery {
 export function useSearchQuery(): SearchQuery {
   const { query } = useRoute()
   const q = (query.q ?? '').trim()
+  const tab = searchTab(query.tab)
   const [draft, setDraft] = useState(q)
   // The query this page last put in the URL (or found there).
   const committed = useRef(q)
-  const settled = useDebouncedValue(draft, SEARCH_DEBOUNCE_MS)
-
   useEffect(() => {
     if (q === committed.current) return
     committed.current = q
@@ -31,12 +30,14 @@ export function useSearchQuery(): SearchQuery {
   }, [q])
 
   useEffect(() => {
-    const next = settled.trim()
-    if (next === committed.current) return
-    const mode = historyMode(committed.current)
-    committed.current = next
-    navigate(searchPath(next), { replace: mode === 'replace' })
-  }, [settled])
+    const next = draft.trim()
+    if (next === q) return
+    const timer = setTimeout(() => {
+      committed.current = next
+      navigate(searchPath(next, tab), { replace: historyMode(q) === 'replace' })
+    }, SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [draft, q, tab])
 
-  return { draft, setDraft, q, settling: draft.trim() !== q }
+  return { draft, setDraft, q, tab, settling: draft.trim() !== q }
 }

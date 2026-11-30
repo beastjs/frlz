@@ -1,7 +1,8 @@
 // What the live queries return. No stream key, ever (Review Focus 5).
+import { type Infer, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
-import type { LiveStatus, PostVisibility } from "../lib/validators";
-import type { ProfileView } from "../profiles/types";
+import { type LiveStatus, type PostVisibility, vLiveStatus } from "../lib/validators";
+import { type ProfileView, vProfileView } from "../profiles/types";
 import type { ReplayStatus } from "./schema";
 
 export type ChatMode = "open" | "followers" | "disabled";
@@ -120,15 +121,16 @@ export interface PlaybackTokens {
 }
 
 /** A card on the /live grid. */
-export interface LiveCard {
-  sessionId: Id<"live_stream_sessions">;
-  title: string;
-  status: LiveStatus;
-  startedAt: number | null;
-  viewerCount: number;
-  thumbnailUrl: string | null;
-  creator: ProfileView;
-}
+export const vLiveCard = v.object({
+  sessionId: v.id("live_stream_sessions"),
+  title: v.string(),
+  status: vLiveStatus,
+  startedAt: v.union(v.number(), v.null()),
+  viewerCount: v.number(),
+  thumbnailUrl: v.union(v.string(), v.null()),
+  creator: vProfileView,
+});
+export type LiveCard = Infer<typeof vLiveCard>;
 
 /** The profile's Live badge and Live tab: the creator's session on air, if the viewer may watch it. */
 export interface LiveNow {

@@ -1,5 +1,4 @@
-// What every search (people now; posts, live and hashtags in Task 23) does with its
-// arguments before touching an index.
+// Normalise search arguments before touching an index.
 import { fail } from "../lib/errors";
 
 /** Longest search a client may send, in characters (the search box stops there too). */
@@ -12,7 +11,7 @@ export const MAX_LIMIT = 50;
  * nothing). `VALIDATION` past `MAX_QUERY_LENGTH`.
  */
 export function searchTerms(q: string): string | null {
-  const terms = q.trim().replace(/\s+/g, " ").toLowerCase();
+  const terms = q.trim().replace(/\s+/g, " ").normalize("NFC").toLowerCase();
   if (terms.length > MAX_QUERY_LENGTH) return fail("VALIDATION", `Search is limited to ${MAX_QUERY_LENGTH} characters.`);
   return terms === "" ? null : terms;
 }

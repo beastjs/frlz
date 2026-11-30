@@ -14,7 +14,7 @@ const PILL: Record<LiveStatus, { label: string; tone: PillTone }> = {
   live: { label: 'Live', tone: 'live' },
   reconnecting: { label: 'Reconnecting', tone: 'pending' },
   ended: { label: 'Ended', tone: 'neutral' },
-  failed: { label: 'Failed', tone: 'danger' },
+  failed: { label: 'Failed', tone: 'danger' }
 }
 
 /** The pill for `status`. Only a live session's dot pulses. */
@@ -26,7 +26,10 @@ export function statusPill(status: LiveStatus): { label: string; tone: PillTone;
  * What the creator is told under the pill, or null when the pill says it all.
  * `encoderDropped`: still connecting, but the encoder disconnected before going live.
  */
-export function sessionStatusHint(status: LiveStatus, { encoderDropped = false }: { encoderDropped?: boolean } = {}): string | null {
+export function sessionStatusHint(
+  status: LiveStatus,
+  { encoderDropped = false }: { encoderDropped?: boolean } = {}
+): string | null {
   switch (status) {
     case 'waiting':
       return 'Start streaming from OBS and this broadcast goes live.'
@@ -79,25 +82,35 @@ export function replayNote(replayStatus: ReplayStatus | null): string | null {
 export function livePostSummary(
   type: PostType,
   live: LivePostInfo | null | undefined,
-  now: number,
-): { status: LiveStatus | 'replay'; meta: string; action: 'Watch' | 'Watch replay' | null } | null {
+  now: number
+): { status: LiveStatus | 'replay'; meta: string; action: 'Watch' | 'Replay' | null } | null {
   if (live === null || live === undefined) return null
   const duration = broadcastDuration(live.startedAt, live.endedAt)
   const replayReady = live.replayStatus === 'ready'
   if (type === 'replay') {
     if (live.replayStatus === 'failed') return { status: 'replay', meta: 'Replay unavailable', action: null }
-    return { status: 'replay', meta: duration === null ? 'Recorded broadcast' : `${duration} long`, action: replayReady ? 'Watch replay' : null }
+    return {
+      status: 'replay',
+      meta: duration === null ? 'Recorded broadcast' : `${duration} long`,
+      action: replayReady ? 'Replay' : null
+    }
   }
   if (type !== 'live_announcement') return null
   if (live.status === 'live') {
     const since = broadcastDuration(live.startedAt, Math.max(now, live.startedAt ?? now))
-    return { status: 'live', meta: since === null || since.endsWith('sec') ? 'Just started' : `Started ${since} ago`, action: 'Watch' }
+    return {
+      status: 'live',
+      meta: since === null || since.endsWith('sec') ? 'Just started' : `Started ${since} ago`,
+      action: 'Watch'
+    }
   }
   if (live.status === 'reconnecting') return { status: 'reconnecting', meta: 'Reconnecting…', action: 'Watch' }
-  if (live.status === 'connecting' || live.status === 'waiting') return { status: live.status, meta: 'Starting…', action: null }
+  if (live.status === 'connecting' || live.status === 'waiting')
+    return { status: live.status, meta: 'Starting…', action: null }
   const streamed = duration === null ? 'Broadcast ended' : `Streamed for ${duration}`
-  if (live.replayStatus === 'processing') return { status: live.status, meta: `${streamed} · Replay coming soon`, action: null }
-  return { status: live.status, meta: streamed, action: replayReady ? 'Watch replay' : null }
+  if (live.replayStatus === 'processing')
+    return { status: live.status, meta: `${streamed} · Replay coming soon`, action: null }
+  return { status: live.status, meta: streamed, action: replayReady ? 'Replay' : null }
 }
 
 /** Where a live card's Watch goes: the session's watch page (`/live/:sessionId`), live or replay. */
@@ -134,14 +147,17 @@ export interface PrepareDefaults {
 }
 
 export function prepareDefaults(
-  last: (Pick<StatusSession, 'status' | 'endedReason'> & Omit<PrepareDefaults, 'description'> & { description: string | null }) | null,
+  last:
+    | (Pick<StatusSession, 'status' | 'endedReason'> &
+        Omit<PrepareDefaults, 'description'> & { description: string | null })
+    | null
 ): PrepareDefaults | null {
   if (last === null || !closedBeforeLive(last)) return null
   return {
     title: last.title,
     description: last.description ?? '',
     visibility: last.visibility,
-    ...(last.categoryId === undefined ? {} : { categoryId: last.categoryId }),
+    ...(last.categoryId === undefined ? {} : { categoryId: last.categoryId })
   }
 }
 
@@ -157,12 +173,28 @@ export interface BroadcastStatus {
 export function broadcastStatus(open: StatusSession | null, last: StatusSession | null): BroadcastStatus | null {
   if (open !== null) {
     const dropped = open.status === 'connecting' && open.encoderDropped ? ' Your encoder disconnected.' : ''
-    return { sessionId: open.sessionId, open: true, status: open.status, text: `Broadcast status: ${statusPill(open.status).label}.${dropped}` }
+    return {
+      sessionId: open.sessionId,
+      open: true,
+      status: open.status,
+      text: `Broadcast status: ${statusPill(open.status).label}.${dropped}`
+    }
   }
   if (last !== null) {
-    if (closedBeforeLive(last)) return { sessionId: last.sessionId, open: false, status: last.status, text: `Broadcast closed. ${CLOSED_BEFORE_LIVE}` }
+    if (closedBeforeLive(last))
+      return {
+        sessionId: last.sessionId,
+        open: false,
+        status: last.status,
+        text: `Broadcast closed. ${CLOSED_BEFORE_LIVE}`
+      }
     const note = replayNote(last.replayStatus)
-    return { sessionId: last.sessionId, open: false, status: last.status, text: note === null ? 'Broadcast ended.' : `Broadcast ended. ${note}` }
+    return {
+      sessionId: last.sessionId,
+      open: false,
+      status: last.status,
+      text: note === null ? 'Broadcast ended.' : `Broadcast ended. ${note}`
+    }
   }
   return null
 }
@@ -174,7 +206,10 @@ export function broadcastStatus(open: StatusSession | null, last: StatusSession 
  * one is spoken only when the encoder opened it; one you just prepared, or the last
  * broadcast reappearing after a discard, already has its toast.
  */
-export function statusAnnouncement(previous: BroadcastStatus | null | undefined, next: BroadcastStatus | null): string | null {
+export function statusAnnouncement(
+  previous: BroadcastStatus | null | undefined,
+  next: BroadcastStatus | null
+): string | null {
   if (previous === undefined || next === null || previous?.text === next.text) return null
   if (previous !== null && previous.sessionId === next.sessionId) return next.text
   return next.open && next.status !== 'waiting' ? next.text : null

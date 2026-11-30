@@ -8,7 +8,7 @@ module
   const LINK_CLASS = 'rounded-[2px] text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
 
 import { useMemo } from 'octane'
-import { tokenizePostText } from '../../../convex/posts/parse'
+import { tokenizePostText } from '@@/convex/posts/parse'
 import Link from '@/components/ui/Link.btsx'
 import { hashtagPath } from '@/lib/posts/paths'
 import { profilePath } from '@/lib/profile/paths'

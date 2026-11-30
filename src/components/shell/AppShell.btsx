@@ -36,7 +36,7 @@ div(className='min-h-dvh bg-background text-foreground')
 
     UserMenu(placement='bar')
     Link(href='/' onClick={() => scrollTopIfActive(HOME, path)} className='flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label='freshpic home')
-      img(src='/wordmark.svg' className='h-12 dark:invert' aria-hidden={true})
+      img(src='/super-crush.svg' className='h-12 dark:invert' aria-hidden={true})
     nav(className='flex items-center gap-1' aria-label='Shortcuts')
       each item in TOP_BAR_ITEMS key item.path
         // The label is visually hidden; for Notifications it carries the unread count.

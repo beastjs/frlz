@@ -26,7 +26,7 @@ setup
   const view = listView(posts.status, posts.results.length)
 
 fragment
-  PageHeader(title='Bookmarks')
+  PageHeader(title='History')
   if view === 'loading'
     PostSkeleton(count={3})
   elseif view === 'empty'

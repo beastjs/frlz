@@ -73,9 +73,9 @@ export const routes: readonly RouteDef[] = [
   {
     path: '/bookmarks',
     page: BookmarksPage,
-    title: 'Bookmarks',
+    title: 'History',
     auth: 'required',
-    nav: { label: 'Bookmarks', icon: 'bookmark' }
+    nav: { label: 'History', icon: 'bookmark' }
   },
   { path: ADMIN_PATH, page: AdminPage, title: 'Admin', auth: 'required' },
   {

@@ -6,5 +6,5 @@ module
 props {onClick}: LogoProps
 Link(href='/' onClick={onClick} className='mb-6 flex h-10 xl:h-12 rounded-md items-center px-0 outline-none focus-visible:ring-2 focus-visible:ring-accent xl:px-1' aria-label='freshpic home')
   picture
-    source(media='(min-width: 80rem)' srcSet='/wordmark-flex.svg')
-    img(src='/wordmark.svg' className='xl:h-10 h-13 dark:invert' aria-hidden={true})
+    source(media='(min-width: 80rem)' srcSet='/super-crush-flex.svg')
+    img(src='/super-crush.svg' className='xl:h-10 h-13 dark:invert' aria-hidden={true})

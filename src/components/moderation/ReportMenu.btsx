@@ -1,0 +1,17 @@
+module
+  import type { ModerationTargetType } from '../../../convex/moderation/types'
+
+import { Menu } from '@octanejs/base-ui/menu'
+import { MENU_ITEM_CLASS, MENU_POPUP_CLASS, buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { openReport, REPORT_TARGET_COPY } from '@/lib/moderation/report'
+
+props { type, targetId }: { type: ModerationTargetType; targetId: string }
+
+Menu.Root
+  Menu.Trigger(className={buttonClass('ghost', 'sm', 'w-9 px-0')} aria-label={`${REPORT_TARGET_COPY[type]} options`})
+    Icon(name='ellipsis' size={18})
+  Menu.Portal
+    Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
+      Menu.Popup(className={MENU_POPUP_CLASS})
+        Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport(type, targetId)}) #{`Report ${REPORT_TARGET_COPY[type]}`}

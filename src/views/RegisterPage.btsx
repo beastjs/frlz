@@ -1,0 +1,5 @@
+import AuthForm from '@/components/auth/AuthForm.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+
+PageHeader(title='Create account')
+AuthForm(mode='signUp')

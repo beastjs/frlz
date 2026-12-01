@@ -1,0 +1,244 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+
+  export interface ImageUploadProps {
+    /** What this image is, e.g. "Profile photo". */
+    label: string
+    /** Used in the button: "Upload photo" / "Change photo". */
+    noun: string
+    /**
+     * `avatar`: an 80 px circle beside the controls. `cover`: a full-width 3:1 banner above
+     * them. `thumbnail`: a full-width 16:9 frame above them (a broadcast thumbnail).
+     */
+    shape: 'avatar' | 'cover' | 'thumbnail'
+    /** The saved image, if any. */
+    currentUrl: string | null
+    /** Shown in the circle when there is no avatar (initials). */
+    fallback?: string
+    /** Attach the confirmed upload (for example users.updateMe). A rejection shows as the error. */
+    onUploaded: (assetId: Id<'media_assets'>) => Promise<void>
+  }
+
+  type Phase = { kind: 'idle' } | { kind: 'uploading'; progress: number } | { kind: 'error'; message: string }
+
+  /** The picked file, shown at once; kept until the saved image has loaded underneath it. */
+  interface Preview {
+    url: string
+    /** `currentUrl` when the upload started: the saved image counts as new once it differs. */
+    savedAtStart: string | null
+  }
+
+  const ZONE_CLASS = {
+    avatar: 'size-20 rounded-full',
+    cover: 'aspect-[3/1] w-full rounded-md',
+    thumbnail: 'aspect-video w-full rounded-md',
+  } as const
+
+  const IMAGE_DIMENSION = { avatar: 512, cover: 1920, thumbnail: 1280 } as const
+
+  // Drag-over is a state change you are steering with the pointer: color and ring only,
+  // 150 ms, nothing moves. The ring sits inside so it is never clipped.
+  const ZONE_BASE =
+    'relative shrink-0 cursor-pointer overflow-hidden border border-border bg-gradient-to-br from-surface-2 via-surface to-background ' +
+    'transition-[border-color,box-shadow,background-color] duration-150 ease-out ' +
+    'data-[dragging]:border-accent data-[dragging]:ring-2 data-[dragging]:ring-inset data-[dragging]:ring-accent/40 ' +
+    'aria-disabled:cursor-default'
+
+  // The picked image fades in over the saved one (200 ms ease-out) and sits slightly
+  // dimmed while it uploads, so "not saved yet" reads without a label.
+  const PREVIEW_CLASS =
+    'absolute inset-0 size-full object-cover transition-opacity duration-200 ease-out starting:opacity-0'
+
+import { useEffect, useId, useRef, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import { IMAGE_ACCEPT } from '../../../convex/media/rules'
+import Icon from '@/lib/icons/Icon.btsx'
+import Button from '@/components/ui/Button.btsx'
+import { useMutation } from '@/lib/convex/hooks'
+import { imageFileProblem, putWithProgress, uploadErrorMessage, uploadImage } from '@/lib/media/imageUpload'
+import { shake } from '@/lib/motion'
+
+// Pick or drop one image: checked and optimized in the browser, shown at once, uploaded
+// to R2 with a progress bar, confirmed, then handed to `onUploaded`. The
+// button is the keyboard and screen-reader path; the image area is a pointer shortcut
+// (click or drop) and stays out of the accessibility tree.
+props { label, noun, shape, currentUrl, fallback, onUploaded }: ImageUploadProps
+
+setup
+  const id = useId()
+  const ids = { label: `${id}-label`, hint: `${id}-hint`, error: `${id}-error` }
+  const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const zoneRef = useRef<HTMLDivElement | null>(null)
+  const dragDepth = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
+  const previewRef = useRef<Preview | null>(null)
+  const createUploadUrl = useMutation(api.media.createImageUploadUrl)
+  const confirm = useMutation(api.media.confirmImageUpload)
+  const uploading = phase.kind === 'uploading'
+  const percent = uploading ? Math.round(phase.progress * 100) : 0
+
+  const showPreview = (next: Preview | null) => {
+    if (previewRef.current !== null) URL.revokeObjectURL(previewRef.current.url)
+    previewRef.current = next
+    setPreview(next)
+  }
+
+  // Leaving mid-upload cancels the PUT; object URLs are released either way.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort()
+      if (previewRef.current !== null) URL.revokeObjectURL(previewRef.current.url)
+    },
+    [],
+  )
+
+  const fail = (message: string) => {
+    setPhase({ kind: 'error', message })
+    shake(zoneRef.current)
+  }
+
+  const start = async (file: File) => {
+    if (uploading) return
+    const problem = imageFileProblem(file)
+    if (problem !== null) {
+      fail(problem)
+      return
+    }
+    showPreview({ url: URL.createObjectURL(file), savedAtStart: currentUrl })
+    setPhase({ kind: 'uploading', progress: 0 })
+    const controller = new AbortController()
+    abortRef.current = controller
+    try {
+      const assetId = await uploadImage(
+        file,
+        { createUploadUrl, confirm, put: (url, body, onProgress) => putWithProgress(url, body, onProgress, controller.signal) },
+        (progress) => setPhase({ kind: 'uploading', progress }),
+        { maxDimension: IMAGE_DIMENSION[shape], signal: controller.signal },
+      )
+      await onUploaded(assetId)
+      if (!controller.signal.aborted) setPhase({ kind: 'idle' })
+    } catch (err) {
+      if (controller.signal.aborted) return
+      showPreview(null)
+      fail(uploadErrorMessage(err))
+    }
+  }
+
+  const pick = () => {
+    if (!uploading) inputRef.current?.click()
+  }
+
+  const handleInput = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    // Cleared so picking the same file again still fires.
+    input.value = ''
+    if (file !== undefined) void start(file)
+  }
+
+  const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false
+
+  const handleDragEnter = (event: DragEvent) => {
+    if (!hasFiles(event) || uploading) return
+    event.preventDefault()
+    dragDepth.current += 1
+    setDragging(true)
+  }
+
+  const handleDragOver = (event: DragEvent) => {
+    if (!hasFiles(event) || uploading) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  }
+
+  const handleDragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragging(false)
+  }
+
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault()
+    dragDepth.current = 0
+    setDragging(false)
+    const file = event.dataTransfer?.files[0]
+    if (file !== undefined && !uploading) void start(file)
+  }
+
+  // The preview can go once the upload is saved and the new saved image has loaded
+  // underneath it (Convex may deliver the new URL before the upload call returns).
+  const superseded =
+    preview !== null && !uploading && currentUrl !== null && currentUrl !== preview.savedAtStart && loadedUrl === currentUrl
+  useEffect(() => {
+    if (superseded) showPreview(null)
+  }, [superseded])
+
+  const handleSavedLoad = (event: Event) => {
+    setLoadedUrl((event.currentTarget as HTMLImageElement).getAttribute('src'))
+  }
+
+div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col gap-2'})
+  if shape !== 'avatar'
+    p(id={ids.label} className='text-sm font-medium') #{label}
+  div(
+    ~ ref={zoneRef}
+    ~ aria-hidden={true}
+    ~ aria-disabled={uploading || undefined}
+    ~ data-dragging={dragging || undefined}
+    ~ onClick={pick}
+    ~ onDragEnter={handleDragEnter}
+    ~ onDragOver={handleDragOver}
+    ~ onDragLeave={handleDragLeave}
+    ~ onDrop={handleDrop}
+    ~ className={[ZONE_BASE, ZONE_CLASS[shape]]}
+    ~ )
+    if currentUrl
+      img(src={currentUrl} alt='' onLoad={handleSavedLoad} className='size-full object-cover')
+    elseif shape === 'avatar'
+      span(className='grid size-full place-items-center text-2xl font-medium text-muted-foreground') #{fallback ?? ''}
+    else
+      span(className='grid size-full place-items-center text-muted-foreground')
+        Icon(name='image' size={22})
+    if preview
+      img(src={preview.url} alt='' className={[PREVIEW_CLASS, uploading ? 'opacity-70' : 'opacity-100']})
+    if uploading
+      // Progress is constant motion: linear, and short so it keeps up with the bytes.
+      div(className='absolute inset-x-0 bottom-0 h-1 bg-background/60')
+        div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${phase.progress})` }})
+  div(className={['flex min-w-0 flex-col gap-1.5', shape !== 'avatar' ? 'mt-1' : '']})
+    if shape === 'avatar'
+      p(id={ids.label} className='text-sm font-medium') #{label}
+    div(className='flex items-center gap-3')
+      Button(
+        ~ variant='secondary'
+        ~ size='sm'
+        ~ onClick={pick}
+        ~ pending={uploading}
+        ~ aria-describedby={phase.kind === 'error' ? `${ids.hint} ${ids.error}` : ids.hint}
+        ~ )
+        | #{currentUrl || preview ? `Change ${noun}` : `Upload ${noun}`}
+      if uploading
+        span(
+          ~ role='progressbar'
+          ~ aria-labelledby={ids.label}
+          ~ aria-valuemin={0}
+          ~ aria-valuemax={100}
+          ~ aria-valuenow={percent}
+          ~ aria-valuetext={percent === 0 ? 'Preparing image' : undefined}
+          ~ className='text-xs tabular-nums text-muted-foreground'
+          ~ ) #{percent === 0 ? 'Preparing…' : `${percent}%`}
+    p(id={ids.hint} className='text-xs text-muted-foreground') JPG, PNG, WebP or GIF, up to 10 MB.
+    if phase.kind === 'error'
+      p(id={ids.error} role='alert' className='text-xs text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{phase.message}
+    input(
+      ~ ref={inputRef}
+      ~ type='file'
+      ~ accept={IMAGE_ACCEPT}
+      ~ tabIndex={-1}
+      ~ aria-hidden={true}
+      ~ onChange={handleInput}
+      ~ className='sr-only'
+      ~ )

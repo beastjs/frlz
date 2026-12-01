@@ -1,0 +1,6 @@
+import FollowingFeed from '@/components/feed/FollowingFeed.btsx'
+
+// / — Home, signed in: the Following feed.
+fragment
+  h1(tabIndex={-1} className='sr-only outline-none') Home
+  FollowingFeed

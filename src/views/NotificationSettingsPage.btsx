@@ -1,0 +1,61 @@
+module
+  import type { NotificationType } from '@@/convex/lib/validators'
+
+import { useId, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Switch from '@/components/ui/Switch.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { PREFERENCE_ROWS } from '@/lib/notifications/notifications'
+import { SETTINGS_PATH } from '@/lib/settings/paths'
+import { toast } from '@/lib/toast'
+
+// Switches update immediately while saved preferences catch up. A failure rolls back
+// the switch and shows an error.
+setup
+  const prefs = useQuery(api.notifications.getPreferences, {})
+  const update = useMutation(api.notifications.updatePreferences)
+  const [optimistic, setOptimistic, getOptimistic] = useState<Partial<Record<NotificationType, boolean>>>({})
+  const id = useId()
+  const rowId = (type: NotificationType) => `${id}-row-${type}`
+  const hintId = (type: NotificationType) => `${id}-hint-${type}`
+
+  const valueOf = (type: NotificationType) =>
+    optimistic[type] ?? prefs?.find((pref) => pref.type === type)?.inApp ?? false
+
+  const handleChange = (type: NotificationType) => async (inApp: boolean) => {
+    if (getOptimistic()[type] !== undefined) return
+    setOptimistic((current) => ({ ...current, [type]: inApp }))
+    try {
+      await update({ type, inApp })
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setOptimistic((current) => {
+        const { [type]: _done, ...rest } = current
+        return rest
+      })
+    }
+  }
+
+PageHeader(title='Notifications')
+  Link(href={SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Settings
+div(className='mx-auto w-full max-w-xl px-4 pb-16 pt-6')
+  p(className='px-1 text-sm text-muted-foreground') Choose which notifications appear under the bell.
+  if prefs === undefined
+    p(role='status' className='mt-3 px-1 text-sm text-muted-foreground') Loading your notification settings…
+  ul(className='mt-4 divide-y divide-border rounded-md border border-border bg-surface' aria-busy={prefs === undefined})
+    each row in PREFERENCE_ROWS key row.type
+      li(className='flex items-center justify-between gap-4 px-4 py-3')
+        div(className='min-w-0')
+          p(id={rowId(row.type)} className='text-sm font-medium') #{row.title}
+          p(id={hintId(row.type)} className='mt-0.5 text-[13px] leading-5 text-muted-foreground') #{row.hint}
+        Switch(
+          ~ checked={valueOf(row.type)}
+          ~ onCheckedChange={handleChange(row.type)}
+          ~ disabled={prefs === undefined}
+          ~ aria-labelledby={rowId(row.type)}
+          ~ aria-describedby={hintId(row.type)}
+          ~ )

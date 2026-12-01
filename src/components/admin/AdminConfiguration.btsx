@@ -1,0 +1,192 @@
+module
+  import type { FunctionReturnType } from 'convex/server'
+  import type { Doc, Id } from '../../../convex/_generated/dataModel'
+  type Category = Doc<'categories'>
+  type LiveDefaults = FunctionReturnType<typeof api.configuration.liveDefaults>
+  const NOTE = 'text-sm leading-6 text-muted-foreground'
+  const PANEL = 'grid gap-3 rounded-md border border-border bg-surface p-4 sm:p-5'
+
+import { useForm, useSelector } from '@octanejs/tanstack-form'
+import { useId, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import { CATEGORY_NAME_MAX, CATEGORY_SLUG_MAX, categoryNameProblem, categorySlugProblem } from '../../../convex/discovery/categoryRules'
+import Button from '@/components/ui/Button.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import Input from '@/components/ui/Input.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { FIELD_CLASS } from '@/components/ui/variants'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import Icon from '@/lib/icons/Icon.btsx'
+import { validationMessage } from '@/lib/live/goLive'
+import { VISIBILITY_OPTIONS } from '@/lib/posts/visibility'
+import { toast } from '@/lib/toast'
+
+component CategoryForm
+  props { category, close, setSaving }: { category: Category | null; close: () => void; setSaving: (saving: boolean) => void }
+  setup
+    const id = useId()
+    const create = useMutation(api.categories.create)
+    const rename = useMutation(api.categories.rename)
+    const [problem, setProblem] = useState<string | null>(null)
+    const form = useForm({
+      defaultValues: { name: category?.name ?? '', slug: category?.slug ?? '' },
+      onSubmit: async ({ value }) => {
+        const name = value.name.trim()
+        const slug = value.slug.trim().toLowerCase()
+        const error = categoryNameProblem(name) ?? (category === null ? categorySlugProblem(slug) : null)
+        setProblem(error)
+        if (error !== null) return
+        setSaving(true)
+        try {
+          if (category === null) await create({ name, slug })
+          else await rename({ categoryId: category._id, name })
+          close()
+          toast.success(category === null ? 'Category added' : 'Category renamed')
+        } catch (failure) {
+          setProblem(validationMessage(failure) ?? errorMessage(errorCodeOf(failure)))
+        } finally {
+          setSaving(false)
+        }
+      },
+    })
+    const values = useSelector(form.store, (state) => state.values)
+    const submitting = useSelector(form.store, (state) => state.isSubmitting)
+
+  form(noValidate onSubmit={(event: SubmitEvent) => { event.preventDefault(); void form.handleSubmit() }} className='grid gap-4')
+    div(className='grid gap-1.5')
+      label(htmlFor={`${id}-name`} className='text-sm font-medium') Name
+      Input(id={`${id}-name`} name='name' value={values.name} onValueChange={(name) => form.setFieldValue('name', name)} maxLength={CATEGORY_NAME_MAX} disabled={submitting} required)
+    if category === null
+      div(className='grid gap-1.5')
+        label(htmlFor={`${id}-slug`} className='text-sm font-medium') URL slug
+        Input(id={`${id}-slug`} name='slug' value={values.slug} onValueChange={(slug) => form.setFieldValue('slug', slug)} maxLength={CATEGORY_SLUG_MAX} autoCapitalize='none' spellCheck={false} aria-describedby={`${id}-hint`} disabled={submitting} required)
+        p(id={`${id}-hint`} className={NOTE}) Use lowercase letters, numbers, and hyphens, for example “digital-art”.
+    if problem
+      p(role='alert' className='text-sm text-destructive') #{problem}
+    div(className='flex flex-wrap justify-end gap-2')
+      Button(variant='secondary' onClick={close} disabled={submitting}) Cancel
+      Button(type='submit' pending={submitting}) #{category === null ? 'Add category' : 'Save name'}
+
+component DefaultsForm
+  props { defaults, categories }: { defaults: LiveDefaults; categories: Category[] }
+  setup
+    const id = useId()
+    const save = useMutation(api.configuration.setLiveDefaults)
+    const [problem, setProblem] = useState<string | null>(null)
+    const form = useForm({
+      defaultValues: defaults,
+      onSubmit: async ({ value, formApi }) => {
+        setProblem(null)
+        try {
+          const categoryId = categories.find((category) => !category.archived && category._id === value.categoryId)?._id ?? null
+          const next = { categoryId, visibility: value.visibility }
+          await save(next)
+          formApi.reset(next)
+          toast.success('Broadcast defaults saved')
+        } catch (failure) {
+          setProblem(validationMessage(failure) ?? errorMessage(errorCodeOf(failure)))
+        }
+      },
+    })
+    const values = useSelector(form.store, (state) => state.values)
+    const submitting = useSelector(form.store, (state) => state.isSubmitting)
+    const active = categories.filter((category) => !category.archived)
+    const categoryId = active.find((category) => category._id === values.categoryId)?._id ?? ''
+
+  form(onSubmit={(event: SubmitEvent) => { event.preventDefault(); void form.handleSubmit() }} className='grid gap-4')
+    div(className='grid gap-3 sm:grid-cols-2')
+      div(className='grid min-w-0 gap-1.5')
+        label(htmlFor={`${id}-category`} className='text-sm font-medium') Default category
+        select(id={`${id}-category`} name='category' value={categoryId} disabled={submitting} onChange={(event) => form.setFieldValue('categoryId', active.find((category) => category._id === event.currentTarget.value)?._id ?? null)} className={[FIELD_CLASS, 'h-11']})
+          option(value='') No category
+          each category in active key category._id
+            option(value={category._id}) #{category.name}
+      div(className='grid min-w-0 gap-1.5')
+        label(htmlFor={`${id}-visibility`} className='text-sm font-medium') Default audience
+        select(id={`${id}-visibility`} name='visibility' value={values.visibility} disabled={submitting} onChange={(event) => { const option = VISIBILITY_OPTIONS.find((item) => item.value === event.currentTarget.value); if (option) form.setFieldValue('visibility', option.value) }} className={[FIELD_CLASS, 'h-11']})
+          each option in VISIBILITY_OPTIONS key option.value
+            option(value={option.value}) #{option.label}
+    if problem
+      p(role='alert' className='text-sm text-destructive') #{problem}
+    div
+      Button(type='submit' className='min-h-11' pending={submitting}) Save defaults
+
+setup
+  const categories = useQuery(api.categories.adminList, {})
+  const defaults = useQuery(api.configuration.liveDefaults, {})
+  const move = useMutation(api.categories.move)
+  const setArchived = useMutation(api.categories.setArchived)
+  const [editor, setEditor] = useState<Category | 'new' | null>(null)
+  const [savingEditor, setSavingEditor] = useState(false)
+  const [archive, setArchive] = useState<Category | null>(null)
+  const [busy, setBusy, getBusy] = useState<Id<'categories'> | null>(null)
+  const run = async (id: Id<'categories'>, work: () => Promise<unknown>) => {
+    if (getBusy() !== null) return
+    setBusy(id)
+    try {
+      await work()
+    } catch (failure) {
+      toast.failure(validationMessage(failure) ?? errorMessage(errorCodeOf(failure)))
+    } finally {
+      setBusy(null)
+    }
+  }
+  const confirmArchive = () => {
+    if (archive === null) return
+    void run(archive._id, async () => {
+      await setArchived({ categoryId: archive._id, archived: true })
+      setArchive(null)
+      toast.success('Category archived')
+    })
+  }
+
+if categories === undefined || defaults === undefined
+  div(className='grid min-h-32 place-items-center text-muted-foreground')
+    Spinner(label='Loading configuration')
+else
+  div(className='grid gap-5')
+    section(aria-labelledby='admin-broadcast-defaults' className={PANEL})
+      h2#admin-broadcast-defaults(className='text-base font-semibold') Broadcast defaults
+      p(className={NOTE}) Apply when a creator prepares a new broadcast or starts in an encoder without a prepared broadcast.
+      DefaultsForm(defaults={defaults} categories={categories})
+    section(aria-labelledby='admin-categories' className={PANEL})
+      div(className='flex flex-wrap items-center justify-between gap-3')
+        h2#admin-categories(className='text-base font-semibold') Live categories
+        Button(className='min-h-11' onClick={() => setEditor('new')}) Add category
+      if categories.length === 0
+        p(className={NOTE}) No categories yet.
+      else
+        ul(className='divide-y divide-border')
+          each category, index in categories key category._id
+            li(className='flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between')
+              div(className='min-w-0')
+                div(className='flex flex-wrap items-baseline gap-x-2')
+                  p(className='text-sm font-medium [overflow-wrap:anywhere]') #{category.name}
+                  if category.archived
+                    span(className='text-xs text-muted-foreground') Archived
+                p(className='text-xs text-muted-foreground [overflow-wrap:anywhere]') #{`/c/${category.slug}`}
+              div(className='flex shrink-0 flex-wrap items-center gap-1')
+                Button(variant='ghost' size='icon' className='min-h-11 min-w-11' disabled={index === 0 || busy !== null} aria-label={`Move ${category.name} up`} onClick={() => void run(category._id, () => move({ categoryId: category._id, direction: 'up' }))})
+                  Icon(name='arrow-up' size={16})
+                Button(variant='ghost' size='icon' className='min-h-11 min-w-11' disabled={index === categories.length - 1 || busy !== null} aria-label={`Move ${category.name} down`} onClick={() => void run(category._id, () => move({ categoryId: category._id, direction: 'down' }))})
+                  Icon(name='arrow-down' size={16})
+                Button(variant='ghost' size='sm' className='min-h-11' aria-label={`Rename ${category.name}`} onClick={() => setEditor(category)}) Rename
+                if category.archived
+                  Button(variant='secondary' size='sm' className='min-h-11' disabled={busy !== null} aria-label={`Restore ${category.name}`} onClick={() => void run(category._id, async () => { await setArchived({ categoryId: category._id, archived: false }); toast.success('Category restored') })}) Restore
+                else
+                  Button(variant='secondary' size='sm' className='min-h-11' disabled={busy !== null} aria-label={`Archive ${category.name}`} onClick={() => setArchive(category)}) Archive
+
+Dialog(open={editor !== null} onOpenChange={(open) => { if (!open && !savingEditor) setEditor(null) }} title={editor === 'new' ? 'Add category' : 'Rename category'})
+  if editor !== null
+    CategoryForm(category={editor === 'new' ? null : editor} close={() => setEditor(null)} setSaving={setSavingEditor})
+ConfirmDialog(
+  ~ open={archive !== null}
+  ~ onOpenChange={(open) => { if (!open) setArchive(null) }}
+  ~ title={archive ? `Archive ${archive.name}?` : 'Archive category?'}
+  ~ description='This removes the category from new broadcast choices and clears it if it was the default. Its page and replays remain accessible.'
+  ~ confirmLabel='Archive category'
+  ~ pending={busy !== null}
+  ~ onConfirm={confirmArchive}
+  ~ )

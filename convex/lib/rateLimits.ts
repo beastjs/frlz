@@ -1,0 +1,33 @@
+import { HOUR, MINUTE, RateLimiter, SECOND } from "@convex-dev/rate-limiter";
+import { components } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+import { fail } from "./errors";
+
+const limits = {
+  postCreate: { kind: "fixed window", rate: 10, period: MINUTE },
+  commentCreate: { kind: "fixed window", rate: 20, period: MINUTE },
+  follow: { kind: "fixed window", rate: 60, period: HOUR },
+  report: { kind: "fixed window", rate: 20, period: HOUR },
+  /** chat.send, per user (creators included): bursts of 3, then one every ~1.7 s. */
+  chatSend: { kind: "token bucket", rate: 3, period: 5 * SECOND, capacity: 3 },
+  /** reactions.sendLive, per user across broadcasts: 5 a second, the 6th waits for a token. */
+  liveReaction: { kind: "token bucket", rate: 5, period: SECOND, capacity: 5 },
+  uploadUrl: { kind: "fixed window", rate: 30, period: HOUR },
+  membershipCheckout: { kind: "fixed window", rate: 15, period: HOUR },
+} as const;
+
+const rateLimiter = new RateLimiter(components.rateLimiter);
+
+/** Charge the signed-in user inside the write transaction. A failed mutation rolls it back. */
+export async function enforceRateLimit(ctx: MutationCtx, name: keyof typeof limits, userId: Id<"users">): Promise<void> {
+  const rule = limits[name];
+  // The component stores the first window's start for this user and reuses it on subsequent calls.
+  const config = rule.kind === "fixed window" ? { ...rule, start: Date.now() } : rule;
+  const limit = await rateLimiter.limit(ctx, name, { key: userId, config });
+  if (!limit.ok) fail("RATE_LIMITED", undefined, { retryAfter: limit.retryAfter });
+}
+
+export async function resetUserRateLimits(ctx: MutationCtx, userId: Id<"users">): Promise<void> {
+  for (const name of Object.keys(limits)) await rateLimiter.reset(ctx, name, { key: userId });
+}

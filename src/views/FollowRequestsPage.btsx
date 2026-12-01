@@ -1,0 +1,75 @@
+module
+  import type { FollowRequestCard } from '@@/convex/follows/types'
+
+  const PAGE_SIZE = 20
+
+import { useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import PersonRow from '@/components/follows/PersonRow.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass, LEAVING_ROW_CLASS } from '@/components/ui/variants'
+import { useMutation, usePaginatedQuery } from '@/lib/convex/hooks'
+import { PRIVACY_SETTINGS_PATH } from '@/lib/settings/paths'
+import { toast } from '@/lib/toast'
+import { listView } from '@/lib/listView'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// /requests: people asking to follow you, newest first, each with Accept and Decline.
+// A row starts leaving as soon as you answer and comes back if the answer fails.
+// Accepting lets them see your posts, lives and replays; declining tells them nothing.
+setup
+  const requests = usePaginatedQuery(api.follows.listRequests, {}, { initialNumItems: PAGE_SIZE })
+  const respond = useMutation(api.follows.respondToRequest)
+  const [leaving, setLeaving] = useState<readonly string[]>([])
+  const sentinelRef = useLoadMoreOnScroll(requests.status, requests.loadMore, PAGE_SIZE)
+  // Empty only once every page is in: a page of requests from since-deleted accounts
+  // comes back empty while older ones wait behind it.
+  const view = listView(requests.status, requests.results.length)
+
+  const answer = (card: FollowRequestCard, accept: boolean) => async () => {
+    if (leaving.includes(card.requestId)) return
+    setLeaving((current) => [...current, card.requestId])
+    try {
+      await respond({ requestId: card.requestId, accept })
+      if (accept) toast.success(`@${card.username} now follows you`)
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setLeaving((current) => current.filter((id) => id !== card.requestId))
+    }
+  }
+
+PageHeader(title='Follow requests')
+  Link(href={PRIVACY_SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Privacy
+div(className='pb-16')
+  p(className='px-4 pb-2 pt-4 text-[13px] leading-5 text-muted-foreground') Accepting lets someone see your posts, lives and replays. They aren't told if you decline.
+  if view === 'loading'
+    div(aria-busy={true} aria-label='Loading requests' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+      div(className='flex items-center gap-3 px-4 py-3.5 motion-safe:animate-pulse')
+        div(className='size-10 rounded-full bg-surface-2')
+        div(className='flex-1')
+          div(className='h-4 w-32 rounded-sm bg-surface-2')
+          div(className='mt-1.5 h-3 w-20 rounded-sm bg-surface-2')
+  elseif view === 'empty'
+    section(className='flex flex-col items-center px-6 py-16 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='user' size={22})
+      p(className='mt-4 text-sm font-medium') No requests right now
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') While your account is private, people ask to follow you here.
+  else
+    ul(aria-label='Follow requests')
+      each card in requests.results key card.requestId
+        li(className={LEAVING_ROW_CLASS} data-leaving={leaving.includes(card.requestId) || undefined})
+          div(className='min-h-0 overflow-hidden')
+            PersonRow(profile={card})
+              div(className='flex shrink-0 gap-2')
+                Button(variant='primary' size='sm' disabled={leaving.includes(card.requestId)} aria-label={`Accept @${card.username}`} onClick={answer(card, true)}) Accept
+                Button(variant='secondary' size='sm' disabled={leaving.includes(card.requestId)} aria-label={`Decline @${card.username}`} onClick={answer(card, false)}) Decline
+  // Always there while more may come, even under the loading row.
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if requests.status === 'loadingMore' && requests.results.length > 0
+      Spinner(size={16})

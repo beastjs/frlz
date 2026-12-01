@@ -1,0 +1,146 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { PostVisibility } from '../../../convex/lib/validators'
+  import type { PrepareDefaults } from '@/lib/live/status'
+
+  export interface PrepareBroadcastFormProps {
+    /** Where the fields start: a broadcast that closed before going live (status.ts prepareDefaults). */
+    defaults?: PrepareDefaults | null
+  }
+
+  const LABEL_CLASS = 'text-sm font-medium'
+  const HINT_CLASS = 'text-xs text-muted-foreground'
+  const ERROR_CLASS = 'text-xs text-destructive transition-opacity duration-150 ease-out starting:opacity-0'
+
+import { useId, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import ImageUpload from '@/components/media/ImageUpload.btsx'
+import VisibilityPicker from '@/components/posts/VisibilityPicker.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Input from '@/components/ui/Input.btsx'
+import Textarea from '@/components/ui/Textarea.btsx'
+import { FIELD_CLASS } from '@/components/ui/variants'
+import { useMutation, useQuery, useQueryState } from '@/lib/convex/hooks'
+import { errorCodeOf } from '@/lib/errors'
+import { prepareArgs, prepareFormErrors, SESSION_DESCRIPTION_MAX, SESSION_TITLE_MAX, validationMessage, type PrepareFields } from '@/lib/live/goLive'
+import { shake } from '@/lib/motion'
+import { toast } from '@/lib/toast'
+
+// Details for the next broadcast (live.prepareSession).
+// Once it is prepared the page shows it as up next, and starting the encoder takes it live
+// (Task 14). Field errors show after the first attempt; the server applies the same rules.
+props { defaults = null }: PrepareBroadcastFormProps
+
+setup
+  const id = useId()
+  const ids = { title: `${id}-title`, description: `${id}-description`, category: `${id}-category`, count: `${id}-count`, audience: `${id}-audience`, error: `${id}-error` }
+  const [fields, setFields] = useState<PrepareFields>({ title: defaults?.title ?? '', description: defaults?.description ?? '' })
+  const [visibilityChoice, setVisibilityChoice] = useState<PostVisibility | undefined>(undefined)
+  const [categoryChoice, setCategoryChoice] = useState<Id<'categories'> | null | undefined>(undefined)
+  const [thumbnailAssetId, setThumbnailAssetId] = useState<Id<'media_assets'> | null>(null)
+  const [attempted, setAttempted] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [serverError, setServerError] = useState<string | null>(null)
+  const prepareSession = useMutation(api.live.prepareSession)
+  const liveDefaults = useQuery(api.configuration.liveDefaults, {})
+  const { value: categories, error: categoriesError } = useQueryState(api.categories.list, {})
+  const visibility = visibilityChoice ?? defaults?.visibility ?? liveDefaults?.visibility ?? 'public'
+  const selectedCategory = categoryChoice !== undefined ? categoryChoice : defaults !== null ? defaults.categoryId : liveDefaults?.categoryId
+  const categoryId = categories === undefined ? selectedCategory ?? undefined : categories.find((category) => category._id === selectedCategory)?._id
+  const loadingDefaults = liveDefaults === undefined || (categories === undefined && categoriesError === null && selectedCategory != null)
+  const errors = attempted ? prepareFormErrors(fields) : {}
+  const descriptionLength = [...fields.description.trim()].length
+
+  const set = (key: keyof PrepareFields) => (value: string) => {
+    setFields((current) => ({ ...current, [key]: value }))
+    setServerError(null)
+  }
+
+  const handleSubmit = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (pending || loadingDefaults) return
+    setAttempted(true)
+    const problems = prepareFormErrors(fields)
+    const first = (['title', 'description'] as const).find((key) => problems[key] !== undefined)
+    if (first !== undefined) {
+      const field = document.getElementById(ids[first])
+      field?.focus()
+      shake(field)
+      return
+    }
+    setPending(true)
+    try {
+      await prepareSession({
+        ...prepareArgs(fields),
+        visibility,
+        ...(categoryId === undefined ? {} : { categoryId }),
+        ...(thumbnailAssetId === null ? {} : { thumbnailAssetId }),
+      })
+      toast.success('Broadcast ready', 'Start streaming from OBS to go live.')
+    } catch (error) {
+      const message = validationMessage(error)
+      if (message !== null) setServerError(message)
+      else if (errorCodeOf(error) === 'SESSION_ACTIVE') setServerError('You already have a broadcast ready. End it before preparing another.')
+      else toast.error(error)
+    } finally {
+      setPending(false)
+    }
+  }
+
+section(aria-labelledby={`${id}-heading`} className='rounded-md border border-border bg-surface p-4')
+  h2(id={`${id}-heading`} className='text-base font-semibold') Prepare broadcast
+  p(className='mt-1 text-[13px] leading-5 text-muted-foreground') Set the details people see when you go live.
+  form(noValidate={true} onSubmit={handleSubmit} className='mt-4 flex flex-col gap-5')
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={ids.title} className={LABEL_CLASS}) Title
+      Input(
+        ~ id={ids.title}
+        ~ name='title'
+        ~ value={fields.title}
+        ~ onValueChange={set('title')}
+        ~ placeholder='What are you streaming?'
+        ~ maxLength={SESSION_TITLE_MAX}
+        ~ invalid={errors.title !== undefined}
+        ~ aria-describedby={errors.title ? `${ids.title}-error` : undefined}
+        ~ )
+      if errors.title
+        p(id={`${ids.title}-error`} className={ERROR_CLASS}) #{errors.title}
+    div(className='flex flex-col gap-1.5')
+      div(className='flex items-baseline justify-between gap-3')
+        label(htmlFor={ids.description} className={LABEL_CLASS}) Description
+        span(id={ids.count} className={[HINT_CLASS, 'tabular-nums', descriptionLength > SESSION_DESCRIPTION_MAX ? 'text-destructive' : '']}) #{descriptionLength}/#{SESSION_DESCRIPTION_MAX}
+      Textarea(
+        ~ id={ids.description}
+        ~ name='description'
+        ~ value={fields.description}
+        ~ onValueChange={set('description')}
+        ~ rows={3}
+        ~ placeholder='Optional'
+        ~ invalid={errors.description !== undefined}
+        ~ aria-describedby={errors.description ? `${ids.count} ${ids.description}-error` : ids.count}
+        ~ )
+      if errors.description
+        p(id={`${ids.description}-error`} className={ERROR_CLASS}) #{errors.description}
+    div(className='flex flex-col gap-1.5')
+      label(htmlFor={ids.category} className={LABEL_CLASS}) Category
+      select(
+        ~ id={ids.category}
+        ~ name='category'
+        ~ value={categoryId ?? ''}
+        ~ disabled={pending || categories === undefined || categories.length === 0}
+        ~ onChange={(event) => setCategoryChoice(categories?.find((category) => category._id === event.currentTarget.value)?._id ?? null)}
+        ~ className={[FIELD_CLASS, 'h-10 pr-2']}
+        ~ )
+        option(value='') #{categories?.length === 0 || categoriesError ? 'No categories available' : categories === undefined ? 'Loading categories…' : 'No category'}
+        if categories
+          each category in categories key category._id
+            option(value={category._id}) #{category.name}
+    div(className='flex flex-col gap-1.5')
+      span(id={ids.audience} className={LABEL_CLASS}) Who can watch
+      VisibilityPicker(value={visibility} onValueChange={setVisibilityChoice} disabled={pending || loadingDefaults} labelledBy={ids.audience})
+    div(className='max-w-sm')
+      ImageUpload(label='Thumbnail' noun='thumbnail' shape='thumbnail' currentUrl={null} onUploaded={async (assetId: Id<'media_assets'>) => setThumbnailAssetId(assetId)})
+    if serverError
+      p(id={ids.error} role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{serverError}
+    div(className='flex justify-end')
+      Button(type='submit' pending={pending} disabled={loadingDefaults}) Prepare broadcast

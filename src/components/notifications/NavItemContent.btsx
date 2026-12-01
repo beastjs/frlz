@@ -1,0 +1,24 @@
+module
+  import type { NavItem } from '@/components/shell/nav'
+
+  export interface NavItemContentProps {
+    item: NavItem
+    size: number
+    /** The label's classes: visible, `sr-only`, or the rail's `sr-only xl:not-sr-only`. */
+    labelClassName: string
+  }
+
+import Icon from '@/lib/icons/Icon.btsx'
+import { NOTIFICATIONS_PATH } from '@/lib/notifications/notifications'
+import BellContent from './BellContent.btsx'
+
+// What goes inside a nav link: its icon and label, and for Notifications the bell with
+// its unread badge (BellContent).
+props { item, size, labelClassName }: NavItemContentProps
+
+if item.path === NOTIFICATIONS_PATH
+  BellContent(size={size} labelClassName={labelClassName})
+else
+  fragment
+    Icon(name={item.icon} size={size})
+    span(className={labelClassName}) #{item.label}

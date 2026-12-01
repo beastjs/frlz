@@ -1,0 +1,41 @@
+module
+  export interface FollowCountProps {
+    /** Undefined while the count loads. */
+    value: number | undefined
+    label: string
+    /** The list behind the count, or null when the viewer can't open it. */
+    href: string | null
+  }
+
+  const NUMBER_CLASS = 'inline-block font-semibold tabular-nums text-foreground'
+
+import { useEffect, useRef } from 'octane'
+import Link from '@/components/ui/Link.btsx'
+import { countLabel } from '@/lib/graph/follow'
+import { rollCount } from '@/lib/motion'
+
+// "12 Followers" on a profile, live. When the number changes (a follow here or on
+// someone else's screen) it rolls in from the direction it moved.
+props { value, label, href }: FollowCountProps
+
+setup
+  const numberRef = useRef<HTMLSpanElement | null>(null)
+  const previous = useRef<number | undefined>(value)
+
+  useEffect(() => {
+    const before = previous.current
+    previous.current = value
+    if (before === undefined || value === undefined || before === value) return
+    rollCount(numberRef.current, value > before ? 1 : -1)
+  }, [value])
+
+if href
+  Link(href={href} className='-mx-1 inline-flex items-baseline gap-1 rounded-sm px-1 py-1 text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent')
+    span(className='inline-flex overflow-hidden')
+      span(ref={numberRef} className={NUMBER_CLASS}) #{value === undefined ? '–' : countLabel(value)}
+    span #{label}
+else
+  span(className='inline-flex items-baseline gap-1 py-1 text-muted-foreground')
+    span(className='inline-flex overflow-hidden')
+      span(ref={numberRef} className={NUMBER_CLASS}) #{value === undefined ? '–' : countLabel(value)}
+    span #{label}

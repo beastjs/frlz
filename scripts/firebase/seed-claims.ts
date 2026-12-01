@@ -17,8 +17,8 @@ type ParsedArgs = {
 
 const usage = [
   'Usage:',
-  `  bun run firebase:claims -- --uid <uid> --claims '{"admin":true}' --merge`,
-  `  bun run firebase:claims -- --email <email> --claims '{"role":"staff"}' --merge`,
+  `  bun run fb:claims -- --uid <uid> --claims '{"admin":true}' --merge`,
+  `  bun run fb:claims -- --email <email> --claims '{"role":"staff"}' --merge`,
   '',
   'Notes:',
   '  - Pass --claims null to clear all custom claims for the user.',

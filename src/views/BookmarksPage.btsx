@@ -1,0 +1,47 @@
+module
+  const PAGE_SIZE = 20
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+  // A row added after the first render (the next page) fades in; reduced motion keeps the fade only.
+  const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
+
+import { api } from '@@/convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import PostCard from '@/components/posts/PostCard.btsx'
+import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// /bookmarks — posts you saved, newest saved first (`bookmarks.list`), loading more as you
+// scroll. A post you may no longer see (deleted, narrowed, a block) drops out, so a page
+// can come back short or empty while more follow: the empty state waits for the last page.
+// Un-saving a post here takes it off the list.
+setup
+  const posts = usePaginatedQuery(api.bookmarks.list, {}, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
+  const view = listView(posts.status, posts.results.length)
+
+fragment
+  PageHeader(title='History')
+  if view === 'loading'
+    PostSkeleton(count={3})
+  elseif view === 'empty'
+    section(className='flex flex-col items-center px-6 py-20 text-center')
+      div(className={STATE_ICON_CLASS})
+        Icon(name='bookmark' size={22})
+      h2(className='mt-4 text-sm font-medium') Nothing saved yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Tap the bookmark on any post to keep it here for later. Only you can see what you save.
+      div(className='mt-6')
+        Link(href='/' className={buttonClass('secondary', 'sm')}) Back to Home
+  else
+    ul(aria-label='Bookmarks')
+      each post in posts.results key post.postId
+        li(className={ROW_CLASS})
+          PostCard(post={post})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if posts.status === 'loadingMore' && posts.results.length > 0
+      Spinner(size={16})

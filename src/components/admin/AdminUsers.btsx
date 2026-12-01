@@ -1,0 +1,93 @@
+module
+  import type { AdminAccount } from '@@/convex/admin'
+  import type { Id } from '@@/convex/_generated/dataModel'
+
+  type Choice =
+    | { action: 'role'; account: AdminAccount; role: AdminAccount['role'] }
+    | { action: 'verify' | 'suspend' | 'reinstate'; account: AdminAccount }
+  const PAGE_SIZE = 20
+  const ROLES: AdminAccount['role'][] = ['user', 'moderator', 'admin']
+
+import { useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import SearchBox from '@/components/search/SearchBox.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { FIELD_CLASS } from '@/components/ui/variants'
+import { useMutation, usePaginatedQuery } from '@/lib/convex/hooks'
+import Icon from '@/lib/icons/Icon.btsx'
+import { profilePath } from '@/lib/profile/paths'
+import { toast } from '@/lib/toast'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import AdminActionDialog from './AdminActionDialog.btsx'
+import AdminMore from './AdminMore.btsx'
+
+props { admin, currentUserId }: { admin: boolean; currentUserId?: Id<'users'> }
+
+setup
+  const [draft, setDraft] = useState('')
+  const [choice, setChoice] = useState<Choice | null>(null)
+  const q = useDebouncedValue(draft, 200).trim()
+  const list = usePaginatedQuery(api.admin.listUsers, q ? { q } : {}, { initialNumItems: PAGE_SIZE })
+  const setVerified = useMutation(api.admin.setVerified)
+  const setRole = useMutation(api.admin.setRole)
+  const suspend = useMutation(api.admin.suspend)
+  const unsuspend = useMutation(api.admin.unsuspend)
+  const confirm = async (reason: string | undefined) => {
+    if (choice === null) return
+    const userId = choice.account.userId
+    switch (choice.action) {
+      case 'role': await setRole({ userId, role: choice.role }); break
+      case 'verify': await setVerified({ userId, verified: !choice.account.verified }); break
+      case 'suspend': await suspend({ userId, reason: reason ?? '' }); break
+      case 'reinstate': await unsuspend({ userId }); break
+    }
+    toast.success('Account updated')
+  }
+  const label = choice?.account.username ? `@${choice.account.username}` : 'this account'
+  const verb = choice?.action === 'role' ? `Set role to ${choice.role}` : choice?.action === 'verify' ? (choice.account.verified ? 'Remove verification' : 'Verify account') : choice?.action === 'suspend' ? 'Suspend account' : 'Reinstate account'
+  const copy = choice === null ? null : {
+    title: verb,
+    confirmLabel: verb,
+    description: choice.action === 'suspend' ? `Suspend ${label}. They can still browse, but their actions and live broadcasts will stop.` : `Apply this change to ${label}.`,
+    ...(choice.action === 'suspend' ? { reason: 'required' as const, danger: true } : {}),
+  }
+  const changeRole = (account: AdminAccount, event: Event) => {
+    const select = event.currentTarget as HTMLSelectElement
+    const role = ROLES.find((item) => item === select.value)
+    select.value = account.role
+    if (role && role !== account.role) setChoice({ action: 'role', account, role })
+  }
+
+section(aria-label='Users')
+  div(className='mb-4 flex flex-wrap items-center justify-between gap-3')
+    h2(className='text-lg font-semibold') Users
+    SearchBox(value={draft} onValueChange={setDraft} busy={draft.trim() !== q} placeholder='Search by name or username')
+  if list.status === 'exhausted' && list.results.length === 0
+    p(className='rounded-md border border-border p-5 text-sm text-muted-foreground') No accounts match.
+  ul(className='grid divide-y-[0.5px] rounded-md overflow-hidden')
+    each account in list.results key account.userId
+      li(className='flex min-w-0 flex-wrap items-center justify-between gap-3 _border border-border bg-surface p-4')
+        div(className='min-w-0')
+          div(className='flex items-center gap-0.25')
+            if account.username
+              Link(href={profilePath(account.username)} className='truncate text-base font-[600] tracking-tight capitalize hover:underline') #{account.displayName ?? account.username}
+            else
+              p(className='break-all text-sm font-medium') #{account.userId}
+            if account.verified
+              Icon(name='badge-check' label='Verified' className='shrink-0 size-6 text-accent')
+          p(className='mt-0.5 break-words text-xs text-muted-foreground') #{account.username ? `@${account.username}` : ''}
+        if admin && account.status !== 'deleted'
+          div(className='flex items-center gap-2')
+            Button(size='sm' variant='secondary' onClick={() => setChoice({ action: 'verify', account })}) #{account.verified ? 'Unverify' : 'Verify'}
+            if account.userId !== currentUserId
+              fragment
+                select(aria-label={`Role for ${account.username ?? 'account'}`} value={account.role} onChange={(event) => changeRole(account, event)} className={[FIELD_CLASS, 'h-8 w-auto']})
+                  each role in ROLES key role
+                    option(value={role} disabled={role === 'admin' && account.status !== 'active'}) #{role}
+                if account.status === 'suspended'
+                  Button(size='sm' variant='secondary' onClick={() => setChoice({ action: 'reinstate', account })}) Reinstate
+                elseif account.role !== 'admin'
+                  Button(size='sm' variant='ghost' onClick={() => setChoice({ action: 'suspend', account })}) Suspend
+  AdminMore(status={list.status} onLoadMore={() => list.loadMore(PAGE_SIZE)})
+  AdminActionDialog(copy={copy} onClose={() => setChoice(null)} onConfirm={confirm})

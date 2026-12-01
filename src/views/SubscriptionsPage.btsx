@@ -1,0 +1,52 @@
+module
+  const NOTE = 'text-sm leading-6 text-muted-foreground'
+
+import { api } from '@@/convex/_generated/api'
+import { money } from '@@/convex/memberships/rules'
+import BillingButton from '@/components/memberships/BillingButton.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { useRoute } from '@/lib/router'
+import { SETTINGS_PATH } from '@/lib/settings/paths'
+
+setup
+  const items = usePaginatedQuery(api.memberships.myMemberships, {}, { initialNumItems: 12 })
+  const { query } = useRoute()
+  const date = (time: number) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(time)
+
+PageHeader(title='Your subscriptions')
+  Link(href={SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Settings
+section(className='mx-auto grid w-full max-w-xl gap-4 px-4 py-6')
+  if query.checkout === 'returned'
+    p(role='status' className={NOTE}) You’re back from Stripe. Your subscription status updates once Stripe confirms payment.
+  elseif query.checkout === 'cancelled'
+    p(role='status' className={NOTE}) You left Stripe Checkout. You can pick up the test checkout below.
+  if items.status === 'loading'
+    p(role='status' className={NOTE}) Loading subscriptions…
+  elseif items.results.length === 0
+    p(className={NOTE}) You haven’t subscribed to any creators yet.
+  else
+    ul(className='grid gap-3')
+      each item in items.results key item.id
+        li(className='grid min-w-0 justify-items-start gap-2 rounded-md border border-border bg-surface p-4')
+          div(className='min-w-0')
+            h2(className='text-base font-semibold [overflow-wrap:anywhere]') #{item.creatorName}
+            p(className='text-sm [overflow-wrap:anywhere]') #{`${item.offer.name} · ${money(item.offer.amount, item.offer.currency)} per month`}
+          switch item.state
+            case 'active'
+              p(className={NOTE}) #{item.cancelAtPeriodEnd && item.periodEnd ? `Ends ${date(item.periodEnd)}` : 'Active test subscription'}
+            case 'pending'
+              p(className={NOTE}) Checkout pending
+            case 'payment_attention'
+              p(className={NOTE}) Payment needs attention
+            case 'ended'
+              p(className={NOTE}) Ended
+          if item.canManage
+            BillingButton(target={{ membershipId: item.id }} label='Manage test billing')
+          elseif item.canResume
+            BillingButton(target={{ creatorId: item.creatorId }} label='Continue test checkout')
+  if items.status === 'canLoadMore' || items.status === 'loadingMore'
+    Button(variant='secondary' pending={items.status === 'loadingMore'} className='justify-self-start' onClick={() => items.loadMore(12)}) Show more

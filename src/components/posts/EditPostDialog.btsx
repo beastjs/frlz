@@ -1,0 +1,79 @@
+module
+  import type { PostView } from '../../../convex/posts/types'
+
+  export interface EditPostDialogProps {
+    post: PostView
+    open: boolean
+    onOpenChange: (open: boolean) => void
+  }
+
+  const TEXTAREA_CLASS = 'min-h-32 w-full resize-none rounded-sm border border-border bg-surface px-3 py-2 text-[15px] leading-6 text-foreground outline-none transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 aria-invalid:border-destructive'
+
+import { useState } from 'octane'
+import type { PostVisibility } from '../../../convex/lib/validators'
+import { api } from '../../../convex/_generated/api'
+import Button from '@/components/ui/Button.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import { useMutation } from '@/lib/convex/hooks'
+import { editSummary, postErrorMessage } from '@/lib/posts/composer'
+import { toast } from '@/lib/toast'
+import CharacterCount from './CharacterCount.btsx'
+import VisibilityPicker from './VisibilityPicker.btsx'
+
+// The form mounts each time the dialog opens, so it starts from the post as it is now.
+component EditForm
+  props { post, onDone }: { post: PostView; onDone: () => void }
+  setup
+    const saved = { text: post.text ?? '', visibility: post.visibility }
+    const [text, setText] = useState(saved.text)
+    const [visibility, setVisibility] = useState<PostVisibility>(saved.visibility)
+    const [pending, setPending] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+    const update = useMutation(api.posts.update)
+    const summary = editSummary(post.type, text, visibility, saved)
+    const shownError = error ?? summary.problem
+
+    const save = async (event?: Event) => {
+      event?.preventDefault()
+      if (!summary.canSave || pending) return
+      setPending(true)
+      setError(null)
+      try {
+        await update({ postId: post.postId, ...summary.changes })
+        toast.success('Post updated')
+        onDone()
+      } catch (err) {
+        setError(postErrorMessage(err))
+      } finally {
+        setPending(false)
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void save(event)
+    }
+
+  form(onSubmit={save} className='flex flex-col gap-4')
+    textarea(
+      ~ value={text}
+      ~ onInput={(event: InputEvent) => setText((event.currentTarget as HTMLTextAreaElement).value)}
+      ~ onKeyDown={handleKeyDown}
+      ~ aria-label={post.type === 'text' ? 'Post text' : 'Caption'}
+      ~ placeholder={post.type === 'text' ? 'What do you want to share?' : 'Add a caption'}
+      ~ aria-invalid={summary.counter === 'over' || undefined}
+      ~ rows={5}
+      ~ className={TEXTAREA_CLASS}
+      ~ )
+    div(className='flex flex-wrap items-center justify-between gap-3')
+      VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
+      CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.counter})
+    if shownError
+      p(role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{shownError}
+    div(className='flex justify-end gap-2')
+      Button(variant='secondary' onClick={onDone} disabled={pending}) Cancel
+      Button(type='submit' pending={pending} disabled={!summary.canSave}) Save
+
+props { post, open, onOpenChange }: EditPostDialogProps
+
+Dialog(open={open} onOpenChange={onOpenChange} title='Edit post' className='max-w-lg')
+  EditForm(post={post} onDone={() => onOpenChange(false)})

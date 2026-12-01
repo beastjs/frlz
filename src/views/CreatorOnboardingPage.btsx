@@ -1,0 +1,133 @@
+module
+  const PANEL = 'flex flex-col items-start gap-3 rounded-md border border-border bg-surface p-4'
+  const DETAIL = 'text-sm leading-6 text-muted-foreground'
+  const TOUCH = 'min-h-11'
+
+import { useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import ObsHelp from '@/components/live/ObsHelp.btsx'
+import StreamSettings from '@/components/live/StreamSettings.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useAction, useMutation, useQuery } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import Icon from '@/lib/icons/Icon.btsx'
+import { CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+import { STREAMING_NOT_CONFIGURED, validationMessage } from '@/lib/live/goLive'
+import { isObsTestBroadcast, OBS_TEST_BROADCAST, obsConnectionStatus } from '@/lib/live/onboarding'
+
+setup
+  const config = useQuery(api.live.getBroadcastConfig, {})
+  const ensureChannel = useAction(api.live.ensureChannel)
+  const prepareSession = useMutation(api.live.prepareSession)
+  const endSession = useAction(api.live.endSession)
+  const [pending, setPending, getPending] = useState<'channel' | 'prepare' | 'end' | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [completed, setCompleted] = useState(false)
+  const active = config?.activeSession ?? null
+  const test = active !== null && isObsTestBroadcast(active) ? active : null
+  const last = config?.lastSession ?? null
+  const lastTest = last !== null && isObsTestBroadcast(last) ? last : null
+  const connection = test === null ? null : obsConnectionStatus(test)
+  const passed = completed || (lastTest !== null && obsConnectionStatus(lastTest) === 'connected')
+
+  const run = async (step: NonNullable<typeof pending>, work: () => Promise<unknown>) => {
+    if (getPending() !== null) return
+    setPending(step)
+    setFailure(null)
+    try {
+      await work()
+    } catch (error) {
+      setFailure(validationMessage(error) ?? errorMessage(errorCodeOf(error)))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  const finish = () => {
+    if (test === null) return
+    void run('end', async () => {
+      await endSession({ sessionId: test.sessionId })
+      setCompleted(connection === 'connected')
+    })
+  }
+
+PageHeader(title='Creator onboarding')
+  Link(href={CREATOR_PATH} className={buttonClass('ghost', 'sm', TOUCH)}) Dashboard
+div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-12 pt-5')
+  if config === undefined
+    div(role='status' className={PANEL})
+      p(className={DETAIL}) Loading your channel…
+  elseif config === null
+    p(className={DETAIL}) Sign in to set up your channel.
+  elseif !config.streamingConfigured
+    section(aria-labelledby='onboarding-unavailable' className={PANEL})
+      h2#onboarding-unavailable(className='text-base font-semibold') #{STREAMING_NOT_CONFIGURED}
+      p(className={DETAIL}) This site needs to connect to Mux before you can stream. Check back once streaming is available.
+  else
+    fragment
+      section(aria-labelledby='onboarding-channel' className={PANEL})
+        h2#onboarding-channel(className='text-base font-semibold') 1. Set up your channel
+        if config.streamId === null
+          fragment
+            p(className={DETAIL}) Create your channel to get a server address and a private stream key for OBS.
+            Button(className={TOUCH} pending={pending === 'channel'} onClick={() => void run('channel', () => ensureChannel({}))}) Set up channel
+            if failure
+              p(role='alert' className='text-sm text-destructive') #{failure}
+        else
+          p(role='status' className='flex items-center gap-2 text-sm')
+            Icon(name='check' size={16} className='shrink-0 text-accent')
+            | Your channel is ready.
+      if config.streamId !== null
+        fragment
+          section(aria-labelledby='onboarding-obs' className='flex flex-col gap-3')
+            h2#onboarding-obs(className='text-base font-semibold') 2. Configure OBS
+            StreamSettings(rtmpUrl={config.rtmpUrl} streamId={config.streamId})
+            ObsHelp(rtmpUrl={config.rtmpUrl} testing={true})
+          section(aria-labelledby='onboarding-test' className={PANEL})
+            h2#onboarding-test(className='text-base font-semibold') 3. Check your connection
+            if active !== null && test === null
+              fragment
+                p(className={DETAIL}) You already have a broadcast open. Manage it in Go Live before starting a new test.
+                Link(href={GO_LIVE_PATH} className={buttonClass('secondary', 'md', TOUCH)}) Manage broadcast
+            elseif test !== null
+              fragment
+                div(role='status' aria-atomic={true} className='flex flex-col gap-1')
+                  if connection === 'connected'
+                    fragment
+                      p(className='flex items-center gap-2 text-sm font-semibold')
+                        Icon(name='check' size={16} className='shrink-0 text-accent')
+                        | OBS connected
+                      p(className={DETAIL}) Freshpic received your stream. Choose Finish test, then stop streaming in OBS.
+                  elseif connection === 'disconnected'
+                    fragment
+                      p(className='text-sm font-semibold') OBS disconnected
+                      p(className={DETAIL}) Start streaming again in OBS, or end this test and check your settings.
+                  elseif config.ingestPaused
+                    p(className={DETAIL}) Reopening your channel. Wait for the next instruction before you start OBS.
+                  else
+                    fragment
+                      p(className='text-sm font-semibold') Waiting for OBS
+                      p(className={DETAIL}) Click Start Streaming in OBS. This page updates as soon as Freshpic receives your stream.
+                Button(variant={connection === 'connected' ? 'primary' : 'secondary'} className={TOUCH} pending={pending === 'end'} onClick={finish}) #{connection === 'connected' ? 'Finish test' : 'End test'}
+            elseif pending === 'end'
+              p(role='status' className={DETAIL}) Closing the test broadcast…
+            elseif passed
+              fragment
+                p(role='status' className='flex items-center gap-2 text-sm font-semibold')
+                  Icon(name='check' size={16} className='shrink-0 text-accent')
+                  | Connection check complete
+                p(className={DETAIL}) Stop streaming in OBS if it’s still running. Open Go Live to prepare your first broadcast.
+                div(className='flex flex-wrap gap-2')
+                  Link(href={GO_LIVE_PATH} className={buttonClass('primary', 'md', TOUCH)}) Go Live
+                  Button(variant='secondary' className={TOUCH} pending={pending === 'prepare'} onClick={() => void run('prepare', () => prepareSession(OBS_TEST_BROADCAST))}) Test again
+            else
+              fragment
+                if lastTest !== null
+                  p(role='status' className={DETAIL}) The last test closed before you finished. Check OBS and start another test.
+                p(className={DETAIL}) Prepare a private test here before starting OBS. Starting your encoder without a prepared broadcast can go live publicly.
+                Button(className={TOUCH} pending={pending === 'prepare'} onClick={() => void run('prepare', () => prepareSession(OBS_TEST_BROADCAST))}) Prepare private test
+            if failure
+              p(role='alert' className='text-sm text-destructive') #{failure}

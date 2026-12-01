@@ -1,0 +1,47 @@
+module
+  export interface NavRailProps {
+    onCreate: () => void
+  }
+
+  // Icon-only from 768 px, labelled from 1280 px. Hover and active are colour-only
+  // (no motion): this is clicked tens of times a day.
+  const ITEM_CLASS = 'flex h-11 w-11 items-center justify-center gap-4 rounded-sm font-[650] text-[15px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-surface aria-[current=page]:text-foreground xl:w-full xl:justify-start xl:px-3'
+  const LABEL_CLASS = 'sr-only xl:not-sr-only'
+
+import Icon from '@/lib/icons/Icon.btsx'
+import NavItemContent from '@/components/notifications/NavItemContent.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useRoute } from '@/lib/router'
+import { GO_LIVE, HOME, RAIL_ITEMS, isActive, scrollTopIfActive, useNavItems } from './nav'
+import UserMenu from './UserMenu.btsx'
+import Logo from "./Logo.btsx";
+
+props { onCreate }: NavRailProps
+
+setup
+  const { path } = useRoute()
+  const railItems = useNavItems(RAIL_ITEMS)
+
+aside(className='sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col items-center px-3 py-4 md:flex xl:w-[248px] xl:items-stretch')
+  Logo(onClick={() => scrollTopIfActive(HOME, path)})
+  nav(className='flex flex-col gap-1' aria-label='Primary')
+    each item in railItems key item.path
+      Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ITEM_CLASS} title={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
+        NavItemContent(item={item} size={22} labelClassName={LABEL_CLASS})
+  div(className='mt-6 flex w-full flex-col items-center gap-2 xl:items-stretch')
+    Button(onClick={onCreate} className='h-11 w-11 gap-4 px-0 xl:w-full xl:px-4' title='Create')
+      Icon(name='create-post' size={24})
+      span(className={LABEL_CLASS}) Create Post
+    Link(
+      ~ href={GO_LIVE.href}
+      ~ onClick={() => scrollTopIfActive(GO_LIVE, path)}
+      ~ className={buttonClass('secondary', 'md', 'h-11 w-11 px-0 gap-5 aria-[current=page]:border-accent border-transparent xl:w-full xl:px-4')}
+      ~ title={GO_LIVE.label}
+      ~ aria-current={isActive(GO_LIVE, path) ? 'page' : undefined}
+      ~ )
+      Icon(name={GO_LIVE.icon} size={20})
+      span(className={LABEL_CLASS}) #{GO_LIVE.label}
+  div(className='mt-auto flex w-full flex-col items-center pt-6 xl:items-stretch')
+    UserMenu

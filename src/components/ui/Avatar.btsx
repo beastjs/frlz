@@ -1,0 +1,38 @@
+module
+  export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+
+  export interface AvatarProps {
+    src?: string | null
+    /** Display name: what assistive tech announces, and the source of the initials fallback. */
+    name: string
+    size?: AvatarSize
+    /** Set when the name is already visible beside the avatar: assistive tech skips it. */
+    decorative?: boolean
+    className?: string
+  }
+
+  const AVATAR_SIZES = {
+    xs: 'size-6 text-[10px]',
+    sm: 'size-8 text-xs',
+    md: 'size-10 text-sm',
+    lg: 'size-16 text-lg',
+    xl: 'size-24 text-2xl',
+  } as const satisfies Record<AvatarSize, string>
+
+import { Avatar as BaseAvatar } from '@octanejs/base-ui/avatar'
+import { initials } from '@/lib/profile/display'
+import { cn } from '@/lib/utils'
+
+// The root carries the name (role img + label) whether the photo or the initials show,
+// so the announcement does not depend on which one loaded. Decorative avatars are hidden.
+props { src, name, size = 'md', decorative = false, className }: AvatarProps
+
+BaseAvatar.Root(
+  ~ role={decorative ? undefined : 'img'}
+  ~ aria-label={decorative ? undefined : name}
+  ~ aria-hidden={decorative ? true : undefined}
+  ~ className={cn('relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-surface-2 align-middle font-medium text-muted-foreground', AVATAR_SIZES[size], className)}
+  ~ )
+  if src
+    BaseAvatar.Image(src={src} alt='' className='size-full object-cover')
+  BaseAvatar.Fallback(aria-hidden={true}) #{initials(name)}

@@ -1,0 +1,36 @@
+module
+  import type { ClassValue, OctaneNode } from 'octane'
+
+  export interface LinkProps {
+    /** An in-app path such as `/explore`. Other URLs (`https:`, `mailto:`, `//host`) load normally. */
+    href: string
+    /** Replace the current history entry instead of pushing one. */
+    replace?: boolean
+    className?: ClassValue
+    title?: string
+    onClick?: (event: MouseEvent) => void
+    'aria-label'?: string
+    'aria-current'?: 'page' | undefined
+    children?: OctaneNode
+  }
+
+  const isInAppPath = (href: string) => href.startsWith('/') && !href.startsWith('//')
+
+import { navigate } from '@/lib/router'
+
+props { href, replace = false, className, title, onClick, 'aria-label': ariaLabel, 'aria-current': ariaCurrent, children }: LinkProps
+
+setup
+  // Plain left clicks navigate in place; modified clicks (new tab, new window,
+  // download) and clicks a caller already handled keep the browser's behaviour.
+  const handleClick = (event: MouseEvent) => {
+    onClick?.(event)
+    if (event.defaultPrevented || event.button !== 0) return
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (!isInAppPath(href)) return
+    event.preventDefault()
+    navigate(href, { replace })
+  }
+
+a(href={href} className={className} title={title} onClick={handleClick} aria-label={ariaLabel} aria-current={ariaCurrent})
+  | #{children}

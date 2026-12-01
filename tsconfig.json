@@ -8,14 +8,11 @@
     "noEmit": true,
     "skipLibCheck": true,
     "jsx": "preserve",
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./src/*"
-      ]
+      "@/*": ["./src/*"],
+      "@@/*": ["./*"]
     },
     "plugins": [
       {
@@ -23,13 +20,8 @@
       }
     ]
   },
-  "include": [
-    "src",
-    "rsbuild.config.ts"
-  ],
-  "exclude": [
-    "src/lib/consoles/route-trees.ts"
-  ],
+  "include": ["src", "rsbuild.config.ts", "vitest.config.ts"],
+  "exclude": ["src/lib/consoles/route-trees.ts"],
   "tsrx": {
     "compiler": "octane"
   }

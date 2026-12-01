@@ -1,0 +1,106 @@
+module
+  import type { StreamType } from '../../../convex/live/types'
+  import type { MuxPlayerTokens } from '@/lib/live/muxPlayer'
+
+  export interface MuxPlayerProps {
+    playbackId: string
+    streamType: StreamType
+    /** For Mux Data and assistive tech; the page shows the title itself. */
+    title: string
+    /** The three tokens from live.getPlaybackToken or posts.getVideoPlayback (playback is signed-only). */
+    tokens: MuxPlayerTokens
+    /** Loop at the end (a video post's card). */
+    loop?: boolean
+    /** How much media to load ahead (a video post's card: `none` until it is in view). */
+    preload?: 'none' | 'metadata' | 'auto'
+
+    /** The <mux-player> element once it exists, then null when it goes: for a caller that plays, pauses or mutes it. */
+    onPlayer?: (element: HTMLElement | null) => void
+  }
+
+import { useEffect, useEffectEvent, useRef, useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import { loadMuxPlayer, playerAttributes, resumeAfterTokenSwap } from '@/lib/live/muxPlayer'
+
+// <mux-player> (adaptive playback, PiP, fullscreen, the quality menu), loaded on demand
+// as its own chunk. The element is made here rather than in the template: it exists only
+// once its script has loaded, and its attributes are set in order (tokens before the
+// playback ID). A new playback ID or stream type makes a fresh player; fresh tokens are
+// set on the running one, which then resumes where it was. Leaving the page (or losing access, which unmounts this)
+// removes it, so playback stops at once.
+props { playbackId, streamType, title, tokens, loop = false, preload, onPlayer }: MuxPlayerProps
+
+setup
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const playerRef = useRef<HTMLElement | null>(null)
+  // Keyed by playback ID, so a new one gets a fresh try.
+  const [failedFor, setFailedFor] = useState<string | null>(null)
+  const failed = failedFor === playbackId
+
+  // The latest props, read when the player is made and whenever tokens are refreshed.
+  const apply = useEffectEvent((element: HTMLElement, holdAutoplay = false) => {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--live').trim()
+    const attrs = playerAttributes({ playbackId, streamType, title, accentColor: accent === '' ? null : accent, tokens, holdAutoplay, loop, preload })
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === null) element.removeAttribute(name)
+      else if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+    }
+  })
+
+  const announce = useEffectEvent((element: HTMLElement | null) => onPlayer?.(element))
+
+  useEffect(() => {
+    let cancelled = false
+    loadMuxPlayer().then(
+      () => {
+        const host = hostRef.current
+        if (cancelled || host === null) return
+        const element = document.createElement('mux-player')
+        element.className = 'block size-full'
+        apply(element)
+        host.replaceChildren(element)
+        playerRef.current = element
+        announce(element)
+      },
+      () => {
+        if (!cancelled) setFailedFor(playbackId)
+      },
+    )
+    return () => {
+      cancelled = true
+      if (playerRef.current !== null) announce(null)
+      playerRef.current?.remove()
+      playerRef.current = null
+    }
+  }, [playbackId, streamType])
+
+  // Fresh tokens (a refresh) reload the media, so a replay would jump to the start and
+  // stop (I1): note where it was, swap, and once the new media is ready go back there and
+  // play again if it was playing. Live rejoins the live edge. A paused player has its
+  // autoplay held off until then, so the reload doesn't start it.
+  useEffect(() => {
+    const element = playerRef.current as (HTMLElement & Partial<Pick<HTMLMediaElement, 'currentTime' | 'paused' | 'play'>>) | null
+    if (element === null) return
+    if (element.getAttribute('playback-token') === tokens.playback) {
+      apply(element)
+      return
+    }
+    const plan = resumeAfterTokenSwap({ currentTime: element.currentTime ?? 0, paused: element.paused ?? true }, streamType)
+    const resume = () => {
+      if (plan.seekTo !== null) element.currentTime = plan.seekTo
+      if (plan.play) void element.play?.()?.catch(() => {})
+      // A paused player had autoplay held off through the reload: put it back now.
+      if (plan.holdAutoplay) apply(element)
+    }
+    element.addEventListener('loadedmetadata', resume, { once: true })
+    apply(element, plan.holdAutoplay)
+    return () => element.removeEventListener('loadedmetadata', resume)
+  }, [tokens, title, preload])
+
+div(className='relative size-full')
+  div(ref={hostRef} className='size-full')
+  if failed
+    div(className='absolute inset-0 grid place-items-center p-6 text-center')
+      div(className='flex flex-col items-center gap-2 text-sm text-muted-foreground')
+        Icon(name='circle-alert' size={20})
+        p The player couldn't load. Check your connection and reload the page.

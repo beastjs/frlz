@@ -1,0 +1,47 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+
+  export interface ProfileReplaysProps {
+    userId: Id<'users'>
+    username: string
+    isSelf: boolean
+  }
+
+  const PAGE_SIZE = 10
+
+import { api } from '@@/convex/_generated/api'
+import ReplayRow from '@/components/live/ReplayRow.btsx'
+import ReplaySkeleton from '@/components/live/ReplaySkeleton.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// The profile's Replays tab: finished broadcasts with a ready replay you may watch
+// (live.listReplays), newest first, loading more as you scroll. A page can come back short
+// while more follow, so the empty state waits for the last page.
+props { userId, username, isSelf }: ProfileReplaysProps
+
+setup
+  const replays = usePaginatedQuery(api.live.listReplays, { userId }, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(replays.status, replays.loadMore, PAGE_SIZE)
+  const view = listView(replays.status, replays.results.length)
+
+fragment
+  if view === 'loading'
+    ReplaySkeleton
+  elseif view === 'empty'
+    div(className='flex flex-col items-center px-6 py-16 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='video' size={22})
+      p(className='mt-4 text-sm font-medium') No replays yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{isSelf ? 'Your past streams are saved here.' : `@${username}'s past streams show up here.`}
+  else
+    ul(aria-label='Replays' className='divide-y divide-border')
+      each replay in replays.results key replay.sessionId
+        li
+          ReplayRow(replay={replay})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if replays.status === 'loadingMore' && replays.results.length > 0
+      Spinner(size={16})

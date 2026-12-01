@@ -1,0 +1,48 @@
+module
+  export interface InputProps {
+    value?: string
+    defaultValue?: string
+    onValueChange?: (value: string) => void
+    type?: 'text' | 'email' | 'password' | 'search' | 'url' | 'tel'
+    name?: string
+    id?: string
+    placeholder?: string
+    autoComplete?: string
+    autoCapitalize?: 'off' | 'none' | 'sentences' | 'words' | 'characters'
+    spellCheck?: boolean
+    inputMode?: 'text' | 'url' | 'email' | 'search' | 'decimal'
+    maxLength?: number
+    required?: boolean
+    disabled?: boolean
+    invalid?: boolean
+    className?: string
+    'aria-label'?: string
+    'aria-describedby'?: string
+  }
+
+import { Input as BaseInput } from '@octanejs/base-ui/input'
+import { cn } from '@/lib/utils'
+import { FIELD_CLASS } from './variants'
+
+props { value, defaultValue, onValueChange, type = 'text', name, id, placeholder, autoComplete, autoCapitalize, spellCheck, inputMode, maxLength, required, disabled, invalid = false, className, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy }: InputProps
+
+BaseInput(
+  ~ value={value}
+  ~ defaultValue={defaultValue}
+  ~ onValueChange={onValueChange ? (next: string) => onValueChange(next) : undefined}
+  ~ type={type}
+  ~ name={name}
+  ~ id={id}
+  ~ placeholder={placeholder}
+  ~ autoComplete={autoComplete}
+  ~ autoCapitalize={autoCapitalize}
+  ~ spellCheck={spellCheck}
+  ~ inputMode={inputMode}
+  ~ maxLength={maxLength}
+  ~ required={required}
+  ~ disabled={disabled}
+  ~ aria-invalid={invalid || undefined}
+  ~ aria-label={ariaLabel}
+  ~ aria-describedby={ariaDescribedBy}
+  ~ className={cn(FIELD_CLASS, 'h-10', className)}
+  ~ )

@@ -1,0 +1,73 @@
+module
+  export interface CopyButtonProps {
+    /** What is copied, for the accessible name: "Copy server URL". */
+    what: string
+    /** The text to copy; may fetch it first (the stream key). Null: nothing to copy (already reported). */
+    getText: () => Promise<string | null> | string
+    disabled?: boolean
+  }
+
+  /** How long the button says "Copied". */
+  const COPIED_MS = 1600
+
+import { useEffect, useRef, useState } from 'octane'
+import Button from '@/components/ui/Button.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { copyText } from '@/lib/live/clipboard'
+import { isClipboardUnavailable } from '@/lib/live/goLive'
+import { popIn } from '@/lib/motion'
+import { toast } from '@/lib/toast'
+
+// Copies to the clipboard, starting the write inside the click (Safari needs that even
+// when the text is still being fetched; lib/live/clipboard.ts). The glyph swaps to a check
+// that pops in (feedback, 150 ms, on each copy, never on mount; reduced motion keeps the
+// fade) and the label reads "Copied" for a moment; a polite live region says it.
+props { what, getText, disabled = false }: CopyButtonProps
+
+setup
+  const [copied, setCopied] = useState(false)
+  // Bumped on every successful copy, so a second copy while "Copied" shows pops again.
+  const [copies, setCopies] = useState(0)
+  const [pending, setPending] = useState(false)
+  const glyphRef = useRef<HTMLSpanElement | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current)
+  }, [])
+
+  // After the render that shows the check, so the glyph is mounted.
+  useEffect(() => {
+    if (copies > 0) popIn(glyphRef.current)
+  }, [copies])
+
+  const handleClick = () => {
+    if (pending) return
+    // No await before this call: the clipboard write must start inside the click.
+    const done = copyText(getText)
+    setPending(true)
+    done
+      .then((result) => {
+        // In the same update as the check, so the glyph is visible when it pops.
+        setPending(false)
+        if (result !== 'copied') return
+        setCopied(true)
+        setCopies((n) => n + 1)
+        if (timer.current !== null) clearTimeout(timer.current)
+        timer.current = setTimeout(() => setCopied(false), COPIED_MS)
+      })
+      .catch((error: unknown) => {
+        setPending(false)
+        if (isClipboardUnavailable(error)) toast.failure("Couldn't copy", 'Your browser blocked the clipboard. Select the text and copy it instead.')
+        else toast.error(error)
+      })
+  }
+
+Button(variant='secondary' size='sm' className='max-sm:min-h-11' pending={pending} disabled={disabled} onClick={handleClick} aria-label={copied ? `${what} copied` : `Copy ${what}`})
+  span(ref={glyphRef} className={['inline-flex', pending ? 'hidden' : '']})
+    Icon(name={copied ? 'check' : 'copy'} size={14})
+  // Both labels share one grid cell, so the button keeps the width of the longer one.
+  span(className='grid text-left')
+    span(className={['col-start-1 row-start-1', copied ? 'invisible' : '']}) Copy
+    span(aria-hidden={!copied || undefined} className={['col-start-1 row-start-1', copied ? '' : 'invisible']}) Copied
+span(className='sr-only' role='status' aria-live='polite') #{copied ? `${what} copied` : ''}

@@ -1,0 +1,53 @@
+module
+  const PAGE_SIZE = 12
+
+import { api } from '@@/convex/_generated/api'
+import LiveCard from '@/components/live/LiveCard.btsx'
+import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useNow } from '@/lib/clock'
+import { usePaginatedQuery, useQueryState } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { categoryPath } from '@/lib/live/categories'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// /live — what's live right now (live.listLive): public broadcasts on air, most watched
+// first, leaving out creators you can't see. Live, so a stream that starts or ends
+// appears or leaves without a reload. One column on a phone, two from `sm`.
+setup
+  const { value: categories, error: categoriesError } = useQueryState(api.categories.list, {})
+  const streams = usePaginatedQuery(api.live.listLive, {}, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(streams.status, streams.loadMore, PAGE_SIZE)
+  const view = listView(streams.status, streams.results.length)
+  const now = useNow()
+
+PageHeader(title='Live')
+if categories === undefined && categoriesError !== null
+  p(role='status' className='border-b border-border px-4 py-3 text-sm text-muted-foreground') Live categories couldn't load.
+elseif categories && categories.length > 0
+  nav(aria-label='Live categories' className='border-b border-border px-4 py-3')
+    ul(className='flex flex-wrap gap-2')
+      each category in categories key category._id
+        li
+          Link(href={categoryPath(category.slug)} className='inline-flex min-h-10 items-center rounded-sm border border-border bg-surface px-3 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent') #{category.name}
+if view === 'loading'
+  LiveSkeleton(count={4})
+elseif view === 'empty'
+  section(className='flex flex-col items-center px-6 py-20 text-center')
+    div(className='grid size-12 place-items-center rounded-full bg-surface text-muted-foreground')
+      Icon(name='broadcast' className='size-7')
+    p(className='mt-4 text-sm font-medium') Nobody's live right now
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') Streams show up here the moment they start. Check back soon, or start your own.
+    Link(href='/creator/go-live' className={buttonClass('secondary', 'sm', 'mt-6')}) Go live
+else
+  ul(aria-label='Live streams' className='grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2')
+    each card in streams.results key card.sessionId
+      li(className='min-w-0')
+        LiveCard(card={card} now={now})
+div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+  if streams.status === 'loadingMore' && streams.results.length > 0
+    Spinner(size={16})

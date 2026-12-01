@@ -1,0 +1,80 @@
+module
+  import type { NotificationView } from '@@/convex/notifications/types'
+
+  const PAGE_SIZE = 20
+
+import { useEffect, useMemo, useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import NotificationRow from '@/components/notifications/NotificationRow.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useNow } from '@/lib/clock'
+import { useMutation, usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { NOTIFICATION_SETTINGS_PATH, groupByDay, isHighlighted } from '@/lib/notifications/notifications'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// /notifications: newest first, grouped by day. Opening the page marks everything read
+// once (markAllRead); what was new stays highlighted for this visit, because rows that
+// visit marked carry its `markedAt`. Anything arriving while you're here stays unread
+// (and counts on the bell) until you open it or come back.
+setup
+  const items = usePaginatedQuery(api.notifications.list, {}, { initialNumItems: PAGE_SIZE })
+  const markAllRead = useMutation(api.notifications.markAllRead)
+  const markRead = useMutation(api.notifications.markRead)
+  const [markedAt, setMarkedAt] = useState<number | null>(null)
+  const marked = useRef(false)
+  // Rows seen unread on this visit, so none loses its highlight in the moment between
+  // markAllRead's write reaching the list and its `markedAt` reaching this page.
+  const seenUnread = useRef(new Set<string>())
+  for (const item of items.results) if (item.readAt === null) seenUnread.current.add(item.notificationId)
+  const highlighted = (item: NotificationView) => seenUnread.current.has(item.notificationId) || isHighlighted(item, markedAt)
+  const now = useNow()
+  const sentinelRef = useLoadMoreOnScroll(items.status, items.loadMore, PAGE_SIZE)
+  const view = listView(items.status, items.results.length)
+  const groups = useMemo(() => groupByDay(items.results, now), [items.results, now])
+
+  useEffect(() => {
+    if (marked.current) return
+    marked.current = true
+    // Best effort: if it fails, the bell keeps its count and the next visit tries again.
+    markAllRead({}).then((result) => setMarkedAt(result.markedAt), () => {})
+  }, [])
+
+  const handleOpen = (item: NotificationView) => {
+    if (item.readAt === null) markRead({ notificationId: item.notificationId }).catch(() => {})
+  }
+
+PageHeader(title='Notifications')
+  Link(href={NOTIFICATION_SETTINGS_PATH} className={buttonClass('ghost', 'sm', 'w-9 px-0')} aria-label='Notification settings' title='Notification settings')
+    Icon(name='settings' size={18})
+div(className='pb-16')
+  if view === 'loading'
+    div(aria-busy={true} aria-label='Loading notifications' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+      each row in [0, 1, 2] key row
+        div(className='flex gap-3 px-4 py-3 motion-safe:animate-pulse')
+          div(className='size-10 shrink-0 rounded-full bg-surface-2')
+          div(className='flex-1 pt-0.5')
+            div(className='h-4 w-48 max-w-full rounded-sm bg-surface-2')
+            div(className='mt-1.5 h-3 w-32 rounded-sm bg-surface-2')
+  elseif view === 'empty'
+    section(className='flex flex-col items-center px-6 py-16 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='bell' size={22})
+      p(className='mt-4 text-sm font-medium') Nothing yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Follows, reactions, comments, mentions and go-live alerts will show up here.
+  else
+    each group in groups key group.key
+      section(aria-label={group.label})
+        h2(className='sticky top-14 z-10 border-b border-border/60 bg-background/90 px-4 py-2 text-[13px] font-medium text-muted-foreground backdrop-blur-md') #{group.label}
+        ul
+          each item in group.items key item.notificationId
+            li
+              NotificationRow(item={item} highlighted={highlighted(item)} now={now} onOpen={handleOpen})
+  // Always there while more may come, even under the loading rows.
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if items.status === 'loadingMore' && items.results.length > 0
+      Spinner(size={16})

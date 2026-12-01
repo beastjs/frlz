@@ -1,0 +1,30 @@
+module
+  import type { CounterLevel } from '@/lib/posts/composer'
+
+  export interface CharacterCountProps {
+    length: number
+    remaining: number
+    level: CounterLevel
+    /** The limit shown after the count; a post's by default. */
+    max?: number
+  }
+
+  // State indication only: the colour changes (150 ms) as the limit nears and passes;
+  // nothing moves while you type. Screen readers hear the count only near the limit.
+  const LEVEL_CLASS = {
+    normal: 'text-muted-foreground',
+    warn: 'text-amber-500',
+    over: 'font-semibold text-destructive',
+  } as const
+
+import { POST_TEXT_MAX } from '../../../convex/posts/rules'
+
+props { length, remaining, level, max = POST_TEXT_MAX }: CharacterCountProps
+
+span(className='text-xs tabular-nums')
+  span(aria-hidden={true} className={['transition-colors duration-150', LEVEL_CLASS[level]]}) #{`${length.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`}
+  span(className='sr-only' aria-live='polite')
+    if level === 'over'
+      | #{`${Math.abs(remaining).toLocaleString('en-US')} characters over the limit`}
+    elseif level === 'warn'
+      | #{`${remaining.toLocaleString('en-US')} characters left`}

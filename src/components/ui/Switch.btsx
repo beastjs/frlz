@@ -1,0 +1,30 @@
+module
+  export interface SwitchProps {
+    checked: boolean
+    onCheckedChange: (checked: boolean) => void
+    disabled?: boolean
+    id?: string
+    'aria-labelledby'?: string
+    'aria-describedby'?: string
+  }
+
+import { Switch as BaseSwitch } from '@octanejs/base-ui/switch'
+
+// An on/off setting. 40 × 24 px to the eye; the ::after hit area reaches 44 px tall.
+// Motion: the track's colour eases (150 ms); the thumb slides 16 px with the strong
+// ease-in-out (150 ms), since it moves on screen. Reduced motion drops the slide.
+props { checked, onCheckedChange, disabled = false, id, 'aria-labelledby': labelledBy, 'aria-describedby': describedBy }: SwitchProps
+
+setup
+  const handleChange = (next: boolean) => onCheckedChange(next)
+
+BaseSwitch.Root(
+  ~ id={id}
+  ~ checked={checked}
+  ~ onCheckedChange={handleChange}
+  ~ disabled={disabled}
+  ~ aria-labelledby={labelledBy}
+  ~ aria-describedby={describedBy}
+  ~ className='relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border border-muted-foreground bg-foreground/20 p-0.5 outline-none transition-colors duration-150 after:absolute after:-inset-x-0.5 after:-inset-y-2.5 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[checked]:border-transparent data-[checked]:bg-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
+  ~ )
+  BaseSwitch.Thumb(className='block size-[18px] rounded-full bg-white shadow-sm ring-1 ring-black/5 transition-transform duration-150 ease-in-out data-[checked]:translate-x-4 data-[checked]:bg-accent-foreground motion-reduce:transition-none')

@@ -1,0 +1,101 @@
+module
+  import type { AdminReport } from '../../../convex/admin'
+  import type { ReportAction, ReportStatus } from '../../../convex/moderation/reportRules'
+
+  const PAGE_SIZE = 15
+  const ACTIONS: Record<ReportAction, string> = {
+    dismiss: 'Dismiss',
+    hide: 'Hide',
+    remove: 'Remove',
+    suspend_user: 'Suspend account',
+  }
+  const DESCRIPTIONS: Record<ReportAction, string> = {
+    dismiss: 'Close the report without making a change to the content.',
+    hide: 'Hide this content from the app and close the report.',
+    remove: 'Remove this content from the app and close the report.',
+    suspend_user: 'Block the reported account from taking actions and close the report.',
+  }
+  const STATUSES: Record<ReportStatus, string> = { open: 'Open', actioned: 'Actioned', dismissed: 'Dismissed' }
+
+import { useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import { REPORT_STATUSES } from '../../../convex/moderation/reportRules'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { FIELD_CLASS } from '@/components/ui/variants'
+import { dateLabel } from '@/lib/admin/console'
+import { useMutation, usePaginatedQuery } from '@/lib/convex/hooks'
+import { watchPath } from '@/lib/live/status'
+import { REPORT_REASONS_COPY, REPORT_TARGET_COPY } from '@/lib/moderation/report'
+import { postPath } from '@/lib/posts/paths'
+import { toast } from '@/lib/toast'
+import AdminActionDialog from './AdminActionDialog.btsx'
+import AdminMore from './AdminMore.btsx'
+
+props { admin }: { admin: boolean }
+
+setup
+  const [status, setStatus] = useState<ReportStatus>('open')
+  const [selection, setSelection] = useState<{ report: AdminReport; action: ReportAction } | null>(null)
+  const reports = usePaginatedQuery(api.admin.listReports, { status }, { initialNumItems: PAGE_SIZE })
+  const resolve = useMutation(api.admin.resolveReport)
+  const confirm = async (reason: string | undefined) => {
+    if (selection === null) return
+    await resolve({ reportId: selection.report.reportId, action: selection.action, ...(reason ? { reason } : {}) })
+    toast.success('Report resolved')
+  }
+  const copy = selection === null ? null : {
+    title: ACTIONS[selection.action],
+    description: DESCRIPTIONS[selection.action],
+    confirmLabel: ACTIONS[selection.action],
+    reason: 'optional' as const,
+    danger: selection.action === 'remove' || selection.action === 'suspend_user',
+  }
+
+section(aria-label='Reports')
+  div(className='mb-4 flex flex-wrap items-center justify-between gap-3')
+    h2(className='text-lg font-semibold') Reports
+    select(aria-label='Report status' value={status} onChange={(event) => { const value = REPORT_STATUSES.find((item) => item === event.currentTarget.value); if (value) setStatus(value) }} className={[FIELD_CLASS, 'h-10 w-auto']})
+      each item in REPORT_STATUSES key item
+        option(value={item}) #{STATUSES[item]}
+  if reports.status === 'exhausted' && reports.results.length === 0
+    p(className='rounded-md border border-border p-5 text-sm text-muted-foreground') No reports in this queue.
+  ul(className='grid gap-3')
+    each report in reports.results key report.reportId
+      li(className='min-w-0 rounded-md border border-border bg-surface p-4')
+        div(className='flex flex-wrap items-baseline justify-between gap-2')
+          h3(className='text-sm font-semibold') #{REPORT_REASONS_COPY[report.reason]} · #{REPORT_TARGET_COPY[report.targetType]}
+          time(dateTime={new Date(report.createdAt).toISOString()} className='text-xs text-muted-foreground') #{dateLabel(report.createdAt)}
+        p(className='mt-1 text-xs text-muted-foreground') #{report.reporter ? `Reported by @${report.reporter}` : 'Reporter unavailable'}
+        if report.details
+          p(className='mt-3 whitespace-pre-wrap break-words text-sm') #{report.details}
+        div(className='mt-4 rounded-sm border border-border bg-background p-3')
+          p(className='text-xs font-medium text-muted-foreground') #{report.preview?.username ? `Reported content by @${report.preview.username}` : 'Reported content'}
+          if report.preview === null
+            p(className='mt-1 text-sm text-muted-foreground') The target is unavailable.
+          else
+            fragment
+              if report.preview.text
+                p(className='mt-1 whitespace-pre-wrap break-words text-sm') #{report.preview.text}
+              if report.preview.images.length > 0
+                div(className='mt-2 flex flex-wrap gap-2')
+                  each url in report.preview.images key url
+                    img(src={url} alt='Reported post attachment' loading='lazy' className='max-h-48 max-w-full rounded-sm border border-border object-contain')
+              if report.preview.postId
+                Link(href={postPath(report.preview.postId)} className='mt-2 inline-block text-sm text-accent underline') Open post
+              elseif report.preview.sessionId && admin
+                Link(href={watchPath(report.preview.sessionId)} className='mt-2 inline-block text-sm text-accent underline') Open broadcast
+        if report.status === 'open'
+          div(className='mt-4 flex flex-wrap gap-2')
+            Button(size='sm' variant='secondary' onClick={() => setSelection({ report, action: 'dismiss' })}) Dismiss
+            if report.preview
+              fragment
+                if report.targetType === 'post' || report.targetType === 'live_session'
+                  Button(size='sm' variant='secondary' onClick={() => setSelection({ report, action: 'hide' })}) Hide
+                if report.targetType !== 'user' && (report.targetType !== 'live_session' || admin)
+                  Button(size='sm' variant='danger' onClick={() => setSelection({ report, action: 'remove' })}) Remove
+                Button(size='sm' variant='secondary' onClick={() => setSelection({ report, action: 'suspend_user' })}) Suspend account
+        elseif report.action
+          p(className='mt-3 text-sm text-muted-foreground') #{ACTIONS[report.action]}
+  AdminMore(status={reports.status} onLoadMore={() => reports.loadMore(PAGE_SIZE)})
+  AdminActionDialog(copy={copy} onClose={() => setSelection(null)} onConfirm={confirm})

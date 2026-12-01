@@ -1,0 +1,51 @@
+module
+  import type { AdminStream } from '../../../convex/admin'
+
+import { useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { watchPath } from '@/lib/live/status'
+import { toast } from '@/lib/toast'
+import AdminActionDialog from './AdminActionDialog.btsx'
+
+props { admin }: { admin: boolean }
+
+setup
+  const streams = useQuery(api.admin.liveNow, {})
+  const emergencyEnd = useMutation(api.moderation.emergencyEnd)
+  const [selected, setSelected] = useState<AdminStream | null>(null)
+  const confirm = async (reason: string | undefined) => {
+    if (selected === null) return
+    await emergencyEnd({ sessionId: selected.sessionId, reason: reason ?? '' })
+    toast.success('Broadcast ended')
+  }
+  const copy = selected === null ? null : {
+    title: 'End broadcast',
+    description: `End “${selected.title}” and disable its encoder until the creator prepares another broadcast.`,
+    confirmLabel: 'End broadcast',
+    reason: 'required' as const,
+    danger: true,
+  }
+
+section(aria-label='Live monitoring')
+  h2(className='mb-4 text-lg font-semibold') Live monitoring
+  if streams === undefined
+    div(className='grid min-h-32 place-items-center text-muted-foreground')
+      Spinner(label='Loading live broadcasts')
+  elseif streams.length === 0
+    p(className='rounded-md border border-border p-5 text-sm text-muted-foreground') No broadcasts are on air.
+  else
+    ul(className='grid grid-cols-1 gap-3')
+      each stream in streams key stream.sessionId
+        li(className='flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface p-4')
+          div(className='min-w-0')
+            h3(className='text-sm font-semibold [overflow-wrap:anywhere]') #{stream.title}
+            p(className='mt-1 text-xs text-muted-foreground') #{stream.creator ? `@${stream.creator} · ` : ''}#{stream.status} · #{stream.visibility} · #{stream.viewers} watching
+          if admin
+            div(className='flex flex-wrap items-center gap-3')
+              Link(href={watchPath(stream.sessionId)} className='text-sm text-accent underline') Open broadcast
+              Button(size='sm' variant='danger' onClick={() => setSelected(stream)}) Emergency end
+  AdminActionDialog(copy={copy} onClose={() => setSelected(null)} onConfirm={confirm})

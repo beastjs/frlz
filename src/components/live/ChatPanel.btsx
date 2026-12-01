@@ -1,0 +1,488 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { ChatMessageView } from '../../../convex/chat/types'
+  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { Cooldown, LocalMessage } from '@/lib/live/chat'
+
+  export interface ChatPanelProps {
+    sessionId: Id<'live_stream_sessions'>
+    /** The broadcaster, for the followers-only notice's Follow button. */
+    creator: ProfileView
+    /** You, when signed in with a username: your messages show at once with your name. */
+    me: ProfileView | null
+    signedIn: boolean
+    /** The list's height: the watch page and Go Live differ. */
+    listClassName?: string
+  }
+
+  const EMPTY: readonly ChatMessageView[] = []
+  const NOTICE_CLASS = 'flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-3 text-sm'
+  // A line that changes in place (a notice, the cooldown, an error) fades in: 150 ms, opacity only.
+  const ENTER_CLASS = 'transition-opacity duration-150 ease-out starting:opacity-0'
+  /** After pressing the pill, scroll events this long are the smooth scroll itself, not you. */
+  const JUMP_MS = 700
+
+  let localSeq = 0
+
+  const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  // The chat settings trigger (creator, moderators, admins): an icon, plus what is on.
+  const SETTINGS_TRIGGER_CLASS = 'relative inline-flex h-8 items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-muted-foreground outline-none transition-[scale,background-color,color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground motion-reduce:active:scale-100'
+  const GROUP_LABEL_CLASS = 'px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground'
+  // Slow mode's five choices sit in one row: 44 px tall, the checked one filled.
+  const SEGMENT_CLASS = 'flex h-11 cursor-default select-none items-center justify-center rounded-sm text-sm tabular-nums outline-none data-[highlighted]:bg-surface-2 data-[checked]:bg-accent/15 data-[checked]:font-semibold data-[checked]:text-accent'
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'octane'
+import { Menu } from '@octanejs/base-ui/menu'
+import { api } from '../../../convex/_generated/api'
+import type { ChatMode } from '../../../convex/live/types'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { MENU_ITEM_CLASS, MENU_POPUP_CLASS, buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { signInPath } from '@/lib/auth/guard'
+import { useMutation, useQueryState } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { NOTICE_COPY, anchorCorrection, arrivedFromOthers, chatNotice, chatRows, cleanChatContent, cooldownCopy, isAtBottom, newMessagesLabel, secondsLeft, sendFailure, settleLocal, type RowPosition } from '@/lib/live/chat'
+import { useEnteringRows } from '@/lib/enteringRows'
+import { CHAT_MODE_OPTIONS, SLOW_MODE_OPTIONS, chatSettingsChip, chatSettingsSummary, durationLabel, messageMenu, sameTimeout, timedOutBanner, timedOutSpoken } from '@/lib/live/moderation'
+import { useCooldown } from '@/lib/live/useCooldown'
+import { useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
+import ChatBox from './ChatBox.btsx'
+import ChatMessage from './ChatMessage.btsx'
+import CreatorFollow from './CreatorFollow.btsx'
+import JumpToLatest from './JumpToLatest.btsx'
+
+// A broadcast's live chat (chat.listRecent is live): the newest 50 messages, the box to
+// send one, and in its place a notice when you can't (ended, signed out, turned off,
+// followers only, with Follow).
+// - The list follows new messages only while you're at its end. Scrolled up, it stays
+//   put and a "N new messages" pill offers the way down; a polite live region says when
+//   messages start arriving below.
+// - Your message shows at once (dimmed until the server has it) and goes away again if
+//   the server refuses it; your text comes back into the box with why. The limits come
+//   with a live countdown.
+// - The creator, moderators and admins get a ⋯ menu per message (Remove, Time out 1, 5
+//   or 10 minutes, Ban, asked first), shown only where the rules allow, and a settings
+//   menu for who can chat and slow mode (Task 19). A removed message hides at once and
+//   comes back if the server refuses.
+// - A timed-out viewer sees a banner counting down, and the box is off until it ends.
+props { sessionId, creator, me, signedIn, listClassName = 'h-80 md:h-96' }: ChatPanelProps
+
+setup
+  const { path, search } = useRoute()
+  const query = useQueryState(api.chat.listRecent, { sessionId })
+  // Errors (a malformed ID) read as no chat, like a missing broadcast.
+  const view = query.error !== null ? null : query.value
+  const sendMessage = useMutation(api.chat.send)
+  const removeMessage = useMutation(api.chat.remove)
+  const timeoutUser = useMutation(api.moderation.timeout)
+  const banUser = useMutation(api.moderation.banFromStream)
+  const setChatMode = useMutation(api.moderation.setChatMode)
+  const setSlowMode = useMutation(api.moderation.setSlowMode)
+
+  const [mine, setMine] = useState<LocalMessage[]>([])
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set())
+  const [cooldown, setCooldown] = useState<Cooldown | null>(null)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const seconds = useCooldown(cooldown)
+  const coolingDown = seconds > 0
+
+  // Timed out: the server's own time (listRecent), or a refusal that said so first.
+  const [refusedUntil, setRefusedUntil] = useState(0)
+  const timeoutUntil = Math.max(view?.timedOutUntil ?? 0, refusedUntil)
+  const timeout = useMemo<Cooldown | null>(() => (timeoutUntil > 0 ? { until: timeoutUntil, reason: 'timeout' } : null), [timeoutUntil])
+  const timeoutSeconds = useCooldown(timeout)
+  const timedOut = timeoutSeconds > 0
+
+  // Moderation: the ban being asked about, and settings on their way to the server.
+  const [banning, setBanning] = useState<ChatMessageView | null>(null)
+  // The last message asked about stays, so the dialog keeps its words while it closes.
+  const [banAsked, setBanAsked] = useState<ChatMessageView | null>(null)
+  const askBan = (message: ChatMessageView) => {
+    setBanAsked(message)
+    setBanning(message)
+  }
+  const [banPending, setBanPending] = useState(false)
+  const [modeSent, setModeSent] = useState<ChatMode | null>(null)
+  const [slowSent, setSlowSent] = useState<number | null>(null)
+
+  const server = view?.messages ?? EMPTY
+  useEffect(() => {
+    setMine((current) => settleLocal(current, server))
+  }, [server])
+  const rows = useMemo(
+    () => chatRows(server, mine).filter((row) => !removing.has(row.message.messageId)),
+    [server, mine, removing],
+  )
+  const notice = view ? chatNotice(view) : null
+  const canSend = view != null && notice === null && me !== null
+
+  // --- Following the latest ---------------------------------------------------------
+  const listRef = useRef<HTMLOListElement | null>(null)
+  const stuck = useRef(true)
+  const jumpingUntil = useRef(0)
+  const previousKeys = useRef<string[] | null>(null)
+  const firstUnseen = useRef<string | null>(null)
+  const [unseen, setUnseen] = useState(0)
+  const [spoken, setSpoken] = useState('')
+  const speakFrame = useRef(0)
+  // Where the rows you're reading sat, for keeping your place when rows above them go.
+  const positions = useRef<RowPosition[]>([])
+  // Only rows that arrive after the chat first showed animate in (never the first 50).
+  const isEntering = useEnteringRows(rows.map((row) => row.key), view != null, sessionId)
+
+  const toBottom = () => {
+    const list = listRef.current
+    if (list !== null) list.scrollTop = list.scrollHeight
+  }
+
+  const rowTops = (list: HTMLElement): Map<string, number> => {
+    const top = list.getBoundingClientRect().top
+    const tops = new Map<string, number>()
+    for (const row of list.querySelectorAll<HTMLElement>('[data-chat-key]')) {
+      tops.set(row.dataset.chatKey ?? '', row.getBoundingClientRect().top - top)
+    }
+    return tops
+  }
+
+  // The rows in view (and just below), top first: what a scrolled-up reader is reading.
+  const recordPositions = () => {
+    const list = listRef.current
+    if (list === null) return
+    const recorded: RowPosition[] = []
+    for (const [key, top] of rowTops(list)) {
+      // From the row at the top of the box (partly hidden rows included) down.
+      if (top < -64) continue
+      recorded.push({ key, top })
+      if (recorded.length === 12) break
+    }
+    positions.current = recorded
+  }
+
+  // Cleared, then set next frame, so the same words twice are said twice.
+  const say = (text: string) => {
+    cancelAnimationFrame(speakFrame.current)
+    setSpoken('')
+    speakFrame.current = requestAnimationFrame(() => setSpoken(text))
+  }
+  useEffect(() => () => cancelAnimationFrame(speakFrame.current), [])
+
+  // The server says the timeout is gone (it ran out, or a moderator lifted it): drop what
+  // a refusal told us, so the banner goes at once.
+  const serverUntil = view?.timedOutUntil
+  useEffect(() => {
+    if (serverUntil === null) setRefusedUntil(0)
+  }, [serverUntil])
+
+  // Said once per timeout: a refusal and the server's own report of the same timeout
+  // differ by a moment, so they count as one. The banner then counts down unread.
+  const spokenTimeout = useRef<number | null>(null)
+  useEffect(() => {
+    if (timeoutUntil <= Date.now() || sameTimeout(spokenTimeout.current, timeoutUntil)) return
+    spokenTimeout.current = timeoutUntil
+    say(timedOutSpoken(secondsLeft(timeoutUntil, Date.now())))
+  }, [timeoutUntil])
+
+  // Before paint: at the end, new rows are followed with no visible jump. Scrolled up,
+  // your place is held (the browser's own scroll anchoring is off: Safari has none, and
+  // two corrections would double up) when rows above leave the newest-50 window, are
+  // removed or hidden, and new ones only add to the pill.
+  useLayoutEffect(() => {
+    const keys = rows.map((row) => row.key)
+    const before = previousKeys.current
+    previousKeys.current = keys
+    if (before === null || stuck.current) {
+      toBottom()
+      recordPositions()
+      return
+    }
+    const list = listRef.current
+    if (list !== null) {
+      const correction = anchorCorrection(positions.current, rowTops(list))
+      if (correction !== 0) list.scrollTop += correction
+      recordPositions()
+    }
+    const arrived = arrivedFromOthers(before, rows)
+    if (arrived === 0) return
+    if (unseen === 0) {
+      firstUnseen.current = rows.find((row) => !before.includes(row.key) && !row.message.isOwn)?.key ?? null
+      say(`${newMessagesLabel(arrived)} below`)
+    }
+    setUnseen((count) => count + arrived)
+  }, [rows])
+
+  // The list's box can change size (the phone keyboard, the notice swapping for the
+  // box): stay at the end if you were there.
+  useEffect(() => {
+    const list = listRef.current
+    if (list === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (stuck.current) toBottom()
+      recordPositions()
+    })
+    observer.observe(list)
+    return () => observer.disconnect()
+    // The list exists exactly while there is a chat to show.
+  }, [view != null])
+
+  const handleScroll = () => {
+    const list = listRef.current
+    if (list === null) return
+    recordPositions()
+    const atBottom = isAtBottom(list)
+    if (!atBottom && performance.now() < jumpingUntil.current) return
+    stuck.current = atBottom
+    if (atBottom && unseen > 0) setUnseen(0)
+  }
+
+  // A row changed height on its own (Show more / Show less): stay at the end if you were
+  // there, else take the new positions as your place.
+  const handleRowResize = () => {
+    if (stuck.current) toBottom()
+    recordPositions()
+  }
+
+  const rowElement = (key: string | null) =>
+    key === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-chat-key="${CSS.escape(key)}"]`) ?? null
+
+  const jumpToLatest = () => {
+    const list = listRef.current
+    if (list === null) return
+    // Focus the first message you missed (screen readers read on from there), before the
+    // pill hides, then go down.
+    const target = rowElement(firstUnseen.current) ?? list
+    target.focus({ preventScroll: true })
+    stuck.current = true
+    setUnseen(0)
+    const reduce = prefersReducedMotion()
+    jumpingUntil.current = reduce ? 0 : performance.now() + JUMP_MS
+    list.scrollTo({ top: list.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+  }
+
+  // --- Sending -----------------------------------------------------------------------
+  const send = async (text: string): Promise<boolean> => {
+    if (view == null || me === null) return false
+    const key = `local-${++localSeq}`
+    const standIn: ChatMessageView = {
+      messageId: key as Id<'live_stream_chat_messages'>,
+      userId: me.userId,
+      username: me.username,
+      avatarUrl: me.avatarUrl,
+      content: cleanChatContent(text),
+      createdAt: Date.now(),
+      byCreator: view.role === 'creator',
+      authorIsModerator: view.isModerator,
+      isOwn: true,
+      moderatable: false,
+      removable: true,
+    }
+    // You sent it: follow it to the end whatever you were reading.
+    stuck.current = true
+    setUnseen(0)
+    setSendError(null)
+    setMine((current) => [...current, { key, status: 'pending', message: standIn }])
+    try {
+      const posted = await sendMessage({ sessionId, content: text })
+      setMine((current) => current.map((entry) => (entry.key === key ? { key, status: 'posted', message: posted } : entry)))
+      if (view.slowModeSeconds > 0 && view.role === 'viewer') {
+        setCooldown({ until: Date.now() + view.slowModeSeconds * 1000, reason: 'slow' })
+      }
+      return true
+    } catch (error) {
+      setMine((current) => current.filter((entry) => entry.key !== key))
+      const failure = sendFailure(error, Date.now())
+      if (failure.kind === 'cooldown' && failure.cooldown.reason === 'timeout') {
+        setRefusedUntil(failure.cooldown.until)
+      } else if (failure.kind === 'cooldown') {
+        setCooldown(failure.cooldown)
+        // Said once; the line under the box counts down without being read each second.
+        say(cooldownCopy(failure.cooldown.reason, secondsLeft(failure.cooldown.until, Date.now())))
+      } else {
+        setSendError(failure.text)
+      }
+      return false
+    }
+  }
+
+  const remove = async (message: ChatMessageView) => {
+    const id = message.messageId as string
+    setRemoving((current) => new Set(current).add(id))
+    try {
+      await removeMessage({ messageId: message.messageId })
+    } catch (error) {
+      setRemoving((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+      toast.failure(message.isOwn ? "Couldn't delete that message" : "Couldn't remove that message", errorMessage(errorCodeOf(error)))
+    }
+  }
+
+  // --- Moderating ---------------------------------------------------------------------
+  const giveTimeout = async (message: ChatMessageView, seconds: number) => {
+    try {
+      await timeoutUser({ sessionId, userId: message.userId, seconds })
+      toast.success(`@${message.username} is timed out`, `For ${durationLabel(seconds)}. They can still watch.`)
+    } catch (error) {
+      toast.failure("Couldn't time them out", errorMessage(errorCodeOf(error)))
+    }
+  }
+
+  const confirmBan = async () => {
+    const message = banning
+    if (message === null || banPending) return
+    setBanPending(true)
+    try {
+      await banUser({ userId: message.userId, creatorId: creator.userId })
+      setBanning(null)
+      toast.success(`@${message.username} is banned`, view?.role === 'creator' ? 'You can unban them from Go Live.' : `From @${creator.username}'s broadcasts.`)
+    } catch (error) {
+      toast.failure("Couldn't ban them", errorMessage(errorCodeOf(error)))
+    } finally {
+      setBanPending(false)
+    }
+  }
+
+  const changeMode = async (mode: ChatMode) => {
+    if (view == null || mode === (modeSent ?? view.mode)) return
+    setModeSent(mode)
+    try {
+      await setChatMode({ sessionId, mode })
+    } catch (error) {
+      toast.failure("Couldn't change who can chat", errorMessage(errorCodeOf(error)))
+    } finally {
+      setModeSent(null)
+    }
+  }
+
+  const changeSlowMode = async (next: number) => {
+    if (view == null || next === (slowSent ?? view.slowModeSeconds)) return
+    setSlowSent(next)
+    try {
+      await setSlowMode({ sessionId, seconds: next })
+    } catch (error) {
+      toast.failure("Couldn't change slow mode", errorMessage(errorCodeOf(error)))
+    } finally {
+      setSlowSent(null)
+    }
+  }
+
+  const shownMode = modeSent ?? view?.mode ?? 'open'
+  const shownSlow = slowSent ?? view?.slowModeSeconds ?? 0
+  const settingsChip = chatSettingsChip(shownMode, shownSlow)
+  const canSetUp = view != null && view.canModerate && view.state === 'open'
+
+  const hintId = `chat-hint-${sessionId}`
+  const hint = coolingDown && cooldown
+    ? cooldownCopy(cooldown.reason, seconds)
+    : view && view.slowModeSeconds > 0 && view.role === 'viewer'
+      ? `Slow mode: one message every ${view.slowModeSeconds}s.`
+      : view && view.mode === 'disabled' && view.role === 'creator'
+        ? 'Chat is off for viewers. Only you can send.'
+        : null
+
+section(aria-labelledby='live-chat-heading' className='flex flex-col gap-3')
+  div(className='flex min-h-8 items-center justify-between gap-2')
+    h2#live-chat-heading(className='text-sm font-semibold') Chat
+    if canSetUp
+      Menu.Root
+        Menu.Trigger(className={SETTINGS_TRIGGER_CLASS} aria-label={chatSettingsSummary(shownMode, shownSlow)})
+          Icon(name='settings' size={16})
+          if settingsChip
+            span(aria-hidden={true} className='tabular-nums') #{settingsChip}
+        Menu.Portal
+          Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
+            Menu.Popup(className={[MENU_POPUP_CLASS, 'w-72 max-w-[calc(100vw-32px)]']})
+              Menu.RadioGroup(value={shownMode} onValueChange={(value: ChatMode) => void changeMode(value)})
+                Menu.GroupLabel(className={GROUP_LABEL_CLASS}) Who can chat
+                each option in CHAT_MODE_OPTIONS key option.mode
+                  Menu.RadioItem(value={option.mode} className={[MENU_ITEM_CLASS, 'h-auto min-h-11 py-1.5']})
+                    span(className='grid size-4 shrink-0 place-items-center text-accent')
+                      Menu.RadioItemIndicator
+                        Icon(name='check' size={16})
+                    span(className='flex min-w-0 flex-col')
+                      span #{option.label}
+                      span(className='text-xs text-muted-foreground') #{option.hint}
+              Menu.Separator(className='-mx-1 my-1 h-px bg-border')
+              Menu.RadioGroup(value={shownSlow} onValueChange={(value: number) => void changeSlowMode(value)})
+                Menu.GroupLabel(className={GROUP_LABEL_CLASS}) Slow mode
+                div(className='grid grid-cols-5 gap-1 px-1 pb-1')
+                  each option in SLOW_MODE_OPTIONS key option.seconds
+                    Menu.RadioItem(value={option.seconds} className={SEGMENT_CLASS} aria-label={option.seconds === 0 ? 'Slow mode off' : `One message every ${option.seconds} seconds`})
+                      | #{option.label}
+  p(role='status' aria-live='polite' aria-atomic={true} className='sr-only') #{spoken}
+  if view === undefined
+    div(aria-busy={true} aria-label='Loading chat' className={['flex flex-col gap-3 rounded-md border border-border p-3', listClassName]})
+      each width in ['w-40', 'w-56', 'w-32', 'w-48'] key width
+        div(className='flex items-center gap-2.5 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+          div(className='size-6 rounded-full bg-surface')
+          div(className={['h-3 rounded-sm bg-surface motion-safe:animate-pulse', width]})
+  elseif view === null
+    div(className={NOTICE_CLASS})
+      Icon(name='message-circle' size={18} className='mt-0.5 shrink-0 text-muted-foreground')
+      p(className='text-muted-foreground') Chat isn't available.
+  else
+    fragment
+      div(className='relative')
+        ol(
+          ~ ref={listRef}
+          ~ onScroll={handleScroll}
+          ~ tabIndex={-1}
+          ~ aria-label='Chat messages'
+          ~ className={['flex flex-col overflow-y-auto overscroll-contain rounded-md border border-border px-1 py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent [overflow-anchor:none]', listClassName]}
+          ~ )
+          if rows.length === 0
+            li(className='m-auto px-6 text-center text-sm text-muted-foreground') #{notice === 'ended' ? 'No one chatted during this broadcast.' : canSend ? 'No messages yet. Say hello.' : 'No messages yet.'}
+          else
+            fragment
+              // The first row takes the free space, so a short chat sits at the bottom, by the box.
+              li(aria-hidden={true} className='flex-1')
+              each row in rows key row.key
+                ChatMessage(rowKey={row.key} message={row.message} pending={row.pending} entering={isEntering(row.key)} menu={messageMenu(view, row.message, row.pending)} canReport={signedIn && !row.pending && !row.message.isOwn} onRemove={remove} onTimeout={giveTimeout} onBan={askBan} onResize={handleRowResize})
+        JumpToLatest(count={unseen} onClick={jumpToLatest} onFocusLost={() => listRef.current?.focus({ preventScroll: true })})
+      if notice !== null
+        div(className={[NOTICE_CLASS, ENTER_CLASS]})
+          Icon(name={notice === 'followers' ? 'users' : notice === 'signed_out' ? 'user' : 'message-circle'} size={18} className='mt-0.5 shrink-0 text-muted-foreground')
+          div(className='flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2')
+            div(className='min-w-0')
+              p(className='font-medium') #{NOTICE_COPY[notice].title}
+              p(className='text-muted-foreground') #{NOTICE_COPY[notice].body}
+            if notice === 'signed_out'
+              Link(href={signInPath(path + search)} className={buttonClass('primary', 'sm')}) Sign in
+            elseif notice === 'followers'
+              CreatorFollow(creator={creator} signedIn={signedIn})
+      elseif me === null
+        div(className={NOTICE_CLASS})
+          p(className='text-muted-foreground')
+            Link(href='/onboarding' className='font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') Choose a username
+            | #{' to chat.'}
+      else
+        div(className='flex flex-col gap-1.5')
+          if timedOut
+            div(className={[NOTICE_CLASS, ENTER_CLASS]})
+              Icon(name='volume-x' size={18} className='mt-0.5 shrink-0 text-muted-foreground')
+              div(className='min-w-0')
+                p(id={hintId} className='font-medium tabular-nums') #{timedOutBanner(timeoutSeconds)}
+                p(className='text-muted-foreground') You can still watch and read along.
+          ChatBox(onSend={send} blocked={coolingDown || !canSend} disabled={timedOut} placeholder={timedOut ? "You're timed out" : 'Send a message'} describedBy={timedOut || hint ? hintId : undefined})
+          if hint && !timedOut
+            p(id={hintId} className={['flex items-center gap-1.5 text-xs text-muted-foreground', ENTER_CLASS]})
+              if coolingDown
+                Icon(name='circle-alert' size={13} className='shrink-0')
+              span(className='tabular-nums') #{hint}
+          if sendError
+            p(role='alert' className={['text-xs text-destructive', ENTER_CLASS]}) #{sendError}
+  if banAsked !== null
+    ConfirmDialog(
+      ~ open={banning !== null}
+      ~ onOpenChange={(open: boolean) => { if (!open) setBanning(null) }}
+      ~ title={`Ban @${banAsked.username}?`}
+      ~ description={view?.role === 'creator' ? "They can't watch, chat or react in any of your broadcasts until you unban them on Go Live." : `They can't watch, chat or react in any of @${creator.username}'s broadcasts until they're unbanned.`}
+      ~ confirmLabel='Ban'
+      ~ tone='danger'
+      ~ pending={banPending}
+      ~ onConfirm={confirmBan}
+      ~ )

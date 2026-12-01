@@ -1,0 +1,135 @@
+/* Toast stack (Base UI). Sonner-style: the newest toast sits in front, older ones peek
+   behind it and fan out on hover. Transitions, not keyframes, so a burst of toasts
+   retargets smoothly. Enter and exit share one path (from and to the bottom). */
+
+.fp-toast-viewport {
+  position: fixed;
+  z-index: 60;
+  left: 1rem;
+  right: 1rem;
+  bottom: calc(var(--bottom-nav-height) + 1rem);
+  margin: 0 auto;
+  max-width: 360px;
+}
+
+@media (min-width: 768px) {
+  .fp-toast-viewport {
+    left: auto;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    width: 360px;
+  }
+}
+
+.fp-toast {
+  --gap: 0.75rem;
+  --peek: 0.625rem;
+  --scale: calc(max(0, 1 - (var(--toast-index) * 0.06)));
+  --shrink: calc(1 - var(--scale));
+  --height: var(--toast-frontmost-height, var(--toast-height));
+  --offset-y: calc(var(--toast-offset-y) * -1 + (var(--toast-index) * var(--gap) * -1) + var(--toast-swipe-movement-y));
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: var(--height);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: 0 10px 30px -10px oklch(0 0 0 / 0.5);
+  user-select: none;
+  z-index: calc(1000 - var(--toast-index));
+  transform-origin: bottom center;
+  transform: translateX(var(--toast-swipe-movement-x))
+    translateY(calc(var(--toast-swipe-movement-y) - (var(--toast-index) * var(--peek)) - (var(--shrink) * var(--height))))
+    scale(var(--scale));
+  transition:
+    transform 400ms var(--ease-out),
+    opacity 400ms var(--ease-out),
+    height 150ms var(--ease-out);
+}
+
+/* Bridges the gap between expanded toasts so hover does not flicker off. */
+.fp-toast::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  height: calc(var(--gap) + 1px);
+}
+
+.fp-toast[data-expanded] {
+  height: var(--toast-height);
+  transform: translateX(var(--toast-swipe-movement-x)) translateY(var(--offset-y));
+}
+
+.fp-toast[data-starting-style],
+.fp-toast[data-ending-style] {
+  transform: translateY(150%);
+}
+
+.fp-toast[data-limited],
+.fp-toast[data-ending-style] {
+  opacity: 0;
+}
+
+.fp-toast[data-ending-style][data-swipe-direction='down'] {
+  transform: translateY(calc(var(--toast-swipe-movement-y) + 150%));
+}
+
+.fp-toast[data-ending-style][data-swipe-direction='right'] {
+  transform: translateX(calc(var(--toast-swipe-movement-x) + 150%)) translateY(var(--offset-y));
+}
+
+/* The negative margin and matching padding stretch the clip box over the toast's own
+   padding without moving anything, so the dismiss button's 44 px hit area is not clipped. */
+.fp-toast-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: -12px;
+  padding: 12px;
+  overflow: hidden;
+  transition: opacity 250ms var(--ease-out);
+}
+
+.fp-toast-content[data-behind] {
+  opacity: 0;
+}
+
+.fp-toast-content[data-expanded] {
+  opacity: 1;
+}
+
+.fp-toast-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.fp-toast[data-type='success'] .fp-toast-dot {
+  background: var(--positive);
+}
+
+.fp-toast[data-type='error'] .fp-toast-dot {
+  background: var(--destructive);
+}
+
+/* Reduced motion: fade in and out in place; stack positions change without travel. */
+@media (prefers-reduced-motion: reduce) {
+  .fp-toast {
+    transition: opacity 200ms ease;
+  }
+
+  .fp-toast[data-starting-style],
+  .fp-toast[data-ending-style] {
+    opacity: 0;
+    transform: translateX(var(--toast-swipe-movement-x)) translateY(var(--offset-y));
+  }
+}

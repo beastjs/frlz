@@ -1,0 +1,105 @@
+module
+  export interface UserMenuProps {
+    /** `rail`: bottom of the NavRail (768 px and up). `bar`: the phone top bar. */
+    placement?: 'rail' | 'bar'
+  }
+  const BOOKMARKS_PATH='/bookmarks'
+
+  // Rail: matches the rail's items, 44 px square, a full-width row from 1280 px.
+  // Bar: a 40 px avatar button like the bar's icons; the ::after hit area reaches 44 px.
+  const TRIGGER_CLASS = {
+    rail: 'flex h-11 w-11 items-center justify-center gap-3 rounded-sm text-foreground outline-none transition-colors duration-150 hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent data-[popup-open]:bg-surface xl:w-full xl:justify-start xl:px-2',
+    bar: 'relative grid size-10 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-0.5',
+  } as const
+
+  // Sign in: an icon button in the rail (labelled from 1280 px); a small text button in
+  // the bar, 32 px to the eye and 44 px to a finger.
+  const SIGN_IN_CLASS = {
+    rail: 'h-11 w-11 px-0 xl:w-full xl:px-4',
+    bar: 'relative ml-1 after:absolute after:inset-x-0 after:-inset-y-1.5',
+  } as const
+
+  const PLACEHOLDER_CLASS = {
+    rail: 'flex h-11 w-11 items-center justify-center xl:w-full xl:justify-start xl:px-2',
+    bar: 'grid size-10 place-items-center',
+  } as const
+
+  // Menu motion: scale from the trigger (Base UI's --transform-origin) and fade. Opened a
+  // few times a session, so it animates: 150 ms in, 100 ms out, strong ease-out.
+  // Reduced motion keeps the fade only.
+  const POPUP_CLASS = 'min-w-56 max-w-72 origin-(--transform-origin) rounded-md border border-border bg-surface p-1 text-foreground shadow-xl outline-none transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
+
+  // Highlight is instant: menu items are scanned quickly with keys and pointer.
+  const ITEM_CLASS = 'flex h-11 cursor-default select-none items-center rounded-sm px-3 text-sm outline-none data-[highlighted]:bg-surface-2'
+
+import { Menu } from '@octanejs/base-ui/menu'
+import Icon from '@/lib/icons/Icon.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { accountName } from '@/lib/auth/account'
+import { ADMIN_PATH, isStaff } from '@/lib/admin/console'
+import { signInPath } from '@/lib/auth/guard'
+import { CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profile/paths'
+import { navigate, useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
+import { signOut, useSession } from '@/stores/session'
+import { SETTINGS_PATH } from '@/lib/settings/paths';
+import { EXPLORE_PATH } from '@/lib/discovery';
+import { SEARCH_PATH } from '@/lib/search/search';
+
+// The signed-in account (avatar, menu with sign out), a Sign in button when signed out,
+// and a quiet placeholder while the session loads. Rendered in the NavRail and, on
+// phones, in the top bar.
+props { placement = 'rail' }: UserMenuProps
+
+setup
+  const { status, me } = useSession()
+  const { path } = useRoute()
+  const name = me ? accountName(me) : ''
+  const username = me?.profile?.username ?? null
+  const handleSignOut = () => {
+    signOut().catch((error: unknown) => toast.error(error))
+  }
+
+if me
+  Menu.Root
+    Menu.Trigger(className={TRIGGER_CLASS[placement]} aria-label={`Account menu: ${name}`})
+      Avatar(src={me.profile?.avatarUrl} name={name} size='sm' decorative={true})
+      if placement === 'rail'
+        span(className='hidden min-w-0 flex-1 truncate font-[600] text-[15px] text-left tracking-tight xl:block' aria-hidden={true}) #{name}
+    Menu.Portal
+      Menu.Positioner(side={placement === 'rail' ? 'top' : 'bottom'} align={placement === 'rail' ? 'start' : 'end'} sideOffset={8} className='z-50 outline-none')
+        Menu.Popup(className={POPUP_CLASS})
+          div(className='px-3 py-2')
+            if username
+              p(className='truncate text-[13px] text-muted-foreground') #{`@${username}`}
+            elseif me.user.email
+              p(className='truncate text-[13px] text-muted-foreground') #{me.user.email}
+          Menu.Separator(className='mx-1 my-1 h-px bg-border')
+          if username
+            fragment
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Profile
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(EXPLORE_PATH)}) Explore
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(CREATOR_PATH)}) Creator
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(GO_LIVE_PATH)}) Go Live
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(BOOKMARKS_PATH)}) Bookmarks
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SEARCH_PATH)}) Search
+              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SETTINGS_PATH)}) Settings
+          else
+            Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username
+          if isStaff(me)
+            Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ADMIN_PATH)}) Admin
+          Menu.Separator(className='mx-1 my-1 h-px bg-border')
+          Menu.Item(className={ITEM_CLASS} onClick={handleSignOut}) Sign out
+elseif status === 'signedOut'
+  if placement === 'rail'
+    Link(href={signInPath(path)} className={buttonClass('secondary', 'md', SIGN_IN_CLASS.rail)} title='Sign in')
+      Icon(name='user' size={20})
+      span(className='sr-only xl:not-sr-only') Sign in
+  else
+    Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', SIGN_IN_CLASS.bar)}) Sign in
+else
+  div(className={PLACEHOLDER_CLASS[placement]} aria-hidden={true})
+    span(className='size-8 rounded-full bg-surface-2')

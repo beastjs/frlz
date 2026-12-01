@@ -1,0 +1,103 @@
+module
+  const STATE_CLASS = 'flex flex-col items-center px-6 py-20 text-center'
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+
+import { useEffect, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import ProfileHeader from '@/components/profile/ProfileHeader.btsx'
+import ProfileSkeleton from '@/components/profile/ProfileSkeleton.btsx'
+import ProfileTabs from '@/components/profile/ProfileTabs.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { signInPath } from '@/lib/auth/guard'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { setPageTitle } from '@/lib/pageTitle'
+import { useRoute } from '@/lib/router'
+import { profileTitle } from '@/lib/routeTitle'
+import { BLOCKED_SETTINGS_PATH } from '@/lib/settings/paths'
+import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
+
+// /u/:username — anyone's profile, live: edits show here without a reload. The tab
+// reads "<Display name> (@username) · freshpic" once the profile has loaded.
+// The server returns null for a missing or deleted account and to someone the owner
+// blocked, so the null state stays neutral. Everything else about what you may see
+// comes from `follows.relationship`: someone you blocked keeps their header and shows
+// "You blocked" with Unblock in place of their content, and a private account shows
+// its header to everyone and its content to the owner and followers
+// (`canViewContent`).
+setup
+  const { path, params } = useRoute()
+  const username = params.username ?? ''
+  const { status, me } = useSession()
+  const profile = useQuery(api.users.getByUsername, { username })
+  const title = profile ? profileTitle(profile.displayName, profile.username) : null
+  const relationshipQuery = useQuery(api.follows.relationship, profile ? { userId: profile.userId } : 'skip')
+  // undefined while it can't be told yet (session loading, or the query in flight): the
+  // content area then waits rather than flashing posts before "You blocked" or "private".
+  const relationship = status === 'loading' ? undefined : relationshipQuery
+  const [unblocking, setUnblocking] = useState(false)
+  const unblock = useMutation(api.blocks.unblock)
+
+  useEffect(() => {
+    setPageTitle(title)
+    return () => setPageTitle(null)
+  }, [title])
+
+  const handleUnblock = async () => {
+    if (!profile || unblocking) return
+    setUnblocking(true)
+    try {
+      await unblock({ userId: profile.userId })
+      toast.success(`Unblocked @${profile.username}`)
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setUnblocking(false)
+    }
+  }
+
+if profile === undefined
+  fragment
+    h1(tabIndex={-1} className='sr-only outline-none') #{`@${username}`}
+    ProfileSkeleton
+elseif profile === null
+  fragment
+    h1(tabIndex={-1} className='sr-only outline-none') Profile
+    section(className={STATE_CLASS})
+      div(className={STATE_ICON_CLASS})
+        Icon(name='user' size={22})
+      p(className='mt-4 text-sm font-medium') This account isn't available
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') There's no #{`@${username}`} you can view. Check the spelling and try again.
+      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+else
+  fragment
+    ProfileHeader(profile={profile} signedIn={me !== null} relationship={relationship})
+    if relationship === undefined
+      div(className='grid min-h-40 place-items-center text-muted-foreground')
+        Spinner(label='Loading profile content')
+    elseif relationship.state === 'blocked'
+      section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
+        div(className={STATE_ICON_CLASS})
+          Icon(name='ban' size={22})
+        p(className='mt-4 text-sm font-medium') #{`You blocked @${profile.username}`}
+        p(className='mt-1 max-w-xs text-sm text-muted-foreground') They can't see your profile or posts or interact with you, and you won't see their posts.
+        div(className='mt-6 flex gap-2')
+          Button(variant='secondary' size='sm' pending={unblocking} onClick={handleUnblock}) Unblock
+          Link(href={BLOCKED_SETTINGS_PATH} className={buttonClass('ghost', 'sm')}) Blocked accounts
+    elseif !relationship.canViewContent
+      section(aria-label='Profile content' className={`${STATE_CLASS} border-t border-border py-16`})
+        div(className={STATE_ICON_CLASS})
+          Icon(name='lock' size={22})
+        p(className='mt-4 text-sm font-medium') This account is private
+        if relationship.state === 'requested'
+          p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`You asked to follow @${profile.username}. Their posts, lives and replays show up here once they accept.`}
+        else
+          p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see their posts, lives and replays.`}
+        if me === null
+          Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', 'mt-6')}) Sign in
+    else
+      ProfileTabs(userId={profile.userId} username={profile.username} isSelf={profile.isSelf})

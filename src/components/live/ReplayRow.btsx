@@ -1,0 +1,28 @@
+module
+  import type { ReplayCard } from '../../../convex/live/types'
+
+import Link from '@/components/ui/Link.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { broadcastDuration, watchPath } from '@/lib/live/status'
+
+props { replay }: { replay: ReplayCard }
+
+setup
+  const duration = broadcastDuration(replay.startedAt, replay.endedAt)
+  const date = replay.startedAt === null
+    ? null
+    : new Date(replay.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
+Link(href={watchPath(replay.sessionId)} className='flex items-center gap-3 px-4 py-3 outline-none transition-colors duration-150 ease-[ease] hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
+  div(className='relative aspect-video w-32 shrink-0 overflow-hidden rounded-sm border border-border bg-surface sm:w-40')
+    if replay.thumbnailUrl
+      img(src={replay.thumbnailUrl} alt='' loading='lazy' className='size-full object-cover')
+    else
+      div(className='grid size-full place-items-center bg-gradient-to-br from-surface-2 via-surface to-background text-muted-foreground')
+        Icon(name='video' size={20})
+    if duration
+      span(className='absolute bottom-1 right-1 rounded-sm bg-black/70 px-1 text-2xs font-medium text-white') #{duration}
+  div(className='min-w-0')
+    p(className='line-clamp-2 break-words text-sm font-semibold leading-5') #{replay.title}
+    if date
+      p(className='mt-0.5 text-xs text-muted-foreground') #{`Streamed ${date}`}

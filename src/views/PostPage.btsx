@@ -1,0 +1,65 @@
+module
+  const STATE_CLASS = 'flex flex-col items-center px-6 py-20 text-center'
+  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
+
+import { useEffect } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import CommentThread from '@/components/comments/CommentThread.btsx'
+import PostCard from '@/components/posts/PostCard.btsx'
+import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { COMMENT_BOX_ID } from '@/lib/comments/comments'
+import { useQuery } from '@/lib/convex/hooks'
+import { actionTarget } from '@/lib/posts/reposts'
+import { setPageTitle } from '@/lib/pageTitle'
+import { profilePath } from '@/lib/profile/paths'
+import { navigate, useRoute } from '@/lib/router'
+import { postTitle } from '@/lib/routeTitle'
+
+// /p/:postId — one post, live, and its comments: an edit shows here at once. A repost's
+// page shows its original, with the original's comments. The server returns null for
+// a missing, deleted or removed post and for one you may not see (followers-only,
+// private, a block), so the null state is one neutral "not available" for all of them.
+setup
+  const { params } = useRoute()
+  const postId = params.postId ?? ''
+  const post = useQuery(api.posts.get, { postId })
+  // The thread is the original's (none while a repost's original is unavailable).
+  const target = post ? actionTarget(post) : null
+  const titled = target ?? post
+  const title = titled ? postTitle(titled.author.displayName, titled.author.username) : null
+
+  useEffect(() => {
+    setPageTitle(title)
+    return () => setPageTitle(null)
+  }, [title])
+
+  const handleDeleted = () => {
+    if (target) navigate(profilePath(target.author.username), { replace: true })
+  }
+
+  // The comment button moves to the box (signed out, to the sign-in prompt).
+  const handleComment = () => {
+    const box = document.getElementById(COMMENT_BOX_ID)
+    if (box !== null) box.focus()
+    else document.getElementById('comments')?.scrollIntoView({ block: 'start' })
+  }
+
+PageHeader(title='Post')
+if post === undefined
+  PostSkeleton(count={1})
+elseif post === null
+  section(className={STATE_CLASS})
+    div(className={STATE_ICON_CLASS})
+      Icon(name='image' size={22})
+    p(className='mt-4 text-sm font-medium') This post isn't available
+    p(className='mt-1 max-w-xs text-sm text-muted-foreground') It may have been deleted, or its author shares it with fewer people.
+    Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+else
+  fragment
+    PostCard(post={post} expanded={true} onDeleted={handleDeleted} onComment={handleComment})
+    if target
+      CommentThread(post={target})

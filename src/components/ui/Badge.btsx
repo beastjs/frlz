@@ -1,0 +1,26 @@
+module
+  import type { OctaneNode } from 'octane'
+
+  export type BadgeVariant = 'neutral' | 'accent' | 'live' | 'danger'
+
+  export interface BadgeProps {
+    variant?: BadgeVariant
+    className?: string
+    children?: OctaneNode
+  }
+
+  const BADGE_VARIANTS = {
+    neutral: 'bg-surface-2 text-muted-foreground',
+    accent: 'bg-accent/15 text-accent',
+    live: 'bg-live text-accent-foreground uppercase tracking-wide',
+    danger: 'bg-destructive/15 text-destructive',
+  } as const satisfies Record<BadgeVariant, string>
+
+import { cn } from '@/lib/utils'
+
+props { variant = 'neutral', className, children }: BadgeProps
+
+span(className={cn('inline-flex h-5 items-center gap-1 rounded-[6px] px-1.5 text-[11px] font-semibold leading-none', BADGE_VARIANTS[variant], className)})
+  if variant === 'live'
+    span(className='size-1.5 rounded-full bg-current' aria-hidden={true})
+  | #{children}

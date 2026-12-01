@@ -1,0 +1,45 @@
+module
+  import type { UsernameCheck } from '@/lib/profile/usernameCheck'
+
+  export interface UsernameStatusProps {
+    id: string
+    check: UsernameCheck
+    username: string
+  }
+
+  // Each state is its own element, so each one fades in as it replaces the last
+  // (150 ms, ease-out: it is feedback on every pause in typing, so short and quiet).
+  // Fixed height: the form below never jumps.
+  const LINE_CLASS = 'flex items-center gap-1.5 opacity-100 transition-opacity duration-150 ease-out starting:opacity-0'
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { USERNAME_MAX, USERNAME_MIN } from '../../../convex/profiles/username'
+
+// The live line under the onboarding username field. Announced politely, so screen
+// readers hear "available" / "taken" without being interrupted mid-word.
+props { id, check, username }: UsernameStatusProps
+
+div(id={id} aria-live='polite' className='h-5 text-[13px]')
+  switch check.kind
+    case 'checking'
+      p(className={[LINE_CLASS, 'text-muted-foreground']})
+        Spinner(size={12})
+        | Checking…
+    case 'available'
+      p(className={[LINE_CLASS, 'text-foreground']})
+        span(className='text-positive')
+          Icon(name='check' size={14})
+        | #{`@${username}`} is available
+    case 'taken'
+      p(className={[LINE_CLASS, 'text-destructive']})
+        Icon(name='close' size={14})
+        | #{`@${username}`} is taken
+    case 'unchecked'
+      p(className={[LINE_CLASS, 'text-muted-foreground']})
+        Icon(name='circle-alert' size={14})
+        | Couldn't check right now. You can still continue.
+    case 'invalid'
+      p(className={[LINE_CLASS, 'text-destructive']}) #{check.message}
+    default
+      p(className={[LINE_CLASS, 'text-muted-foreground']}) #{USERNAME_MIN}–#{USERNAME_MAX} letters, numbers or underscores.

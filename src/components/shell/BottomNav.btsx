@@ -1,0 +1,37 @@
+module
+  export interface BottomNavProps {
+    onCreate: () => void
+  }
+
+  // The ring sits inside the item (inset): the bar is flush with the screen edges.
+  const ITEM_CLASS = 'grid h-14 flex-1 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent aria-[current=page]:text-foreground'
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { useRoute } from '@/lib/router'
+import { BOTTOM_LEFT, BOTTOM_RIGHT, isActive, scrollTopIfActive, useNavItems } from './nav'
+
+// Phones only (below 768 px). Its height is --bottom-nav-height, which the main column
+// and the toast viewport leave room for.
+props { onCreate }: BottomNavProps
+
+setup
+  const { path } = useRoute()
+  const rightItems = useNavItems(BOTTOM_RIGHT)
+
+nav(aria-label='Primary' className='fixed inset-x-0 bottom-0 z-40 flex h-(--bottom-nav-height) items-start border-t border-border bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden')
+  each item in BOTTOM_LEFT key item.path
+    Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ITEM_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
+      Icon(name={item.icon} size={24})
+  // 36 px tall to the eye; the ::after hit area makes it 44 px.
+  div(className='grid h-14 flex-1 place-items-center')
+    button(
+      ~ type='button'
+      ~ onClick={onCreate}
+      ~ aria-label='Create'
+      ~ className='relative grid h-9 w-12 place-items-center rounded-sm bg-accent text-accent-foreground outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.97] motion-reduce:active:scale-100 after:absolute after:-inset-y-1 after:inset-x-0'
+      ~ )
+      Icon(name='create-post' size={20})
+  each item in rightItems key item.path
+    Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ITEM_CLASS} aria-label={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
+      Icon(name={item.icon} size={24})

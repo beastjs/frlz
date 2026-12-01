@@ -1,0 +1,286 @@
+module
+  import type { PostView } from '../../../convex/posts/types'
+
+  export interface ReactionBarProps {
+    /** The post the bar acts on: for a repost card, its original. */
+    post: PostView
+    /** The post page: also shows which reactions it has. */
+    expanded?: boolean
+    /** The post page's comment button moves to the comment box instead of linking to the page. */
+    onComment?: () => void
+  }
+
+  // Icon buttons: 36 px to the eye, 44 px to the finger (::after). Press feedback is a
+  // 150 ms scale to 0.95 (small targets read a little more press than 0.97); reduced
+  // motion keeps the colour change only. A held finger selects nothing and brings up no
+  // callout, so a long press can open the picker.
+  const ACTION_CLASS = 'relative inline-flex h-9 min-w-9 select-none items-center justify-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground outline-none transition-[transform,color,background-color] duration-150 ease-out [-webkit-touch-callout:none] touch-manipulation after:absolute after:-inset-1 hover:bg-surface-2_ hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-95 motion-reduce:active:scale-100 data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground'
+  // After a change (your tap, or another device), the new glyph pops in (`popIn`, 150 ms);
+  // never on mount, so loading a feed animates nothing.
+  const GLYPH_CLASS = 'flex items-center justify-center size-5 text-[17px] leading-none'
+  const COUNT_CLASS = 'inline-block min-w-[1ch] tabular-nums'
+  // The picker scales from the bar and fades, 150 ms in, 100 ms out, like the app's menus.
+  // Its emoji lift a little under the mouse (hover-capable pointers only), never when the
+  // keyboard moves focus.
+  const PICKER_CLASS = 'flex origin-(--transform-origin) items-center gap-0.5 rounded-full border border-border bg-surface p-1 shadow-xl outline-none transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
+  const PICKER_ITEM_CLASS = 'group grid size-11 cursor-default select-none place-items-center rounded-full outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent aria-checked:bg-accent/15'
+  const PICKER_EMOJI_CLASS = 'text-[24px] leading-none transition-transform duration-150 ease-out group-hover:scale-110 motion-reduce:group-hover:scale-100'
+
+import { RefObject, useEffect, useLayoutEffect, useRef } from 'octane'
+import { Popover } from '@octanejs/base-ui/popover'
+import { api } from '../../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { signInPath } from '@/lib/auth/guard'
+import { useQuery } from '@/lib/convex/hooks'
+import { countLabel } from '@/lib/graph/follow'
+import { commentCountLabel } from '@/lib/comments/comments'
+import { popIn, rollCount } from '@/lib/motion'
+import { postPath } from '@/lib/posts/paths'
+import { repostAvailability, repostButtonLabel } from '@/lib/posts/reposts'
+import { REACTIONS, type ReactionMeta, reactionBreakdown, reactionButtonLabel, reactionCountLabel, reactionMeta, tapReaction, type ReactionType } from '@/lib/posts/reactions'
+import { useBookmark, useReaction, UseReactionResult, useRepost } from '@/lib/posts/usePostActions'
+import { radioIndexAfterKey } from '@/lib/posts/picker'
+import { useReactionPicker, type ReactionPicker } from '@/lib/posts/useReactionPicker'
+import { useRoute } from '@/lib/router'
+import { cn } from '@/lib/utils'
+import { useSession } from '@/stores/session'
+import { LiveReactionMeta } from '@/lib/live/reactions';
+
+// Under every post: react (a tap likes, or takes your reaction off; resting the mouse on
+// the bar previews the six reactions without moving focus, holding a finger on Like opens
+// them, and so does the smiley button, by click, keyboard or screen reader: a menu of six
+// radio items, arrows to move, Enter to pick, Escape to close), the live total, and save it
+// for later. Between them, the comment count (to the post page's thread) and repost
+// (only public posts on public accounts; pressed again, it undoes). Like, repost and save
+// answer a tap at once and go back if the server says no (a toast says why). Signed out,
+// they lead to sign in.
+module
+  type LikeButtonProps = {
+    barRef: RefObject<HTMLDivElement|null>
+    likeRef: RefObject<HTMLButtonElement|null>
+    countRef: RefObject<HTMLSpanElement|null>
+    signIn: string
+    signedIn: boolean
+    picker: ReactionPicker
+    shown: ReactionMeta | null
+    handleTap: VoidFunction
+    reaction: UseReactionResult
+  }
+component LikeButton
+  props {barRef, likeRef, signIn, signedIn, picker, shown, handleTap, reaction, countRef}: LikeButtonProps
+  div(
+    ~ ref={barRef}
+    ~ role='group'
+    ~ aria-label='Reactions'
+    ~ className='flex items-center gap-2'
+    ~ onPointerEnter={signedIn ? picker.hover.onPointerEnter : undefined}
+    ~ onPointerLeave={signedIn ? picker.hover.onPointerLeave : undefined}
+    ~ )
+    if signedIn
+      fragment
+        button(
+          ~ ref={likeRef}
+          ~ type='button'
+          ~ className={cn(ACTION_CLASS, shown && 'text-foreground')}
+          ~ aria-pressed={shown !== null}
+          ~ aria-label={`${reactionButtonLabel(reaction.reaction)}, ${reactionCountLabel(reaction.count)}`}
+          ~ title={shown ? 'Remove your reaction' : 'Like'}
+          ~ onClick={handleTap}
+          ~ onPointerDown={picker.press.onPointerDown}
+          ~ onPointerMove={picker.press.onPointerMove}
+          ~ onPointerUp={picker.press.onPointerUp}
+          ~ onPointerCancel={picker.press.onPointerCancel}
+          ~ onContextMenu={picker.press.onContextMenu}
+          ~ )
+          each glyph in [reaction.reaction ?? 'none'] key glyph
+            span(aria-hidden={true} className={GLYPH_CLASS})
+              if shown
+                | #{shown.emoji}
+              else
+                Icon(name='thumbs-up' size={18})
+          span(className='inline-flex overflow-hidden')
+            span(ref={countRef} aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
+    else
+      Link(href={signIn} className={ACTION_CLASS} aria-label={`Sign in to react, ${reactionCountLabel(reaction.count)}`})
+        span(aria-hidden={true} className={GLYPH_CLASS})
+          Icon(name='thumbs-up' size={18})
+          span(aria-hidden={true} className={COUNT_CLASS}) #{reaction.count === 0 ? '' : countLabel(reaction.count)}
+// ROOT
+props { post, expanded = false, onComment }: ReactionBarProps
+setup
+  const { me } = useSession()
+  const signedIn = me !== null
+  const { path, search } = useRoute()
+  const signIn = signInPath(path + search)
+  const reaction = useReaction(post)
+  const bookmark = useBookmark(post)
+  const repost = useRepost(post)
+  const repostable = repostAvailability(post)
+  const commentsHref = `${postPath(post.postId)}#comments`
+  const commentLabel = commentCountLabel(post.counts.comments)
+  const picker = useReactionPicker()
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const pickerRef = useRef<HTMLDivElement | null>(null)
+  const likeRef = useRef<HTMLButtonElement | null>(null)
+  const bookmarkRef = useRef<HTMLButtonElement | null>(null)
+  const repostRef = useRef<HTMLButtonElement | null>(null)
+  const repostCountRef = useRef<HTMLSpanElement | null>(null)
+  const previousReposts = useRef(repost.count)
+  const checkedIndex = Math.max(0, REACTIONS.findIndex((option) => option.type === reaction.reaction))
+  const countRef = useRef<HTMLSpanElement | null>(null)
+  const previousCount = useRef(reaction.count)
+  const shown = reaction.reaction === null ? null : reactionMeta(reaction.reaction)
+  const glyphKey = reaction.reaction ?? 'none'
+  const glyphs = useRef({ reaction: glyphKey, bookmarked: bookmark.bookmarked, reposted: repost.reposted })
+  const summary = useQuery(api.reactions.summary, expanded ? { postId: post.postId } : 'skip')
+  const breakdown = summary == null ? [] : reactionBreakdown(summary.byType)
+
+  // Before paint, so the new glyph never shows a frame at full size first.
+  useLayoutEffect(() => {
+    const before = glyphs.current
+    glyphs.current = { reaction: glyphKey, bookmarked: bookmark.bookmarked, reposted: repost.reposted }
+    if (before.reaction !== glyphKey) popIn(likeRef.current?.firstElementChild ?? null)
+    if (before.bookmarked !== bookmark.bookmarked) popIn(bookmarkRef.current?.firstElementChild ?? null)
+    if (before.reposted !== repost.reposted) popIn(repostRef.current?.firstElementChild ?? null)
+  }, [glyphKey, bookmark.bookmarked, repost.reposted])
+
+  // The total rolls in from the direction it moved, on your tap or someone else's.
+  useEffect(() => {
+    const before = previousCount.current
+    previousCount.current = reaction.count
+    if (before !== reaction.count) rollCount(countRef.current, reaction.count > before ? 1 : -1)
+  }, [reaction.count])
+
+  useEffect(() => {
+    const before = previousReposts.current
+    previousReposts.current = repost.count
+    if (before !== repost.count) rollCount(repostCountRef.current, repost.count > before ? 1 : -1)
+  }, [repost.count])
+
+  const handleTap = () => {
+    if (picker.consumeLongPress()) return
+    reaction.choose(tapReaction(reaction.reaction))
+  }
+
+  const handlePick = (type: ReactionType) => {
+    picker.close()
+    reaction.choose(type)
+  }
+
+  const pickerItems = () => [...(pickerRef.current?.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]') ?? [])]
+
+  // Arrows, Home and End move focus between the reactions (one tab stop: the checked one).
+  const handlePickerKey = (event: KeyboardEvent) => {
+    const items = pickerItems()
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = radioIndexAfterKey(event.key, index === -1 ? checkedIndex : index, items.length)
+    if (next === null) return
+    event.preventDefault()
+    items[next]?.focus()
+  }
+
+  // A mouse pick in a hover preview leaves focus where it was (you may be typing elsewhere).
+  const keepFocus = (event: PointerEvent) => {
+    if (picker.openedBy === 'hover' && event.pointerType === 'mouse') event.preventDefault()
+  }
+
+  // The smiley pressed while a preview shows makes it deliberate: focus goes in now.
+  useEffect(() => {
+    if (picker.openedBy !== 'trigger' || pickerRef.current === null) return
+    if (pickerRef.current.contains(document.activeElement)) return
+    pickerItems()[checkedIndex]?.focus()
+  }, [picker.openedBy])
+
+div(className='mt-2 flex items-center justify-between')
+  LikeButton(barRef={barRef} likeRef={likeRef} countRef={countRef} signIn={signIn} signedIn={signedIn} picker={picker} shown={shown} handleTap={handleTap} reaction={reaction} )
+  Popover.Root(open={picker.open} onOpenChange={picker.onOpenChange} modal={false})
+    // Popover.Trigger(className={ACTION_CLASS} aria-label='Choose a reaction' title='Choose a reaction')
+    //   Icon(name='smile-plus' size={18})
+    Popover.Portal
+      Popover.Positioner(anchor={barRef} side='top' align='start' sideOffset={6} className='z-50 outline-none')
+        Popover.Popup(
+          ~ ref={pickerRef}
+          ~ initialFocus={picker.focus.initial}
+          ~ finalFocus={picker.focus.final}
+          ~ aria-label='Reactions'
+          ~ className={PICKER_CLASS}
+          ~ onPointerEnter={picker.hover.onPointerEnter}
+          ~ onPointerLeave={picker.hover.onPointerLeave}
+          ~ )
+          div(role='menu' aria-orientation='horizontal' aria-label='Choose a reaction' className='flex items-center gap-0.5' onKeyDown={handlePickerKey})
+            each option, index in REACTIONS key option.type
+              button(
+                ~ type='button'
+                ~ role='menuitemradio'
+                ~ aria-checked={reaction.reaction === option.type}
+                ~ aria-label={option.label}
+                ~ title={option.label}
+                ~ tabIndex={index === checkedIndex ? 0 : -1}
+                ~ className={PICKER_ITEM_CLASS}
+                ~ onPointerDown={keepFocus}
+                ~ onClick={() => handlePick(option.type)}
+                ~ )
+                span(aria-hidden={true} className={PICKER_EMOJI_CLASS}) #{option.emoji}
+  if onComment
+    button(type='button' className={ACTION_CLASS} aria-label={commentLabel} title='Comment' onClick={onComment})
+      span(aria-hidden={true} className={GLYPH_CLASS})
+        Icon(name='message-circle' size={18})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{post.counts.comments === 0 ? '' : countLabel(post.counts.comments)}
+  else
+    Link(href={commentsHref} className={ACTION_CLASS} aria-label={commentLabel} title='Comment')
+      span(aria-hidden={true} className={GLYPH_CLASS})
+        Icon(name='message-circle' size={18})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{post.counts.comments === 0 ? '' : countLabel(post.counts.comments)}
+  // Your repost stays undoable after the original stops being public.
+  if !repostable.allowed && !(signedIn && repost.reposted)
+    // Not a disabled button: a disabled one can't be focused, and its tooltip wouldn't say why.
+    span(role='button' tabIndex={0} aria-disabled={true} aria-label={`Repost, ${repostable.reason}`} title={repostable.reason ?? undefined} className={cn(ACTION_CLASS, 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground active:scale-100')})
+      span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
+        Icon(name='repost' size={24})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
+
+  elseif signedIn
+    button(
+      ~ ref={repostRef}
+      ~ type='button'
+      ~ className={cn(ACTION_CLASS, repost.reposted && 'text-accent hover:text-accent')}
+      ~ aria-pressed={repost.reposted}
+      ~ aria-label={repostButtonLabel(repost.reposted, repost.count)}
+      ~ title={repost.reposted ? 'Undo repost' : 'Repost'}
+      ~ onClick={repost.toggle}
+      ~ )
+      each on in [repost.reposted] key String(on)
+        span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
+          Icon(name='repost' size={24})
+      span(className='inline-flex overflow-hidden')
+        span(ref={repostCountRef} aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
+  else
+    Link(href={signIn} className={ACTION_CLASS} aria-label={repostButtonLabel(false, repost.count).replace(/^Repost/, 'Sign in to repost')})
+      span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
+        Icon(name='repost' size={24})
+      span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
+  div(className='')
+    if signedIn
+      button(
+        ~ ref={bookmarkRef}
+        ~ type='button'
+        ~ className={cn(ACTION_CLASS, bookmark.bookmarked && 'text-accent hover:text-accent')}
+        ~ aria-pressed={bookmark.bookmarked}
+        ~ aria-label='Bookmark'
+        ~ title={bookmark.bookmarked ? 'Remove from bookmarks' : 'Save to bookmarks'}
+        ~ onClick={bookmark.toggle}
+        ~ )
+        each saved in [bookmark.bookmarked] key String(saved)
+          span(aria-hidden={true} className={GLYPH_CLASS})
+            Icon(name={saved ? 'bookmark-filled' : 'bookmark'} size={20})
+    else
+      Link(href={signIn} className={ACTION_CLASS} aria-label='Sign in to bookmark')
+        Icon(name='bookmark' size={18})
+  if breakdown.length > 0
+    ul(aria-label='Reactions by type' className='order-last mt-1 flex w-full items-center gap-2 text-xs text-muted-foreground')
+      each item in breakdown key item.type
+        li(className='flex items-center gap-1' title={item.label})
+          span(aria-hidden={true}) #{item.emoji}
+          span(className='tabular-nums') #{countLabel(item.count)}
+          span(className='sr-only') #{item.label}

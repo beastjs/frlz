@@ -1,0 +1,42 @@
+module
+  export interface SearchBoxProps {
+    value: string
+    onValueChange: (value: string) => void
+    /** A search is on its way: a small spinner shows at the end if it takes a moment. */
+    busy?: boolean
+    placeholder?: string
+    className?: string
+  }
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Input from '@/components/ui/Input.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { SEARCH_MAX_LENGTH } from '@/lib/search/search'
+import { cn } from '@/lib/utils'
+
+// The search field: magnifier, input, and a spinner while results are on their way.
+// The spinner takes the magnifier's place only after 300 ms (both crossfade on the same
+// delay), so a quick answer shows no flicker at all; it leaves at once when the results
+// land. The end of the field stays free for the browser's clear button. Focus is the
+// field's own ring (no motion: it is focused many times a day).
+props { value, onValueChange, busy = false, placeholder = 'Search ...', className }: SearchBoxProps
+
+div(className={cn('relative', className)})
+  span(className={cn('pointer-events-none absolute left-3 top-1/2 flex -translate-y-1/2 text-muted-foreground transition-opacity duration-150 ease-out', busy && 'opacity-0 delay-300')})
+    Icon(name='search' size={16})
+  if busy
+    span(className='pointer-events-none absolute left-3 top-1/2 flex -translate-y-1/2 text-muted-foreground opacity-100 transition-opacity delay-300 duration-150 ease-out starting:opacity-0')
+      Spinner(size={14} className='m-px')
+  Input(
+    ~ type='search'
+    ~ value={value}
+    ~ onValueChange={onValueChange}
+    ~ placeholder={placeholder}
+    ~ aria-label='Search'
+    ~ autoComplete='off'
+    ~ autoCapitalize='none'
+    ~ spellCheck={false}
+    ~ inputMode='search'
+    ~ maxLength={SEARCH_MAX_LENGTH}
+    ~ className='pl-9 border-0 bg-transparent'
+    ~ )

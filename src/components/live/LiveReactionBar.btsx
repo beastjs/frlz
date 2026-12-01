@@ -1,0 +1,181 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { LiveReactionType, LiveTotals } from '@/lib/live/reactions'
+
+  export interface LiveReactionBarProps {
+    sessionId: Id<'live_stream_sessions'>
+    signedIn: boolean
+    className?: string
+  }
+
+  // 44 px targets. Press feedback: 150 ms scale to 0.96 on the strong ease-out plus the
+  // surface tint; reduced motion keeps the tint only. While the bucket is empty the bar dims (150 ms opacity):
+  // the subtle "not now", instead of a toast per tap.
+  const PILL_CLASS = 'relative inline-flex h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-3 text-sm outline-none [-webkit-touch-callout:none] touch-manipulation transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.96] active:bg-surface-2 motion-reduce:active:scale-100'
+  const EMOJI_CLASS = 'text-[20px] leading-none'
+  const COUNT_CLASS = 'min-w-[1ch] text-xs font-medium tabular-nums text-muted-foreground'
+  const WHOLE = new Intl.NumberFormat('en-US')
+
+import { useEffect, useId, useMemo, useRef, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import Link from '@/components/ui/Link.btsx'
+import { signInPath } from '@/lib/auth/guard'
+import { useMutation, useQueryState } from '@/lib/convex/hooks'
+import { activeFloats, clearFloats, floatsAllowed, spawnFloat } from '@/lib/live/floats'
+import { createTapBucket, floatsToSpawn, LIVE_REACTIONS, NO_TOTALS, OTHERS_STAGGER_MS, reconcileTotals, shownTotals, TAP_COOLDOWN_SPOKEN, tapFailure } from '@/lib/live/reactions'
+import { useCooldown } from '@/lib/live/useCooldown'
+import { compactCount } from '@/lib/live/viewer'
+import { useRoute } from '@/lib/router'
+import { cn } from '@/lib/utils'
+
+// Love, fire and clap under a live broadcast (Task 18). Your tap floats up at once and
+// is sent (reactions.sendLive); other people's float as the totals grow
+// (reactions.liveTotals, minus your taps still on their way). The counts include your
+// taps at once. A local copy of the server's bucket (5 a second) answers a sixth tap
+// right away: no float, no request, the bar dims until a tap is back, and the live
+// region says so once per pause. Each pill's name stays "Send love"; its count is the
+// description (aria-describedby), so a changing total never renames it. Signed out, the pills lead to sign in. Under reduced motion
+// nothing floats: the counts tick instead. Until the totals first load the pills can't
+// be pressed: a tap then couldn't be told apart from the totals. While you're timed out
+// (Task 19: chat.listRecent's `timedOutUntil`, the chat panel's own subscription) the
+// bar dims and the pills are off, so no tap floats only to be refused. Floats:
+// src/lib/live/floats.ts.
+props { sessionId, signedIn, className }: LiveReactionBarProps
+
+setup
+  const { path, search } = useRoute()
+  const signIn = signInPath(path + search)
+  const { value: totals } = useQueryState(api.reactions.liveTotals, { sessionId })
+  // The same query and arguments as the chat panel's, so the client shares one subscription.
+  const { value: chat } = useQueryState(api.chat.listRecent, signedIn ? { sessionId } : 'skip')
+  const timeoutUntil = chat?.timedOutUntil ?? null
+  const timeout = useMemo(() => (timeoutUntil === null ? null : { until: timeoutUntil, reason: 'timeout' as const }), [timeoutUntil])
+  const timedOut = useCooldown(timeout) > 0
+  const sendLive = useMutation(api.reactions.sendLive)
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const layerRef = useRef<HTMLDivElement | null>(null)
+  const previous = useRef<LiveTotals | null>(null)
+  const pendingRef = useRef<LiveTotals>(NO_TOTALS)
+  const [pending, setPending] = useState<LiveTotals>(NO_TOTALS)
+  const bucket = useMemo(() => createTapBucket(), [sessionId])
+  const [coolingUntil, setCoolingUntil] = useState(0)
+  const [spoken, setSpoken] = useState('')
+  const cooling = coolingUntil > 0
+  const shown = shownTotals(totals ?? NO_TOTALS, pending)
+  const countId = useId()
+
+  const keepPending = (next: LiveTotals) => {
+    pendingRef.current = next
+    setPending(next)
+  }
+
+  /** Where a float of `type` starts: above its pill's emoji, in the layer's coordinates. */
+  const originOf = (type: LiveReactionType): number => {
+    const layer = layerRef.current
+    const emoji = barRef.current?.querySelector(`[data-reaction="${type}"] [data-emoji]`)
+    if (layer == null || emoji == null) return 0
+    const box = emoji.getBoundingClientRect()
+    return box.left - layer.getBoundingClientRect().left + box.width / 2
+  }
+
+  const float = (types: LiveReactionType[], staggerMs: number) => {
+    const layer = layerRef.current
+    if (layer === null || !floatsAllowed()) return
+    types.forEach((type, index) => spawnFloat(layer, type, originOf(type), index * staggerMs))
+  }
+
+  // Other people's taps: the growth since the last update, minus yours it now includes.
+  useEffect(() => {
+    if (totals == null) {
+      previous.current = null
+      return
+    }
+    const before = previous.current
+    previous.current = totals
+    if (before === null) return
+    const { others, pending: left } = reconcileTotals(before, totals, pendingRef.current)
+    keepPending(left)
+    float(floatsToSpawn({ active: activeFloats(layerRef.current), own: null, others }), OTHERS_STAGGER_MS)
+  }, [totals])
+
+  // Turning reduced motion on mid-broadcast stops what's floating.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const stop = () => {
+      if (query.matches) clearFloats(layerRef.current)
+    }
+    query.addEventListener('change', stop)
+    return () => query.removeEventListener('change', stop)
+  }, [])
+
+  // A tab that hides drops what's floating: it would only finish unseen, or stall.
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') clearFloats(layerRef.current)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // The dim lifts when a tap is back, and the message clears so a later pause is said again.
+  useEffect(() => {
+    if (coolingUntil === 0) return
+    const timer = setTimeout(() => {
+      setCoolingUntil(0)
+      setSpoken('')
+    }, Math.max(0, coolingUntil - Date.now()))
+    return () => clearTimeout(timer)
+  }, [coolingUntil])
+
+  const coolDown = (retryAfter: number) => {
+    if (coolingUntil === 0) setSpoken(TAP_COOLDOWN_SPOKEN)
+    setCoolingUntil(Math.max(coolingUntil, Date.now() + retryAfter))
+  }
+
+  const tap = (type: LiveReactionType) => {
+    const verdict = bucket.take(Date.now())
+    if (!verdict.ok) {
+      coolDown(verdict.retryAfter)
+      return
+    }
+    float(floatsToSpawn({ active: activeFloats(layerRef.current), own: type, others: NO_TOTALS }), 0)
+    keepPending({ ...pendingRef.current, [type]: pendingRef.current[type] + 1 })
+    sendLive({ sessionId, reaction: type }).catch((error: unknown) => {
+      keepPending({ ...pendingRef.current, [type]: Math.max(0, pendingRef.current[type] - 1) })
+      const failure = tapFailure(error)
+      if (failure.kind === 'cooldown') {
+        bucket.hold(Date.now(), failure.retryAfter)
+        coolDown(failure.retryAfter)
+      }
+    })
+  }
+
+if totals !== null
+  div(ref={barRef} className={cn('relative flex items-center gap-1.5', className)})
+    // Floats rise from here, over whatever is above (the player): never in the way of a tap.
+    div(ref={layerRef} aria-hidden={true} className='pointer-events-none absolute inset-x-0 bottom-full z-10 h-0')
+    p(role='status' aria-live='polite' className='sr-only') #{spoken}
+    if timedOut
+      span(id={`${countId}-timeout`} className='sr-only') You're timed out from reacting for now.
+    each reaction in LIVE_REACTIONS key reaction.type
+      span(data-reaction={reaction.type} className='contents')
+        if signedIn
+          button(
+            ~ type='button'
+            ~ disabled={totals === undefined || timedOut}
+            ~ aria-label={reaction.label}
+            ~ aria-describedby={timedOut ? `${countId}-${reaction.type} ${countId}-timeout` : `${countId}-${reaction.type}`}
+            ~ className={cn(PILL_CLASS, (cooling || timedOut) && 'opacity-50', timedOut && 'cursor-not-allowed')}
+            ~ onClick={() => tap(reaction.type)}
+            ~ )
+            span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}
+            if shown[reaction.type] > 0
+              span(aria-hidden={true} className={COUNT_CLASS}) #{compactCount(shown[reaction.type])}
+            span(id={`${countId}-${reaction.type}`} className='sr-only') #{`${WHOLE.format(shown[reaction.type])} so far`}
+        else
+          Link(href={signIn} aria-label={`Sign in to ${reaction.label.toLowerCase()}`} className={PILL_CLASS})
+            span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}
+            if shown[reaction.type] > 0
+              span(aria-hidden={true} className={COUNT_CLASS}) #{compactCount(shown[reaction.type])}

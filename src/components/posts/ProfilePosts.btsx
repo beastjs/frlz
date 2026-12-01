@@ -1,0 +1,48 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+
+  export interface ProfilePostsProps {
+    userId: Id<'users'>
+    username: string
+    isSelf: boolean
+  }
+
+  const PAGE_SIZE = 10
+
+import { api } from '../../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import PostCard from './PostCard.btsx'
+import PostSkeleton from './PostSkeleton.btsx'
+
+// The profile's Posts tab: the author's posts you may see (`posts.listByAuthor` asks the
+// visibility rules), newest first, loading more as you scroll. A page can come back
+// short or empty while more follow (posts hidden from you), so the empty state waits
+// for the last page and the sentinel keeps asking.
+props { userId, username, isSelf }: ProfilePostsProps
+
+setup
+  const posts = usePaginatedQuery(api.posts.listByAuthor, { userId }, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
+  const view = listView(posts.status, posts.results.length)
+
+fragment
+  if view === 'loading'
+    PostSkeleton(count={3})
+  elseif view === 'empty'
+    div(className='flex flex-col items-center px-6 py-16 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='image' size={22})
+      p(className='mt-4 text-sm font-medium') No posts yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{isSelf ? 'Photos and text you share show up here. Tap Create to post.' : `When @${username} shares something, it shows up here.`}
+  else
+    ul(aria-label='Posts')
+      each post in posts.results key post.postId
+        li
+          PostCard(post={post})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if posts.status === 'loadingMore' && posts.results.length > 0
+      Spinner(size={16})

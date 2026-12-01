@@ -1,0 +1,28 @@
+module
+  import type { ProfileView } from '@@/convex/profiles/types'
+
+  export interface PersonResultProps {
+    profile: ProfileView
+  }
+
+import { api } from '@@/convex/_generated/api'
+import FollowButton from '@/components/follows/FollowButton.btsx'
+import PersonRow from '@/components/follows/PersonRow.btsx'
+import { useQueryState } from '@/lib/convex/hooks'
+import { useFollow } from '@/lib/graph/useFollow'
+import { useSession } from '@/stores/session'
+
+// One person in search results: their row and a Follow button. Signed out, Follow leads
+// to sign in. The button waits for the relationship (and shows nothing if it can't load).
+props { profile }: PersonResultProps
+
+setup
+  const { status, me } = useSession()
+  const signedIn = me !== null
+  const relationship = useQueryState(api.follows.relationship, signedIn && !profile.isSelf ? { userId: profile.userId } : 'skip')
+  const serverState = profile.isSelf ? 'self' : signedIn ? relationship.value?.state : status === 'signedOut' ? 'none' : undefined
+  const follow = useFollow(profile, serverState)
+
+PersonRow(profile={profile})
+  if follow.state !== undefined
+    FollowButton(username={profile.username} isPrivate={profile.isPrivate} state={follow.state} signedIn={signedIn} onPress={follow.press} className='mb-0 shrink-0')

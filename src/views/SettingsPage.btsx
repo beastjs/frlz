@@ -1,0 +1,44 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+  import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
+  import { SUBSCRIPTIONS_PATH } from '@/lib/memberships/paths'
+  import { ACCOUNT_SETTINGS_PATH, BLOCKED_SETTINGS_PATH, NOTIFICATION_SETTINGS_PATH, PRIVACY_SETTINGS_PATH } from '@/lib/settings/paths'
+
+  const SECTIONS = [
+    { href: PROFILE_SETTINGS_PATH, icon: 'user', title: 'Profile', hint: 'Display name, photos, bio and website' },
+    { href: PRIVACY_SETTINGS_PATH, icon: 'lock', title: 'Privacy', hint: 'Private account' },
+    { href: NOTIFICATION_SETTINGS_PATH, icon: 'bell', title: 'Notifications', hint: 'What shows up under the bell' },
+    { href: BLOCKED_SETTINGS_PATH, icon: 'ban', title: 'Blocked and muted', hint: 'People you blocked or muted' },
+    { href: ACCOUNT_SETTINGS_PATH, icon: 'settings', title: 'Account', hint: 'Delete your account' },
+    { href: SUBSCRIPTIONS_PATH, icon: 'heart', title: 'Subscriptions', hint: 'Manage your creator memberships' },
+  ] as const satisfies readonly { href: string; icon: IconName; title: string; hint: string }[]
+
+import Icon from '@/lib/icons/Icon.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Switch from '@/components/ui/Switch.btsx'
+import { useDarkMode } from '@/lib/settings/theme'
+
+setup
+  const { darkMode, setDarkMode } = useDarkMode()
+
+PageHeader(title='Settings')
+section(aria-labelledby='appearance-heading' className='border-b border-border py-2')
+  h2#appearance-heading(className='px-4 pt-2 text-xs font-medium text-muted-foreground') Appearance
+  div(className='flex min-h-14 items-center gap-3 px-4 py-3')
+    span(className='grid size-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
+      Icon(name='moon' size={18})
+    label#dark-mode-label(htmlFor='dark-mode' className='flex flex-1 cursor-pointer items-center self-stretch text-sm font-medium') Dark mode
+    Switch(id='dark-mode' checked={darkMode} onCheckedChange={setDarkMode} aria-labelledby='dark-mode-label')
+nav(aria-label='Settings' className='flex flex-col py-2')
+  each section in SECTIONS key section.href
+    Link(
+      ~ href={section.href}
+      ~ className='flex min-h-14 items-center gap-3 px-4 py-3 outline-none transition-colors duration-150 hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
+      ~ )
+      span(className='grid size-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-muted-foreground')
+        Icon(name={section.icon} size={18})
+      span(className='flex min-w-0 flex-1 flex-col')
+        span(className='text-sm font-medium') #{section.title}
+        span(className='truncate text-[13px] text-muted-foreground') #{section.hint}
+      Icon(name='arrow-right' size={18} className='text-muted-foreground')

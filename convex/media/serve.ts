@@ -1,0 +1,31 @@
+// GET /img/<assetId>: the stable address of an uploaded image. Each request signs a
+// fresh, short-lived R2 URL and redirects to it, so links in cached query results
+// never expire. Avatars and covers are public, so this route has no auth. A post's
+// images need `?t=<token>`, which only viewers allowed to see the post are given
+// (media/tokens.ts); `media.servableImage` decides.
+import { internal } from "../_generated/api";
+import { httpAction } from "../_generated/server";
+import type { ServableImage } from "../media";
+import { r2Configured, signImageRead } from "./r2";
+
+export const IMAGE_PATH_PREFIX = "/img/";
+
+/**
+ * Browsers (and, for public images, CDNs) may reuse a redirect for 5 minutes; the R2 URL
+ * lasts an hour. A post image's redirect stays out of shared caches.
+ */
+const REDIRECT_CACHE_CONTROL = { public: "public, max-age=300", private: "private, max-age=300" } as const;
+
+export const serveImage = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const assetId = url.pathname.slice(IMAGE_PATH_PREFIX.length);
+  if (assetId === "" || assetId.includes("/")) return new Response("Not found", { status: 404 });
+  const token = url.searchParams.get("t");
+  const image: ServableImage | null = await ctx.runQuery(internal.media.servableImage, { assetId, token });
+  if (image === null) return new Response("Not found", { status: 404 });
+  if (!r2Configured()) return new Response("Image storage is not configured", { status: 503 });
+  return new Response(null, {
+    status: 302,
+    headers: { Location: await signImageRead(image.key), "Cache-Control": REDIRECT_CACHE_CONTROL[image.cache] },
+  });
+});

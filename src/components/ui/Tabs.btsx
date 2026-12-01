@@ -1,0 +1,34 @@
+module
+  import type { OctaneNode } from 'octane'
+
+  export interface TabItem {
+    value: string
+    label: string
+  }
+
+  export interface TabsProps {
+    items: readonly TabItem[]
+    /** Controlled: the caller renders the active tab's content as children. */
+    value: string
+    onValueChange: (value: string) => void
+    className?: string
+    'aria-label'?: string
+    children?: OctaneNode
+  }
+
+import { Tabs as BaseTabs } from '@octanejs/base-ui/tabs'
+
+// The underline slides between tabs (200 ms, ease-in-out: it moves on screen).
+// Reduced motion snaps it into place.
+props { items, value, onValueChange, className, 'aria-label': ariaLabel, children }: TabsProps
+
+BaseTabs.Root(value={value} onValueChange={(next: string) => onValueChange(next)} className={className})
+  BaseTabs.List(className='relative flex border-b border-border' aria-label={ariaLabel})
+    each item in items key item.value
+      BaseTabs.Tab(
+        ~ value={item.value}
+        ~ className='h-12 flex-1 px-4 text-sm font-medium text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:bg-surface-2 data-[active]:text-foreground'
+        ~ ) #{item.label}
+    BaseTabs.Indicator(className='absolute bottom-[-1px] left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-accent transition-[translate,width] duration-200 ease-in-out motion-reduce:transition-none')
+  BaseTabs.Panel(value={value} className='outline-none')
+    | #{children}

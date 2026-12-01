@@ -1,0 +1,40 @@
+module
+  import type { PostMediaView } from '../../../convex/posts/types'
+
+  export interface PostMediaGridProps {
+    media: PostMediaView[]
+    /** The post page: every image, a single one uncropped. A card shows up to four. */
+    expanded?: boolean
+    /** A card links its images to the post page. */
+    href?: string
+  }
+
+import Link from '@/components/ui/Link.btsx'
+import { mediaGrid } from '@/lib/posts/mediaGrid'
+import { cn } from '@/lib/utils'
+import PostImage from './PostImage.btsx'
+
+component Tiles
+  props { media, layout, single }: { media: PostMediaView[]; layout: ReturnType<typeof mediaGrid>; single: boolean }
+  div(className={cn('overflow-hidden rounded-md border border-border bg-sunken', layout.className)})
+    each tile in layout.tiles key media[tile.index].assetId
+      div(className={cn('relative min-h-0 overflow-hidden bg-black max-h-[34vh] w-full', tile.className)})
+        PostImage(url={media[tile.index].url} alt={`Image ${tile.index + 1} of ${media.length}`} fit={single ? 'contain' : 'cover'})
+        if tile.more > 0
+          fragment
+            div(aria-hidden={true} className='absolute inset-0 grid place-items-center bg-black/55 text-xl font-semibold text-white tabular-nums') #{`+${tile.more}`}
+            span(className='sr-only') #{`and ${tile.more} more`}
+
+props { media, expanded = false, href }: PostMediaGridProps
+
+setup
+  const layout = mediaGrid(media.length, expanded)
+  const single = expanded && media.length === 1
+
+if layout.tiles.length > 0
+  if href
+    Link(href={href} className='mt-3 block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label={media.length === 1 ? 'Open image' : `Open all ${media.length} images`})
+      Tiles(media={media} layout={layout} single={single})
+  else
+    div(className='mt-3')
+      Tiles(media={media} layout={layout} single={single})

@@ -1,0 +1,79 @@
+module
+  const PAGE_SIZE = 20
+  const LOADING_CLASS = 'grid min-h-32 place-items-center text-muted-foreground'
+  const EMPTY_CLASS = 'px-4 py-12 text-center text-sm text-muted-foreground'
+
+import { api } from '@@/convex/_generated/api'
+import LiveCard from '@/components/live/LiveCard.btsx'
+import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
+import PostCard from '@/components/posts/PostCard.btsx'
+import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
+import PersonResult from '@/components/search/PersonResult.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useNow } from '@/lib/clock'
+import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
+import { EXPLORE_TABS, explorePath, exploreTab } from '@/lib/discovery'
+import { listView } from '@/lib/listView'
+import { useRoute } from '@/lib/router'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+setup
+  const { query } = useRoute()
+  const tab = exploreTab(query.tab)
+  const posts = usePaginatedQuery(api.feed.discover, tab === 'for-you' ? {} : 'skip', { initialNumItems: PAGE_SIZE })
+  const streams = useQuery(api.discovery.trendingLive, tab === 'live' ? { limit: 24 } : 'skip')
+  const creators = useQuery(api.discovery.recommendedCreators, tab === 'creators' ? { limit: 24 } : 'skip')
+  const sentinel = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
+  const postView = listView(posts.status, posts.results.length)
+  const now = useNow()
+
+h1(tabIndex={-1} className='sr-only outline-none') Explore
+nav(aria-label='Explore sections' className='flex border-b border-border px-2 sm:px-4')
+  each item in EXPLORE_TABS key item.id
+    Link(
+      ~ href={explorePath(item.id)}
+      ~ aria-current={tab === item.id ? 'page' : undefined}
+      ~ className='flex min-h-12 min-w-0 flex-1 items-center justify-center border-b-2 border-transparent px-2 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground'
+      ~ ) #{item.label}
+switch tab
+  case 'for-you'
+    section(aria-label='For you')
+      if postView === 'loading'
+        PostSkeleton(count={3})
+      elseif postView === 'empty'
+        p(className={EMPTY_CLASS}) There are no recent public posts to show.
+      else
+        ul
+          each post in posts.results key post.postId
+            li
+              PostCard(post={post})
+      div(ref={sentinel} className='flex min-h-16 items-center justify-center text-muted-foreground')
+        if posts.status === 'loadingMore' && posts.results.length > 0
+          Spinner(label='Loading more posts')
+  case 'live'
+    section(aria-label='Trending live')
+      if streams === undefined
+        LiveSkeleton
+      elseif streams.length === 0
+        p(className={EMPTY_CLASS}) Nobody is streaming publicly right now.
+      else
+        ul(className='grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2')
+          each stream in streams key stream.sessionId
+            li(className='min-w-0')
+              LiveCard(card={stream} now={now})
+      div(className='px-4 pb-12 text-center')
+        Link(href='/live' className={buttonClass('secondary', 'sm')}) Browse live categories
+  case 'creators'
+    section(aria-label='Suggested creators' className='pb-12')
+      if creators === undefined
+        div(className={LOADING_CLASS})
+          Spinner(label='Loading creators')
+      elseif creators.length === 0
+        p(className={EMPTY_CLASS}) There are no creator suggestions right now.
+      else
+        ul(className='divide-y divide-border')
+          each creator in creators key creator.userId
+            li
+              PersonResult(profile={creator})

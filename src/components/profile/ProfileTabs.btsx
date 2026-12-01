@@ -1,0 +1,37 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+  import type { ProfileTabValue as TabValue } from '@/lib/profile/tabs'
+
+  export interface ProfileTabsProps {
+    userId: Id<'users'>
+    username: string
+    isSelf: boolean
+  }
+
+  const TABS = [
+    { value: 'posts', label: 'Posts' },
+    { value: 'live', label: 'Live' },
+    { value: 'replays', label: 'Replays' },
+  ] as const satisfies readonly { value: TabValue; label: string }[]
+
+import { useState } from 'octane'
+import ProfilePosts from '@/components/posts/ProfilePosts.btsx'
+import ProfileLive from '@/components/profile/ProfileLive.btsx'
+import ProfileReplays from '@/components/profile/ProfileReplays.btsx'
+import Tabs from '@/components/ui/Tabs.btsx'
+import { profileTab } from '@/lib/profile/tabs'
+
+props { userId, username, isSelf }: ProfileTabsProps
+
+// The chosen tab belongs to one profile: moving on to another starts at Posts.
+setup
+  const [chosen, setChosen] = useState<{ username: string; tab: TabValue }>({ username, tab: 'posts' })
+  const tab = profileTab(chosen, username)
+
+Tabs(items={TABS} value={tab} onValueChange={(next: string) => setChosen({ username, tab: next as TabValue })} aria-label='Profile content')
+  if tab === 'posts'
+    ProfilePosts(userId={userId} username={username} isSelf={isSelf})
+  elseif tab === 'live'
+    ProfileLive(userId={userId} username={username} isSelf={isSelf})
+  else
+    ProfileReplays(userId={userId} username={username} isSelf={isSelf})

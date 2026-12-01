@@ -1,0 +1,130 @@
+module
+  import type { CommentSort } from '../../../convex/comments/types'
+  import type { PostView } from '../../../convex/posts/types'
+
+  export interface CommentThreadProps {
+    /** The post the thread is under (a repost's original). */
+    post: PostView
+  }
+
+  const PAGE_SIZE = 20
+  const SORTS: readonly { value: CommentSort; label: string }[] = [
+    { value: 'top', label: 'Top' },
+    { value: 'new', label: 'Newest' },
+  ]
+  // The sort switch: two small segments; only the colours change (used often, so instant
+  // apart from a 150 ms colour ease).
+  const SORT_CLASS = 'h-7 rounded-full px-3 text-[13px] font-medium text-muted-foreground outline-none transition-[color,background-color] duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-pressed:bg-surface-2 aria-pressed:text-foreground'
+  // A row that arrives after the list first showed (yours, the next page) fades in
+  // (useEnteringRows: never on the first render or a sort switch); reduced motion drops
+  // the small slide.
+  const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
+
+import { useEffect, useRef, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import Icon from '@/lib/icons/Icon.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { signInPath } from '@/lib/auth/guard'
+import { COMMENT_BOX_ID, threadRows } from '@/lib/comments/comments'
+import { useLocalComments } from '@/lib/comments/useLocalComments'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { countLabel } from '@/lib/graph/follow'
+import { listView } from '@/lib/listView'
+import { ONBOARDING_PATH } from '@/lib/profile/paths'
+import { useRoute } from '@/lib/router'
+import { useEnteringRows } from '@/lib/enteringRows'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import { useSession } from '@/stores/session'
+import CommentBox from './CommentBox.btsx'
+import CommentThreadEntry from './CommentThreadEntry.btsx'
+
+// The conversation under a post (its page): the comment box, then the comments, the
+// pinned one first, by likes (Top) or newest first, loading more as you scroll. Your
+// comment shows at the top as soon as you send it. Signed out, the box is a way to sign
+// in. The server leaves out what you may not see (blocks either way, people you muted),
+// so a page can come back short: the empty state waits for the last page.
+props { post }: CommentThreadProps
+
+setup
+  const { status, me } = useSession()
+  const profile = me?.profile ?? null
+  const userId = me?.user._id ?? null
+  const { path, search } = useRoute()
+  const signIn = signInPath(path + search)
+  const [sort, setSort] = useState<CommentSort>('top')
+  const comments = usePaginatedQuery(api.comments.list, { postId: post.postId, sort }, { initialNumItems: PAGE_SIZE })
+  const local = useLocalComments(post.postId, null, profile, true)
+  const rows = threadRows(comments.results, local.mine)
+  const sentinelRef = useLoadMoreOnScroll(comments.status, comments.loadMore, PAGE_SIZE)
+  const view = listView(comments.status, rows.length)
+  const loaded = comments.status !== 'loading'
+  const isEntering = useEnteringRows(rows.map((row) => row.key), view === 'list' && loaded, sort)
+
+  // Your comments are squared with what the server shows (one deleted meanwhile goes).
+  useEffect(() => {
+    if (loaded) local.settle(comments.results, sort)
+  }, [comments.results, loaded, sort])
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const count = post.counts.comments
+
+  // Arriving from a card's comment count (/p/…#comments): start at the thread.
+  useEffect(() => {
+    if (window.location.hash === '#comments') sectionRef.current?.scrollIntoView({ block: 'start' })
+  }, [])
+
+section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='scroll-mt-16 border-t border-border')
+  div(className='flex items-center gap-2 px-4 pt-4 pb-3')
+    h2#comments-heading(className='text-[15px] font-semibold')
+      | Comments
+      if count > 0
+        span(className='ml-1.5 font-normal tabular-nums text-muted-foreground') #{countLabel(count)}
+    div(role='group' aria-label='Sort comments' className='ml-auto flex items-center gap-0.5')
+      each option in SORTS key option.value
+        button(type='button' className={SORT_CLASS} aria-pressed={sort === option.value} onClick={() => setSort(option.value)}) #{option.label}
+  div(className='px-4 pb-3')
+    if profile !== null && userId !== null
+      CommentBox(
+        ~ id={COMMENT_BOX_ID}
+        ~ userId={userId}
+        ~ postId={post.postId}
+        ~ parentId={null}
+        ~ me={profile}
+        ~ placeholder='Add a comment…'
+        ~ label='Write a comment'
+        ~ onSend={local.send}
+        ~ )
+    elseif status === 'needsUsername'
+      div(className='flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-4 py-3')
+        p(className='text-sm text-muted-foreground') Choose a username to join the conversation.
+        Link(href={ONBOARDING_PATH} className={buttonClass('secondary', 'sm')}) Choose
+    elseif status === 'signedOut'
+      div(className='flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-4 py-3')
+        p(className='text-sm text-muted-foreground') Sign in to join the conversation.
+        Link(href={signIn} className={buttonClass('primary', 'sm')}) Sign in
+  if view === 'loading'
+    div(className='flex h-24 items-center justify-center text-muted-foreground')
+      Spinner(size={16})
+  elseif view === 'empty'
+    div(className='flex flex-col items-center px-6 pt-8 pb-12 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='message-circle' size={22})
+      p(className='mt-4 text-sm font-medium') No comments yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Start the conversation.
+  else
+    ul(aria-label='Comments' className='px-4')
+      each row in rows key row.key
+        li(className={isEntering(row.key) ? ROW_CLASS : undefined})
+          CommentThreadEntry(
+            ~ comment={row.comment}
+            ~ pending={row.pending}
+            ~ postId={post.postId}
+            ~ me={profile}
+            ~ userId={userId}
+            ~ signInHref={signIn}
+            ~ onDeleted={(comment) => local.forget(comment.commentId)}
+            ~ )
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if comments.status === 'loadingMore' && rows.length > 0
+      Spinner(size={16})

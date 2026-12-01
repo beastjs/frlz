@@ -1,0 +1,36 @@
+module
+  import type { LiveStatus } from '../../../convex/lib/validators'
+  import type { PillTone } from '@/lib/live/status'
+
+  export interface StatusPillProps {
+    /** A session's status, or `replay` for a replay post. */
+    status: LiveStatus | 'replay'
+    className?: string
+  }
+
+  // One accent for live states: solid while live, tinted while connecting or reconnecting.
+  const TONES = {
+    live: 'bg-live text-accent-foreground uppercase tracking-wide',
+    pending: 'bg-accent/15 text-accent',
+    neutral: 'bg-surface-2 text-muted-foreground',
+    danger: 'bg-destructive/15 text-destructive',
+  } as const satisfies Record<PillTone, string>
+
+import { statusPill } from '@/lib/live/status'
+import { cn } from '@/lib/utils'
+
+// A broadcast's state at a glance. It follows the server (the webhook pipeline moves the
+// session), so a change recolors it over 200 ms instead of snapping. While live, its dot
+// carries a slow, faint ring (animate-live-ping, 2 s); the ring is only rendered while
+// live, so it stops the moment the session isn't, and reduced motion leaves the dot still.
+props { status, className }: StatusPillProps
+
+setup
+  const pill = status === 'replay' ? { label: 'Replay', tone: 'neutral' as const, pulse: false } : statusPill(status)
+
+span(className={cn('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold leading-none transition-[background-color,color] duration-200 ease-[ease]', TONES[pill.tone], className)})
+  span(aria-hidden={true} className='relative grid size-1.5 shrink-0 place-items-center')
+    if pill.pulse
+      span(className='absolute inset-0 rounded-full bg-current motion-safe:animate-live-ping')
+    span(className='relative size-1.5 rounded-full bg-current')
+  | #{pill.label}

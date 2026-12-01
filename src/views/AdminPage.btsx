@@ -1,0 +1,67 @@
+import { api } from '@@/convex/_generated/api'
+import AdminConfiguration from '@/components/admin/AdminConfiguration.btsx'
+import AdminLive from '@/components/admin/AdminLive.btsx'
+import AdminLog from '@/components/admin/AdminLog.btsx'
+import AdminReports from '@/components/admin/AdminReports.btsx'
+import AdminUsers from '@/components/admin/AdminUsers.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { ADMIN_TABS, adminPath, adminTab, isStaff } from '@/lib/admin/console'
+import { useQuery } from '@/lib/convex/hooks'
+import { useRoute } from '@/lib/router'
+import { useSession } from '@/stores/session'
+
+setup
+  const { me } = useSession()
+  const { query } = useRoute()
+  const tab = adminTab(query.tab)
+  const allowed = isStaff(me)
+  const admin = allowed && me?.user.role === 'admin'
+  const dashboard = useQuery(api.admin.dashboard, allowed && tab === 'overview' ? {} : 'skip')
+  const tiles = dashboard === undefined ? [] : [
+    { label: 'Open reports', value: dashboard.openReports, tab: 'reports' as const },
+    { label: 'Live broadcasts', value: dashboard.live, tab: 'live' as const },
+    { label: 'Active accounts', value: dashboard.active, tab: 'users' as const },
+    { label: 'Suspended accounts', value: dashboard.suspended, tab: 'users' as const },
+  ]
+  const count = (value: number) => dashboard !== undefined && value >= dashboard.countCap ? `${dashboard.countCap.toLocaleString()}+` : value.toLocaleString()
+
+PageHeader(title='Admin')
+if !allowed
+  section(className='px-4 py-14 text-center')
+    h2(className='font-semibold') Staff access required
+    Link(href='/' className='mt-3 inline-block text-sm text-accent underline') Return to Home
+else
+  fragment
+    nav(aria-label='Admin sections' className='flex flex-wrap border-b border-border px-2 sm:px-4')
+      each item in ADMIN_TABS key item.id
+        if item.id !== 'configuration' || admin
+          Link(href={adminPath(item.id)} aria-current={tab === item.id ? 'page' : undefined} className='inline-flex min-h-12 items-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground') #{item.label}
+    div(className='px-4 pb-16 pt-5 sm:px-6')
+      switch tab
+        case 'overview'
+          section(aria-label='Dashboard')
+            if dashboard === undefined
+              div(className='grid min-h-32 place-items-center text-muted-foreground')
+                Spinner(label='Loading dashboard')
+            else
+              ul(className='grid grid-cols-2 gap-3 lg:grid-cols-4')
+                each tile in tiles key tile.label
+                  li
+                    Link(href={adminPath(tile.tab)} className='block h-full rounded-md border border-border bg-surface p-4 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent')
+                      p(className='text-xs font-medium text-muted-foreground') #{tile.label}
+                      p(className='mt-2 text-2xl font-semibold tabular-nums') #{count(tile.value)}
+        case 'reports'
+          AdminReports(admin={admin})
+        case 'users'
+          AdminUsers(admin={admin} currentUserId={me?.user._id})
+        case 'live'
+          AdminLive(admin={admin})
+        case 'log'
+          AdminLog
+        case 'configuration'
+          if admin
+            AdminConfiguration
+          else
+            p(className='text-sm text-muted-foreground') Administrator access is required to manage configuration.

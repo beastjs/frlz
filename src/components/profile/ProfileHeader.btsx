@@ -1,0 +1,99 @@
+module
+  import type { Relationship } from '@@/convex/follows/types'
+  import type { ProfileView } from '@@/convex/profiles/types'
+
+  export interface ProfileHeaderProps {
+    profile: ProfileView
+    signedIn: boolean
+    /** `follows.relationship` for this profile; undefined while it loads. */
+    relationship: Relationship | undefined
+  }
+
+import { api } from '@@/convex/_generated/api'
+import {Icon} from '@/lib/icons'
+import FollowCount from '@/components/follows/FollowCount.btsx'
+import MembershipLink from '@/components/memberships/MembershipLink.btsx'
+import ProfileActions from '@/components/profile/ProfileActions.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Badge from '@/components/ui/Badge.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useQuery, useQueryState } from '@/lib/convex/hooks'
+import { countNoun, followsPath, followsYou, REQUESTS_PATH } from '@/lib/graph/follow'
+import { useFollow } from '@/lib/graph/useFollow'
+import { watchPath } from '@/lib/live/status'
+import { displayUrl } from '@/lib/profile/display'
+import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
+
+// Cover, avatar overlapping it (ringed in the live colour with a Live tag, linking to the
+// broadcast, while they are live and you may watch), names, bio, website and live counts. Your own profile
+// gets Edit profile (and Requests while someone is waiting); other profiles get a
+// membership link when available and the ⋯ menu. Counts link to visible follow lists.
+props { profile, signedIn, relationship }: ProfileHeaderProps
+
+setup
+  const counts = useQuery(api.follows.counts, { userId: profile.userId })
+  // Only when the viewer may watch it: a followers-only broadcast shows no badge to others.
+  const liveNow = useQuery(api.live.liveNow, { userId: profile.userId })
+  const postCount = useQuery(api.posts.count, { userId: profile.userId })
+  const follow = useFollow(profile, relationship?.state)
+  // Optional: if it fails (a suspended account, say), the button just stays hidden.
+  const requests = useQueryState(api.follows.hasPendingRequests, profile.isSelf ? {} : 'skip')
+  const hasRequests = requests.value === true
+  const blocked = relationship?.state === 'blocked'
+  const listHref = relationship?.canViewContent === true ? (list: 'followers' | 'following') => followsPath(profile.username, list) : () => null
+  const followers = counts === undefined ? undefined : Math.max(0, counts.followers + follow.followerDelta)
+
+section(aria-label='Profile')
+  div(className='relative h-32 overflow-hidden bg-gradient-to-br from-surface-2 via-surface to-background sm:h-44')
+    if profile.coverUrl
+      img(src={profile.coverUrl} alt='' className='size-full object-cover')
+  div(className='px-4')
+    div(className='-mt-10 flex items-end justify-between gap-3 sm:-mt-12')
+      if liveNow
+        Link(href={watchPath(liveNow.sessionId)} aria-label={`@${profile.username} is live now. Watch`} className='group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-background')
+          Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 outline-2 outline-offset-4 outline-live ring-4 ring-background sm:size-24')
+          span(className='absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-sm bg-live px-1.5 py-0.5 text-2xs font-bold uppercase leading-none tracking-wide text-accent-foreground ring-2 ring-background transition-transform duration-150 ease-out group-active:scale-[0.97] motion-reduce:group-active:scale-100') Live
+      else
+        Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
+      if profile.isSelf
+        div(className='flex items-end gap-2')
+          if hasRequests
+            Link(href={REQUESTS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')} aria-label='Follow requests, some waiting')
+              | Requests
+              span(className='size-1.5 rounded-full bg-accent' aria-hidden={true})
+          Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
+      else
+        div(className='flex items-end gap-2')
+          if relationship !== undefined && !blocked
+            MembershipLink(creatorId={profile.userId} username={profile.username})
+          if signedIn || (relationship !== undefined && !blocked)
+            ProfileActions(profile={profile} blocked={blocked} signedIn={signedIn} followState={follow.state} onFollowPress={follow.press})
+    div(className='mt-3 min-w-0')
+      div(className='flex items-center gap-0')
+        h1(tabIndex={-1} className='truncate text-xl font-semibold tracking-tight outline-none') #{profile.displayName}
+        if profile.verified
+          span(className='text-accent')
+            Icon(name='badge-check' className='size-6.5 mt-1' label='Verified')
+        if profile.isPrivate
+          span(className='text-muted-foreground')
+            Icon(name='lock' size={16} label='Private account')
+      div(className='flex min-w-0 items-center gap-2')
+        p(className='truncate text-sm text-muted-foreground') #{`@${profile.username}`}
+        if follow.state !== undefined && followsYou(follow.state)
+          Badge(className='shrink-0 opacity-100 transition-opacity duration-150 ease-out starting:opacity-0') Follows you
+    if profile.bio
+      p(className='mt-3 whitespace-pre-line break-words text-[15px] leading-6') #{profile.bio}
+    if profile.website
+      a(
+        ~ href={profile.website}
+        ~ target='_blank'
+        ~ rel='noopener noreferrer nofollow ugc'
+        ~ className='mt-2 inline-flex max-w-full items-center gap-1.5 rounded-sm text-sm text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
+        ~ )
+        Icon(name='link' size={14})
+        span(className='truncate') #{displayUrl(profile.website)}
+    div(className='mt-3 flex flex-wrap gap-x-5 pb-3 text-sm')
+      FollowCount(value={postCount} label={countNoun(postCount, 'Post', 'Posts')} href={null})
+      FollowCount(value={followers} label={countNoun(followers, 'Follower', 'Followers')} href={listHref('followers')})
+      FollowCount(value={counts?.following} label='Following' href={listHref('following')})

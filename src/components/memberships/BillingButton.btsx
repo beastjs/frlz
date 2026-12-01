@@ -1,0 +1,30 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+  type Props = { target: { creatorId: Id<'users'> } | { membershipId: Id<'memberships'> }; label: string }
+
+import { useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import Button from '@/components/ui/Button.btsx'
+import { useAction } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { validationMessage } from '@/lib/live/goLive'
+import { toast } from '@/lib/toast'
+
+props { target, label }: Props
+setup
+  const checkout = useAction(api.memberships.checkout.begin)
+  const portal = useAction(api.memberships.checkout.openPortal)
+  const [pending, setPending, getPending] = useState(false)
+  const open = async () => {
+    if (getPending()) return
+    setPending(true)
+    try {
+      const url = 'creatorId' in target ? await checkout(target) : await portal(target)
+      window.location.assign(url)
+    } catch (error) {
+      toast.failure(validationMessage(error) ?? errorMessage(errorCodeOf(error)))
+      setPending(false)
+    }
+  }
+
+Button(pending={pending} onClick={open} className='min-h-11 self-start') #{label}

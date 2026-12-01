@@ -1,0 +1,127 @@
+module
+  import type { ProfileView } from '../../../convex/profiles/types'
+
+  export interface CommentBoxProps {
+    /** Whose draft this is, and where it goes: drafts are kept per account, post and reply target. */
+    userId: string
+    postId: string
+    parentId: string | null
+    me: ProfileView
+    placeholder: string
+    label: string
+    /** Sends the trimmed text; resolves true when the server took it. */
+    onSend: (text: string) => Promise<boolean>
+    /** Shows Cancel (a reply box). */
+    onCancel?: () => void
+    /**
+     * Each Reply press (`at` changes): the box takes focus, and when the press was on
+     * someone's reply (`username`), an empty box starts with their @name.
+     */
+    mention?: { username: string | null; at: number } | null
+    autoFocus?: boolean
+    /** For the post page's comment button to find it. */
+    id?: string
+  }
+
+  // Grows with its text up to ~7 lines, then scrolls.
+  const TEXTAREA_CLASS = 'block max-h-44 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground'
+  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md border border-border bg-surface transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import CharacterCount from '@/components/posts/CharacterCount.btsx'
+import { COMMENT_TEXT_MAX, commentBoxSummary, draftKey, getDraft, replyPrefill, sendsOnEnter, setDraft } from '@/lib/comments/comments'
+
+// Write a comment or a reply: a box that grows as you type, a live count (1,000 max) once
+// you start, and Send. On a desktop Enter sends and Shift+Enter starts a new line; on
+// touch, Enter is a new line and Send sends. The box empties as soon as you send (the
+// comment shows at once); if the server says no, your text comes back. What you type
+// stays as a draft for this post while the page is open.
+props { userId, postId, parentId, me, placeholder, label, onSend, onCancel, mention = null, autoFocus = false, id }: CommentBoxProps
+
+setup
+  const key = draftKey(userId, postId, parentId)
+  const [text, setText] = useState(() => replyPrefill(getDraft(key), mention?.username ?? null, me.username))
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const summary = commentBoxSummary(text, false)
+
+  const update = (next: string) => {
+    setText(next)
+    setDraft(key, next)
+  }
+
+  const focusEnd = () => {
+    const area = textareaRef.current
+    if (area === null) return
+    area.focus()
+    area.setSelectionRange(area.value.length, area.value.length)
+  }
+
+  // Pressing Reply on a reply while the box is already open: add their @name if it is
+  // empty, and focus it again.
+  const mentionAt = mention?.at ?? null
+  const firstMention = useRef(mentionAt)
+  useEffect(() => {
+    if (mention === null || mentionAt === firstMention.current) return
+    const next = replyPrefill(textareaRef.current?.value ?? '', mention.username, me.username)
+    update(next)
+    requestAnimationFrame(focusEnd)
+  }, [mentionAt])
+
+  useEffect(() => {
+    if (autoFocus) focusEnd()
+  }, [])
+
+  // Height follows the text, before paint (CSS field-sizing isn't everywhere yet).
+  useLayoutEffect(() => {
+    const area = textareaRef.current
+    if (area === null) return
+    area.style.height = 'auto'
+    area.style.height = `${area.scrollHeight + 2}px`
+  }, [text])
+
+  const send = async (event?: Event) => {
+    event?.preventDefault()
+    if (!summary.canSend) return
+    const trimmed = text.trim()
+    update('')
+    const ok = await onSend(trimmed)
+    // Put it back only if nothing new was typed meanwhile.
+    if (!ok && getDraft(key) === '') {
+      update(trimmed)
+      textareaRef.current?.focus()
+    }
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    const desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    if (sendsOnEnter(event, desktop)) void send(event)
+    else if (event.key === 'Escape' && onCancel && text.trim() === '') onCancel()
+  }
+
+form(onSubmit={send} className='flex gap-3' aria-label={label})
+  Avatar(src={me.avatarUrl} name={me.displayName} size={parentId === null ? 'md' : 'sm'} decorative={true})
+  div(className='min-w-0 flex-1')
+    div(className={FIELD_CLASS})
+      textarea(
+        ~ ref={textareaRef}
+        ~ id={id}
+        ~ value={text}
+        ~ rows={1}
+        ~ onInput={(event: InputEvent) => update((event.currentTarget as HTMLTextAreaElement).value)}
+        ~ onKeyDown={handleKeyDown}
+        ~ aria-label={label}
+        ~ aria-invalid={summary.level === 'over' || undefined}
+        ~ placeholder={placeholder}
+        ~ className={TEXTAREA_CLASS}
+        ~ )
+    if summary.problem
+      p(role='alert' className='mt-1.5 text-xs text-destructive') #{summary.problem}
+    div(className='mt-2 flex items-center justify-end gap-2')
+      if summary.length > 0
+        span(className='mr-auto')
+          CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.level} max={COMMENT_TEXT_MAX})
+      if onCancel
+        Button(variant='ghost' size='sm' onClick={onCancel}) Cancel
+      Button(type='submit' size='sm' disabled={!summary.canSend}) #{parentId === null ? 'Comment' : 'Reply'}

@@ -1,0 +1,22 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+
+  export interface PlaceholderPageProps {
+    title: string
+    icon: IconName
+    /** One line on what will live here. */
+    message: string
+  }
+
+import Icon from '@/lib/icons/Icon.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+
+// Stand-in body for routes whose real page arrives in a later task.
+props { title, icon, message }: PlaceholderPageProps
+
+PageHeader(title={title})
+section(className='flex flex-col items-center px-6 py-20 text-center')
+  div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+    Icon(name={icon} size={22})
+  p(className='mt-4 text-sm font-medium') #{title}
+  p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{message}

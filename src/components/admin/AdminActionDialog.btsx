@@ -1,0 +1,64 @@
+module
+  type Copy = {
+    title: string
+    description: string
+    confirmLabel: string
+    reason?: 'optional' | 'required'
+    danger?: boolean
+  }
+
+  export interface AdminActionDialogProps {
+    copy: Copy | null
+    onClose: () => void
+    onConfirm: (reason: string | undefined) => Promise<void>
+  }
+
+import { useId, useState } from 'octane'
+import { REASON_MAX } from '../../../convex/moderation/rules'
+import Button from '@/components/ui/Button.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import { FIELD_CLASS } from '@/components/ui/variants'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+
+props { copy, onClose, onConfirm }: AdminActionDialogProps
+
+setup
+  const id = useId()
+  const [pending, setPending, getPending] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const close = () => {
+    if (getPending()) return
+    setFailure(null)
+    onClose()
+  }
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (getPending() || copy === null) return
+    const reason = (new FormData(event.currentTarget as HTMLFormElement).get('reason') as string | null)?.trim() || undefined
+    if (copy.reason === 'required' && reason === undefined) {
+      setFailure('Give a reason.')
+      return
+    }
+    setPending(true)
+    setFailure(null)
+    try {
+      await onConfirm(reason)
+      onClose()
+    } catch (error) {
+      setFailure(errorMessage(errorCodeOf(error)))
+    } finally {
+      setPending(false)
+    }
+  }
+
+Dialog(open={copy !== null} onOpenChange={(open) => { if (!open) close() }} title={copy?.title ?? 'Confirm action'} description={copy?.description})
+  form(onSubmit={submit} className='flex flex-col gap-4')
+    if copy?.reason
+      div(className='flex flex-col gap-1.5')
+        label(htmlFor={id} className='text-sm font-medium') #{copy.reason === 'required' ? 'Reason' : 'Moderator note (optional)'}
+        textarea(id={id} name='reason' rows={3} maxLength={REASON_MAX} required={copy.reason === 'required'} disabled={pending} className={[FIELD_CLASS, 'resize-y py-2']})
+    if failure
+      p(role='alert' className='text-sm text-destructive') #{failure}
+    div(className='flex flex-wrap justify-end gap-2')
+      Button(variant='secondary' disabled={pending} onClick={close}) Cancel
+      Button(type='submit' variant={copy?.danger ? 'danger' : 'primary'} pending={pending}) #{copy?.confirmLabel ?? 'Confirm'}

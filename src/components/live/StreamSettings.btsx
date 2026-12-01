@@ -1,0 +1,158 @@
+module
+  import type { Id } from '../../../convex/_generated/dataModel'
+
+  export interface StreamSettingsProps {
+    rtmpUrl: string
+    streamId: Id<'live_streams'>
+  }
+
+  const ROW_CLASS = 'flex flex-col gap-2 p-4'
+  const LABEL_CLASS = 'text-sm font-medium'
+  const VALUE_CLASS = 'flex min-h-10 min-w-0 flex-1 items-center rounded-sm border border-border bg-background px-3 py-2 font-mono text-[13px] leading-5'
+
+import { useEffect, useId, useRef, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import CopyButton from './CopyButton.btsx'
+import Button from '@/components/ui/Button.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useAction } from '@/lib/convex/hooks'
+import { liveErrorCopy, MASKED_KEY } from '@/lib/live/goLive'
+import { toast } from '@/lib/toast'
+
+// The RTMP server URL and the stream key. The key is masked by default and fetched from
+// Mux only when you reveal, copy or reset it (live.getStreamKey / resetStreamKey). It
+// lives in this component's state and nowhere else: hiding it, leaving the tab or
+// leaving the page drops it. Copying it doesn't reveal it.
+props { rtmpUrl, streamId }: StreamSettingsProps
+
+setup
+  const id = useId()
+  const ids = { server: `${id}-server`, key: `${id}-key`, keyHint: `${id}-key-hint` }
+  const [key, setKey] = useState<string | null>(null)
+  const [revealed, setRevealed] = useState(false)
+  const [busy, setBusy] = useState<'reveal' | 'reset' | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const getStreamKey = useAction(api.live.getStreamKey)
+  const resetStreamKey = useAction(api.live.resetStreamKey)
+
+  // Bumped by every forget, so a key that arrives after one is dropped.
+  const forgets = useRef(0)
+
+  const forget = () => {
+    forgets.current += 1
+    setKey(null)
+    setRevealed(false)
+  }
+
+  // A revealed key doesn't sit on screen in a background tab.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) forget()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  const report = (error: unknown) => {
+    const copy = liveErrorCopy(error)
+    if (copy !== null) toast.failure(copy.title, copy.description)
+    else toast.error(error)
+  }
+
+  const fetchKey = async (): Promise<string> => {
+    const { streamKey } = await getStreamKey({ streamId })
+    return streamKey
+  }
+
+  const toggleReveal = async () => {
+    if (revealed) {
+      forget()
+      return
+    }
+    setBusy('reveal')
+    const before = forgets.current
+    try {
+      const fetched = await fetchKey()
+      // Never reveal into a tab you've left, or after Hide was pressed meanwhile.
+      if (document.hidden || forgets.current !== before) return
+      setKey(fetched)
+      setRevealed(true)
+    } catch (error) {
+      report(error)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // Copy without revealing: a key fetched just for this is not kept.
+  const copyKey = async (): Promise<string | null> => {
+    if (key !== null) return key
+    try {
+      return await fetchKey()
+    } catch (error) {
+      report(error)
+      return null
+    }
+  }
+
+  const confirmReset = async () => {
+    setBusy('reset')
+    try {
+      const before = forgets.current
+      const { streamKey } = await resetStreamKey({ streamId })
+      setKey(revealed && !document.hidden && forgets.current === before ? streamKey : null)
+      setConfirmOpen(false)
+      toast.success('Stream key reset', 'Paste the new key into OBS before you go live.')
+    } catch (error) {
+      setConfirmOpen(false)
+      report(error)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+section(aria-labelledby={`${id}-title`} className='rounded-md border border-border bg-surface')
+  div(className='px-4 pt-4')
+    h2(id={`${id}-title`} className='text-base font-semibold') Stream settings
+    p(className='mt-1 text-[13px] leading-5 text-muted-foreground') Paste these into OBS once. Every broadcast uses the same server and key.
+  div(className={ROW_CLASS})
+    span(id={ids.server} className={LABEL_CLASS}) Server
+    div(className='flex flex-col gap-2 sm:flex-row sm:items-center')
+      code(aria-labelledby={ids.server} className={[VALUE_CLASS, 'select-all break-all']}) #{rtmpUrl}
+      div(className='flex gap-2')
+        CopyButton(what='server URL' getText={() => rtmpUrl})
+  div(className={[ROW_CLASS, 'border-t border-border']})
+    span(id={ids.key} className={LABEL_CLASS}) Stream key
+    // The key gets the full width (Mux keys are ~36 characters); its actions sit below.
+    div(className='flex flex-col gap-2')
+      if revealed && key !== null
+        code(aria-labelledby={ids.key} aria-describedby={ids.keyHint} className={[VALUE_CLASS, 'select-all break-all']}) #{key}
+      else
+        code(aria-labelledby={ids.key} aria-describedby={ids.keyHint} className={[VALUE_CLASS, 'select-none tracking-widest text-muted-foreground']})
+          span(aria-hidden={true}) #{MASKED_KEY}
+          span(className='sr-only') Hidden
+      div(className='flex flex-wrap gap-2')
+        Button(variant='secondary' size='sm' className='max-sm:min-h-11' pending={busy === 'reveal'} onClick={toggleReveal} aria-label={revealed ? 'Hide stream key' : 'Reveal stream key'})
+          if busy !== 'reveal'
+            Icon(name={revealed ? 'eye-off' : 'eye'} size={14})
+          span(className='grid text-left')
+            span(className={['col-start-1 row-start-1', revealed ? 'invisible' : '']}) Reveal
+            span(className={['col-start-1 row-start-1', revealed ? '' : 'invisible']}) Hide
+        CopyButton(what='stream key' getText={copyKey})
+        Button(variant='ghost' size='sm' className='max-sm:min-h-11' onClick={() => setConfirmOpen(true)} aria-label='Reset stream key')
+          Icon(name='rotate-ccw' size={14})
+          | Reset
+    p(id={ids.keyHint} className='flex items-start gap-1.5 text-[13px] leading-5 text-muted-foreground')
+      Icon(name='lock' size={14} className='mt-0.5')
+      span Keep your key private. Anyone who has it can broadcast on your channel.
+ConfirmDialog(
+  ~ open={confirmOpen}
+  ~ onOpenChange={setConfirmOpen}
+  ~ title='Reset stream key?'
+  ~ description='Your current key stops working right away. OBS, or anything else using it, disconnects until you paste in the new key.'
+  ~ confirmLabel='Reset key'
+  ~ tone='danger'
+  ~ pending={busy === 'reset'}
+  ~ onConfirm={confirmReset}
+  ~ )

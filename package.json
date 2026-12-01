@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "rsbuild dev",
-    "build": "rsbuild build",
+    "build": "rsbuild build --env-mode staging",
     "build:production": "node scripts/build-production.mjs",
+    "prepare:production": "node scripts/build-production.mjs --dry-run",
+    "deploy": "node scripts/build-production.mjs --deploy",
     "preview": "rsbuild preview",
     "typecheck": "tsrx-tsc --noEmit && tsc -p convex/tsconfig.json --noEmit",
     "check": "bun run typecheck && bun run build",

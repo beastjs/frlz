@@ -1,6 +1,8 @@
 # Freshpic production deployment
 
-Production provisioning, deploy commands, and rollback commands require the owner's explicit approval for the named targets. Record the Cloudflare account and Worker, Convex deployment name, Firebase project ID, and Mux environment before making changes. Staging uses `freshpic-staging`, Convex `cool-cobra-150`, and Firebase `freshpic-01`.
+Production provisioning, deploy commands, and rollback commands require the owner's explicit approval for the named targets. Record the Cloudflare account and Worker, Convex deployment name, Firebase project ID, and Mux environment before making changes. Staging uses `supercrush-staging`, Convex `cool-cobra-150`, and Firebase `freshpic-01`.
+
+Wrangler's production environment targets the `supercrush-production` Worker in Cloudflare account `c23c4b0675fa2c6e7530e74e31bc17c5`.
 
 ## Provider setup
 
@@ -28,25 +30,26 @@ This release uses in-app notifications. Convex supplies its cloud and site URLs 
 
 ## Build and deploy
 
+Run `bun run deploy` to build the production frontend and publish it to Cloudflare. Run `bun run deploy --dry-run` to validate the same build and Worker configuration locally. Deploy Convex separately when the backend changes.
+
 1. From the release commit, copy `.env.production.example` to `.env.production` and fill in the public values. Use `CONVEX_DEPLOYMENT=prod:<production-name>` and set `PUBLIC_CONVEX_URL` to its matching cloud URL. Set `PRODUCTION_ORIGIN` to the hostname users will visit. The build derives the Firebase Auth domain from this origin. Keep the file local.
-2. Run the local checks. Select the correct Cloudflare account through `CLOUDFLARE_ACCOUNT_ID` when Wrangler has access to more than one account.
+2. Run the local checks and prepare the Worker. The standard build uses Rsbuild's staging env mode. The preparation command reads `.env.production` separately, builds the production assets, and runs Wrangler with `--dry-run` using the same Firebase project ID.
 
    ```sh
    bun run check
    bun run test
-   bun run build:production
-   FIREBASE_PROJECT_ID="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; import {parseEnv} from "node:util"; console.log(parseEnv(readFileSync(".env.production","utf8")).PUBLIC_FIREBASE_PROJECT_ID)')"
-   ./node_modules/.bin/wrangler deploy --env production --dry-run --var "FIREBASE_PROJECT_ID:$FIREBASE_PROJECT_ID"
+   bun run prepare:production
    ```
 
    The production build reads the public release file in an isolated environment, scans the bundle, and generates `dist-production/_headers`. The Worker serves these headers on SPA assets and proxies the same-origin Firebase Auth helper paths. The CSP scopes the production Convex HTTPS and WebSocket URLs, Convex image route, R2 bucket, and the Firebase and Mux browser endpoints. Mux Player and the app use inline styles. Script evaluation stays restricted. [Cloudflare asset headers](https://developers.cloudflare.com/workers/static-assets/headers/) · [Mux CSP requirements](https://www.mux.com/docs/core/content-security-policy)
-3. Record the current Cloudflare Worker version and backend Git commit. Confirm the production deployment and Worker names with the owner and get their explicit release approval. Run these commands from the verified release checkout. Here the named Convex target comes from `.env.production`, and the Worker binding uses the same Firebase project ID used at build time.
+3. Record the current Cloudflare Worker version and backend Git commit. Confirm the production targets with the owner and get their explicit release approval. If the backend changed, deploy it from the verified release checkout before publishing the Worker.
 
    ```sh
    env -u CONVEX_DEPLOY_KEY -u CONVEX_DEPLOYMENT -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY \
      ./node_modules/.bin/convex deploy --env-file .env.production
-   ./node_modules/.bin/wrangler deploy --env production --var "FIREBASE_PROJECT_ID:$FIREBASE_PROJECT_ID"
    ```
+
+   Run `bun run deploy` to publish the Worker with the Firebase project ID from the production build.
 
    [Convex deploy CLI](https://docs.convex.dev/cli/reference/deploy) · [Cloudflare Worker versions](https://developers.cloudflare.com/workers/versions-and-deployments/)
 4. Check the final public URL and a directly loaded route such as `/creator/analytics` for the CSP response header. Verify email and Google sign-in with disposable production users, including a browser that blocks cross-site storage. Verify that a staging token is refused by the production backend. Upload an image and a video, run a short test broadcast, and validate the Mux webhook plus signed playback across the owner and spectator accounts. Confirm staging still points to its original Firebase and Convex targets.

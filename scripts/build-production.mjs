@@ -136,7 +136,12 @@ function readEnvironment(path) {
 }
 
 function build() {
-  const environmentFile = resolve(root, process.argv[2] ?? ".env.production");
+  const args = process.argv.slice(2);
+  const deploy = args[0] === "--deploy";
+  if (deploy) args.shift();
+  const dryRun = args[0] === "--dry-run";
+  if (dryRun) args.shift();
+  const environmentFile = resolve(root, args[0] ?? ".env.production");
   if (!existsSync(environmentFile)) throw new Error("Create .env.production from .env.production.example first.");
   const development = Object.assign({}, ...[".env", ".env.local"].map((file) => {
     const path = join(root, file);
@@ -158,6 +163,17 @@ function build() {
     if (result.status !== 0) throw new Error("The production frontend build failed.");
     assertPublicBundle(output, development);
     writeFileSync(join(output, "_headers"), productionHeaders(config));
+    if (deploy || dryRun) {
+      const worker = spawnSync(join(root, "node_modules/.bin/wrangler"), [
+        "deploy", "--env", "production", "--assets", output,
+        "--var", `FIREBASE_PROJECT_ID:${config.publicValues.PUBLIC_FIREBASE_PROJECT_ID}`,
+        ...(dryRun ? ["--dry-run"] : []),
+      ], { cwd: root, stdio: "inherit" });
+      if (worker.error) throw worker.error;
+      if (worker.status !== 0) {
+        throw new Error(dryRun ? "The production Worker dry run failed." : "The production Worker deployment failed.");
+      }
+    }
     rmSync(productionOutput, { recursive: true, force: true });
     renameSync(output, productionOutput);
     console.log("Production assets verified in dist-production/.");

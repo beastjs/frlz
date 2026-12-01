@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Static-assets-only Worker serving the rsbuild output.
-  "name": "freshpic",
+  "name": "supercrush",
   "compatibility_date": "2026-11-18",
   "assets": {
     "directory": "./dist",
@@ -10,10 +10,11 @@
   "env": {
     // `bun run deploy:staging`. Staging uses the dev Convex deployment for now.
     "staging": {
-      "name": "freshpic-staging"
+      "name": "supercrush-staging"
     },
     "production": {
-      "name": "freshpic-production",
+      "account_id": "c23c4b0675fa2c6e7530e74e31bc17c5",
+      "name": "supercrush-production",
       "main": "./scripts/workers/production.mjs",
       "assets": {
         "directory": "./dist-production",

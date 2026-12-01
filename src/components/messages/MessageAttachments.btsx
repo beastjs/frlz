@@ -1,0 +1,239 @@
+module
+  import type { MessageAttachment } from '@/lib/messages/attachments'
+
+  interface MessageAttachmentsProps {
+    files: readonly MessageAttachment[]
+    caption: string
+  }
+
+  const PHOTO_DOWNLOAD_CLASS = 'absolute right-2 bottom-2 grid size-8 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-white'
+  const PHOTO_FALLBACK_CLASS = 'absolute inset-0 flex w-full min-w-0 items-center justify-center gap-2 bg-surface-2 px-2.5 py-1.5 text-start text-foreground outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
+  const FILE_DOWNLOAD_CLASS = 'flex w-full min-w-0 items-center gap-2 rounded-xl border border-current/20 px-2.5 py-1.5 text-start outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
+  const VIEWER_BUTTON_CLASS = 'grid size-11 shrink-0 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-35'
+
+import { useCallback, useEffect, useId, useRef, useState } from 'octane'
+import { Dialog } from '@octanejs/base-ui/dialog'
+import { Icon } from '@/lib/icons'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { downloadMessageFile, fetchMessageImage, formatMessageFileSize } from '@/lib/messages/attachments'
+import { mediaGrid } from '@/lib/posts/mediaGrid'
+import { toast } from '@/lib/toast'
+
+component AttachmentDownload
+  props { file, className, iconOnly = false }: { file: MessageAttachment; className: string; iconOnly?: boolean }
+
+  setup
+    const [downloading, setDownloading, getDownloading] = useState(false)
+
+    const download = async () => {
+      if (getDownloading()) return
+      setDownloading(true)
+      try {
+        await downloadMessageFile(file)
+      } catch (error) {
+        toast.failure('Couldn’t download the attachment', error instanceof Error ? error.message : undefined)
+      } finally {
+        setDownloading(false)
+      }
+    }
+
+  button(
+    ~ type='button'
+    ~ aria-label={`Download ${file.name}`}
+    ~ title={iconOnly ? 'Download image' : undefined}
+    ~ aria-busy={downloading || undefined}
+    ~ onClick={() => void download()}
+    ~ className={className}
+    ~ )
+    if downloading
+      Spinner(size={15})
+    else
+      Icon(name='arrow-down' size={17} className='shrink-0')
+    if !iconOnly
+      span(className='min-w-0')
+        span(dir='auto' title={file.name} className='block truncate') #{file.name}
+        span(className='block text-xs opacity-70') #{downloading ? 'Downloading…' : formatMessageFileSize(file.size)}
+
+component PhotoTile
+  props { file, triggerId, tileClassName, cover, preview, onLoad, onError }: {
+    ~ file: MessageAttachment
+    ~ triggerId: string
+    ~ tileClassName: string
+    ~ cover: boolean
+    ~ preview: string | null | undefined
+    ~ onLoad: (url: string) => void
+    ~ onError: (url: string) => void
+    ~ }
+
+  setup
+    const target = useRef<HTMLLIElement | null>(null)
+    const url = file.url
+
+    useEffect(() => {
+      const element = target.current
+      if (element === null) return
+      if (typeof IntersectionObserver === 'undefined') {
+        onLoad(url)
+        return
+      }
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        onLoad(url)
+      }, { root: element.closest('[data-message-history]'), rootMargin: '160px 0px' })
+      observer.observe(element)
+      return () => observer.disconnect()
+    }, [onLoad, url])
+
+  li(ref={target} className={['group/img relative min-h-0 min-w-0 overflow-hidden bg-transparent', tileClassName]})
+    if preview === null
+      AttachmentDownload(file={file} className={PHOTO_FALLBACK_CLASS})
+    else
+      fragment
+        Dialog.Trigger(
+          ~ id={triggerId}
+          ~ aria-label={`View ${file.name}`}
+          ~ title='View image'
+          ~ className='absolute inset-0 grid w-full cursor-zoom-in place-items-center text-muted-foreground outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
+          ~ )
+          if preview === undefined
+            Icon(name='image' size={24} className='opacity-60')
+          else
+            img(
+              ~ src={preview}
+              ~ alt=''
+              ~ decoding='async'
+              ~ className={['bg-transparent pointer-events-none absolute inset-0 size-full transition-transform duration-360 ease-out motion-safe:group-hover/img:scale-115', cover ? 'object-cover' : 'object-contain']}
+              ~ onError={() => onError(url)}
+              ~ )
+        if preview !== undefined
+          AttachmentDownload(file={file} className={PHOTO_DOWNLOAD_CLASS} iconOnly={true})
+
+component ImageViewer
+  props { file, preview, index, total, onMove }: {
+    ~ file: MessageAttachment
+    ~ preview: string | null | undefined
+    ~ index: number
+    ~ total: number
+    ~ onMove: (offset: number) => void
+    ~ }
+
+  setup
+    const closeButton = useRef<HTMLButtonElement | null>(null)
+    const handleKey = (event: KeyboardEvent) => {
+      if (total < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      onMove(event.key === 'ArrowLeft' ? -1 : 1)
+    }
+
+  Dialog.Portal
+    Dialog.Backdrop(className='fixed inset-0 z-50 bg-black/85')
+    Dialog.Popup(
+      ~ initialFocus={closeButton}
+      ~ onKeyDown={handleKey}
+      ~ className='fixed inset-0 z-50 m-auto flex h-dvh w-full max-w-7xl flex-col overflow-hidden bg-neutral-950 text-white outline-none md:h-[min(90dvh,56rem)] md:w-[calc(100%-3rem)] md:rounded-xl md:border md:border-white/15'
+      ~ )
+      Dialog.Title(className='sr-only') Image viewer
+      div(className='flex shrink-0 items-center gap-2 border-b border-white/10 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4')
+        div(className='min-w-0 flex-1')
+          p(dir='auto' className='truncate text-sm font-medium' title={file.name}) #{file.name}
+          if total > 1
+            p(role='status' className='text-xs text-white/70') #{`${index + 1} of ${total}`}
+        AttachmentDownload(file={file} className={VIEWER_BUTTON_CLASS} iconOnly={true})
+        Dialog.Close(ref={closeButton} aria-label='Close image viewer' className={VIEWER_BUTTON_CLASS})
+          Icon(name='close' size={21})
+      div(className='relative grid min-h-0 flex-1 place-items-center mb-[env(safe-area-inset-bottom)]')
+        if preview === undefined
+          Spinner(label='Loading image' size={23} className='text-white/70')
+        elseif preview === null
+          p(role='status' className='px-14 text-center text-sm text-white/70') This image couldn’t load.
+        else
+          img(src={preview} alt={file.name} draggable={false} className='absolute inset-0 size-full object-contain')
+        if total > 1
+          fragment
+            button(type='button' aria-label='Previous image' aria-disabled={index === 0} onClick={() => onMove(-1)} className={`${VIEWER_BUTTON_CLASS} absolute left-2 sm:left-4`})
+              Icon(name='arrow-right' size={21} className='rotate-180')
+            button(type='button' aria-label='Next image' aria-disabled={index === total - 1} onClick={() => onMove(1)} className={`${VIEWER_BUTTON_CLASS} absolute right-2 sm:right-4`})
+              Icon(name='arrow-right' size={21})
+
+props { files, caption }: MessageAttachmentsProps
+
+setup
+  const photos = files.filter((file) => file.isImage)
+  const documents = files.filter((file) => !file.isImage)
+  const layout = mediaGrid(photos.length, false)
+  const multiplePhotos = photos.length > 1
+  const galleryId = useId()
+  const [activeIndex, setActiveIndex, getActiveIndex] = useState(0)
+  const [previews, setPreviews] = useState<Partial<Record<string, string | null>>>({})
+  const requests = useRef(new Map<string, { controller: AbortController; objectUrl?: string }>())
+  const activePhoto = photos[activeIndex]
+
+  const updatePreview = useCallback((url: string, preview: string | null) => {
+    setPreviews((current) => ({ ...current, [url]: preview }))
+  }, [])
+
+  // Both the tiles and the viewer use the same authenticated image and object URL.
+  const loadPhoto = useCallback((url: string) => {
+    if (requests.current.has(url)) return
+    const request: { controller: AbortController; objectUrl?: string } = { controller: new AbortController() }
+    requests.current.set(url, request)
+    const { signal } = request.controller
+    void fetchMessageImage(url, signal).then((image) => {
+      if (signal.aborted) return
+      request.objectUrl = URL.createObjectURL(image)
+      updatePreview(url, request.objectUrl)
+    }).catch(() => {
+      if (!signal.aborted) updatePreview(url, null)
+    })
+  }, [updatePreview])
+
+  useEffect(() => () => {
+    for (const { controller, objectUrl } of requests.current.values()) {
+      controller.abort()
+      if (objectUrl !== undefined) URL.revokeObjectURL(objectUrl)
+    }
+    requests.current.clear()
+  }, [])
+
+  const markPhotoFailed = (url: string) => updatePreview(url, null)
+  const triggerId = (index: number) => `${galleryId}-photo-${index}`
+
+  const selectPhoto = (index: number) => {
+    const photo = photos[index]
+    if (!photo) return
+    setActiveIndex(index)
+    loadPhoto(photo.url)
+  }
+
+  const openPhoto = (open: boolean, details: Dialog.Root.ChangeEventDetails) => {
+    if (!open) return
+    const index = photos.findIndex((_, position) => triggerId(position) === details.trigger?.id)
+    if (index !== -1) selectPhoto(index)
+  }
+
+div(className={['flex min-w-0 max-w-full flex-col', multiplePhotos ? 'w-[min(21rem,62vw)]' : photos.length === 1 && 'w-[min(20rem,57vw)]']})
+  if activePhoto
+    Dialog.Root(onOpenChange={openPhoto})
+      ul(aria-label='Photos' className={layout.className})
+        each tile in layout.tiles key photos[tile.index].url
+          PhotoTile(
+            ~ file={photos[tile.index]}
+            ~ triggerId={triggerId(tile.index)}
+            ~ tileClassName={multiplePhotos ? tile.className : 'aspect-[4/3]'}
+            ~ cover={multiplePhotos}
+            ~ preview={previews[photos[tile.index].url]}
+            ~ onLoad={loadPhoto}
+            ~ onError={markPhotoFailed}
+            ~ )
+      ImageViewer(file={activePhoto} preview={previews[activePhoto.url]} index={activeIndex} total={photos.length} onMove={(offset) => selectPhoto(getActiveIndex() + offset)})
+  if documents.length > 0 || caption
+    div(className={['flex min-w-0 flex-col gap-2', photos.length > 0 && 'px-3.5 py-2']})
+      if documents.length > 0
+        ul(aria-label='Files' className='flex min-w-0 flex-col gap-1.5')
+          each file in documents key file.url
+            li(className='min-w-0')
+              AttachmentDownload(file={file} className={FILE_DOWNLOAD_CLASS})
+      if caption
+        p(dir='auto' className='whitespace-pre-wrap [overflow-wrap:anywhere]') #{caption}

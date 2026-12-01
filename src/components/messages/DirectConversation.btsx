@@ -17,14 +17,14 @@ module
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
-import ChatBox from '@/components/live/ChatBox.btsx'
+import DirectMessageComposer from './DirectMessageComposer.btsx'
+import MessageAttachments from './MessageAttachments.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { useMutation, usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
-import { errorCodeOf, errorMessage } from '@/lib/errors'
 import {Icon} from '@/lib/icons'
 import { isAtBottom } from '@/lib/live/chat'
 import { MESSAGES_PATH } from '@/lib/messages/paths'
@@ -40,16 +40,14 @@ setup
     const chronological = [...history.results].reverse()
     return chronological.map((message, index) => ({
       message,
+      hasImages: message.attachments.some((file) => file.isImage),
       joinsPrevious: messagesJoin(chronological[index - 1], message),
       joinsNext: messagesJoin(message, chronological[index + 1]),
     }))
   }, [history.results])
   const latest = history.results[0]?.messageId
   const oldest = history.results.at(-1)?.messageId
-  const send = useMutation(api.messages.send)
   const markRead = useMutation(api.messages.markRead)
-  const [sending, setSending, getSending] = useState(false)
-  const [sendError, setSendError] = useState<string | null>(null)
   const [showLatest, setShowLatest] = useState(false)
   const log = useRef<HTMLDivElement | null>(null)
   const title = useRef<HTMLHeadingElement | null>(null)
@@ -112,22 +110,6 @@ setup
     history.loadMore(MESSAGE_PAGE_SIZE)
   }
 
-  const sendMessage = async (text: string) => {
-    if (!thread?.canSend || getSending()) return false
-    setSending(true)
-    setSendError(null)
-    try {
-      await send({ peerId: thread.peer.userId, text })
-      scrollToLatest()
-      return true
-    } catch (error) {
-      setSendError(errorMessage(errorCodeOf(error)))
-      return false
-    } finally {
-      setSending(false)
-    }
-  }
-
 section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
   header(className='flex h-16 shrink-0 items-center gap-2 border-b border-border px-2 sm:px-4')
     Link(href={MESSAGES_PATH} className={buttonClass('ghost', 'sm', 'w-9 shrink-0 px-0 md:hidden')} aria-label='Back to inbox')
@@ -149,7 +131,7 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
   else
     fragment
       div(className='relative flex min-h-0 flex-1 flex-col')
-        div(ref={log} onScroll={trackScroll} tabIndex={0} aria-label='Message history' className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-6')
+        div(ref={log} onScroll={trackScroll} tabIndex={0} aria-label='Message history' data-message-history='' className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-6')
           if conversationId !== null && history.status === 'loading'
             div(className='grid min-h-28 place-items-center text-muted-foreground')
               Spinner(label='Loading messages')
@@ -171,11 +153,14 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
                     ~ className={['flex max-w-full items-center gap-2 sm:max-w-[90%]', row.message.isMine ? 'flex-row-reverse self-end' : 'self-start']}
                     ~ )
                     span(className='sr-only') #{row.message.isMine ? 'You' : thread.peer.displayName}
-                    p.message-bubble(
-                      ~ dir='auto'
+                    div.message-bubble(
                       ~ tabIndex={0}
-                      ~ className={['min-w-0 whitespace-pre-wrap rounded-3xl px-3.5 py-2 text-sm leading-5 outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background', row.message.isMine ? 'bg-white text-[#2c2c2c] font-[500]' : 'bg-surface-2 text-foreground']}
-                      ~ ) #{row.message.text}
+                      ~ className={['flex min-w-0 flex-col rounded-3xl text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background', row.hasImages ? 'overflow-hidden' : 'gap-2 px-3.5 py-2', row.message.isMine ? 'bg-white text-[#2c2c2c] font-[500]' : 'bg-surface-2 text-foreground']}
+                      ~ )
+                      if row.message.attachments.length > 0
+                        MessageAttachments(files={row.message.attachments} caption={row.message.text})
+                      else
+                        p(dir='auto' className='whitespace-pre-wrap [overflow-wrap:anywhere]') #{row.message.text}
                     time.message-timestamp(
                       ~ dateTime={new Date(row.message.sentAt).toISOString()}
                       ~ className={['shrink-0 whitespace-nowrap text-[11px] leading-tight text-muted-foreground', row.message.isMine ? 'text-right' : 'text-left']}
@@ -190,10 +175,7 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
               | #{unread ? 'Unread messages' : 'Latest messages'}
       div(className='shrink-0 border-t border-border px-3 py-3 sm:px-4')
         if thread.canSend
-          fragment
-            ChatBox(onSend={sendMessage} blocked={sending} placeholder='Write a message…')
-            if sendError
-              p(role='alert' className='mt-2 text-xs text-destructive') #{sendError}
+          DirectMessageComposer(peerId={thread.peer.userId} onSent={scrollToLatest})
         else
           p(className='py-1 text-center text-sm text-muted-foreground') Messaging is unavailable in this conversation.
 
@@ -243,7 +225,7 @@ style
     }
   }
 
-  .message-row .message-bubble:focus-visible + .message-timestamp {
+  .message-row .message-bubble:is(:focus-visible, :has(:focus-visible)) + .message-timestamp {
     opacity: 1;
     transform: none;
     transition: none;

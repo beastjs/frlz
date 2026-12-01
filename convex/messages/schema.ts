@@ -1,6 +1,16 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
+const attachmentFields = {
+  name: v.string(),
+  size: v.number(),
+};
+
+const vR2Image = v.object({ ...attachmentFields, r2Key: v.string(), isImage: v.literal(true) });
+const vConvexFile = v.object({ ...attachmentFields, storageId: v.id("_storage"), isImage: v.optional(v.boolean()) });
+export const vStoredMessageFile = v.union(vConvexFile, vR2Image);
+export const vReservedMessageFile = v.union(v.object(attachmentFields), vR2Image);
+
 export const messagesTables = {
   conversations: defineTable({
     // Sorting the participant IDs makes both directions resolve to the same row.
@@ -21,7 +31,13 @@ export const messagesTables = {
     conversationId: v.id("conversations"),
     senderId: v.id("users"),
     text: v.string(),
+    attachments: v.optional(v.array(vStoredMessageFile)),
   })
     .index("by_conversationId", ["conversationId"])
     .index("by_senderId", ["senderId"]),
+  message_image_uploads: defineTable({
+    conversationId: v.id("conversations"),
+    ownerId: v.id("users"),
+    files: v.array(vReservedMessageFile),
+  }).index("by_conversationId", ["conversationId"]),
 };

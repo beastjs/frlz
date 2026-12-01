@@ -1,0 +1,82 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+
+  interface DirectMessageComposerProps {
+    peerId: Id<'users'>
+    onSent: () => void
+  }
+
+  interface DraftFile {
+    id: number
+    file: File
+  }
+
+import { useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import { messageFileProblem } from '@@/convex/messages/attachmentRules'
+import ChatBox from '@/components/live/ChatBox.btsx'
+import { useAction, useMutation } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { encodeMessageFile, formatMessageFileSize } from '@/lib/messages/attachments'
+
+props { peerId, onSent }: DirectMessageComposerProps
+
+setup
+  const send = useMutation(api.messages.send)
+  const sendWithImages = useAction(api.messages.sendWithImages)
+  const nextId = useRef(0)
+  const [drafts, setDrafts, getDrafts] = useState<DraftFile[]>([])
+  const [sending, setSending, getSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const selectFiles = (files: File[]) => {
+    if (getSending()) return
+    const current = getDrafts()
+    const problem = messageFileProblem([...current.map(({ file }) => file), ...files])
+    setError(problem)
+    if (problem !== null) return
+    setDrafts([...current, ...files.map((file) => ({ id: nextId.current++, file }))])
+  }
+
+  const removeFile = (id: number) => {
+    if (getSending()) return
+    setDrafts((current) => current.filter((draft) => draft.id !== id))
+    setError(null)
+  }
+
+  const sendMessage = async (text: string) => {
+    if (getSending()) return false
+    setSending(true)
+    setError(null)
+    try {
+      const files = getDrafts()
+      const encoded = await Promise.all(files.map(({ file }) => encodeMessageFile(file)))
+      const sendMessage = encoded.some(({ isImage }) => isImage) ? sendWithImages : send
+      const attachments = encoded.map(({ name, chunks }) => ({ name, chunks }))
+      await sendMessage({ peerId, text, ...(attachments.length > 0 ? { attachments } : {}) })
+      setDrafts([])
+      onSent()
+      return true
+    } catch (failure) {
+      const code = errorCodeOf(failure)
+      const details = (failure as { data?: { message?: unknown } } | null)?.data?.message
+      setError(code === 'VALIDATION' && typeof details === 'string' ? details : errorMessage(code))
+      return false
+    } finally {
+      setSending(false)
+    }
+  }
+
+fragment
+  ChatBox(
+    ~ onSend={sendMessage}
+    ~ blocked={sending}
+    ~ placeholder='Write a message…'
+    ~ attachments={{
+    ~   files: drafts.map(({ id, file }) => ({ id, file, sizeLabel: formatMessageFileSize(file.size) })),
+    ~   onSelect: selectFiles,
+    ~   onRemove: removeFile,
+    ~ }}
+    ~ )
+  if error
+    p(role='alert' className='mt-2 text-xs text-destructive') #{error}

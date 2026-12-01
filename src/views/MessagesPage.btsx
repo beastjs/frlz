@@ -1,6 +1,17 @@
 module
+  import type { MessageAttachment } from '@/lib/messages/attachments'
+
   const INBOX_PAGE_SIZE = 25
   const ROW_CLASS = 'flex min-w-0 items-center gap-3 rounded-md px-3 py-3 outline-none transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent aria-[current=page]:bg-surface-2'
+
+  function inboxPreview(message: { text: string; isMine: boolean; attachments: MessageAttachment[] }) {
+    const { text, isMine, attachments } = message
+    const allPhotos = attachments.length > 0 && attachments.every((file) => file.isImage)
+    const preview = text || (allPhotos
+      ? (attachments.length === 1 ? 'Photo' : `${attachments.length} photos`)
+      : (attachments.length === 1 ? attachments[0].name : `${attachments.length} attachments`))
+    return isMine ? `You: ${preview}` : preview
+  }
 
 import { api } from '@@/convex/_generated/api'
 import DirectConversation from '@/components/messages/DirectConversation.btsx'
@@ -51,10 +62,7 @@ section(className='flex h-[calc(100dvh-3.5rem-var(--bottom-nav-height))] min-h-[
                     div(className='flex items-baseline justify-between gap-2')
                       p(className='truncate text-sm font-semibold') #{item.peer.displayName}
                       time(dateTime={new Date(item.lastMessage.sentAt).toISOString()} className='shrink-0 text-xs text-muted-foreground') #{relativePostTime(item.lastMessage.sentAt, now)}
-                    p(className={['mt-0.5 truncate text-sm', item.unread ? 'font-semibold text-foreground' : 'text-muted-foreground']})
-                      if item.lastMessage.isMine
-                        | You: 
-                      | #{item.lastMessage.text}
+                    p(className={['mt-0.5 truncate text-sm', item.unread ? 'font-semibold text-foreground' : 'text-muted-foreground']}) #{inboxPreview(item.lastMessage)}
                   if item.unread
                     fragment
                       span(className='size-2 shrink-0 rounded-full bg-accent' aria-hidden={true})

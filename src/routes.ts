@@ -70,7 +70,7 @@ export const routes: readonly RouteDef[] = [
     page: MessagesPage,
     title: 'Messages',
     auth: 'required',
-    nav: { label: 'Messages', icon: 'message-circle' }
+    nav: { label: 'Chats', icon: 'message-circle' }
   },
   {
     path: '/notifications',

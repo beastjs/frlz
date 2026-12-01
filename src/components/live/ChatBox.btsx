@@ -1,4 +1,16 @@
 module
+  interface ChatBoxDraft {
+    id: number
+    file: File
+    sizeLabel: string
+  }
+
+  interface ChatBoxAttachments {
+    files: readonly ChatBoxDraft[]
+    onSelect: (files: File[]) => void
+    onRemove: (id: number) => void
+  }
+
   export interface ChatBoxProps {
     /** Sends the text as typed (the server cleans it); resolves true when it was taken. */
     onSend: (text: string) => Promise<boolean>
@@ -9,29 +21,80 @@ module
     placeholder: string
     /** Describes the box: the cooldown or slow-mode line under it. */
     describedBy?: string
+    attachments?: ChatBoxAttachments
   }
 
   // One line that grows to ~4, then scrolls. Same field treatment as the comment box.
   const TEXTAREA_CLASS = 'block max-h-28 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground'
   const FIELD_CLASS = 'min-w-0 flex-1 rounded-md _border border-border bg-surface transition-[border-color,box-shadow,opacity] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
 
-import { useLayoutEffect, useRef, useState } from 'octane'
+import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Button from '@/components/ui/Button.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
 import { sendsOnEnter } from '@/lib/comments/comments'
 import { CHAT_MESSAGE_MAX, chatBoxSummary } from '@/lib/live/chat'
+import { draftMessageImage } from '@/lib/messages/attachments'
 import {Icon} from '@/lib/icons'
+
+component DraftAttachment
+  props { draft, disabled, onRemove }: { draft: ChatBoxDraft; disabled: boolean; onRemove: (id: number) => void }
+
+  setup
+    const file = draft.file
+    const [preview, setPreview] = useState<string | null>(null)
+
+    useEffect(() => {
+      let active = true
+      let objectUrl: string | undefined
+      void draftMessageImage(file).then((image) => {
+        if (!active || image === null) return
+        objectUrl = URL.createObjectURL(image)
+        setPreview(objectUrl)
+      }).catch(() => {})
+      return () => {
+        active = false
+        if (objectUrl !== undefined) URL.revokeObjectURL(objectUrl)
+      }
+    }, [file])
+
+  li(className={['relative min-w-0 max-w-full rounded-md border border-border bg-surface', preview === null ? 'flex items-center gap-2 px-2 py-1 text-xs' : 'size-[4.5rem] shrink-0']})
+    if preview !== null
+      img(src={preview} alt={file.name} className='size-full rounded-[inherit] object-cover' onError={() => setPreview(null)})
+    else
+      fragment
+        Icon(name='paperclip' size={14} className='shrink-0 text-muted-foreground')
+        span(dir='auto' title={file.name} className='truncate') #{file.name}
+        span(className='shrink-0 text-muted-foreground') #{draft.sizeLabel}
+    Button(
+      ~ variant='ghost'
+      ~ size='sm'
+      ~ disabled={disabled}
+      ~ aria-label={`Remove ${file.name}`}
+      ~ className={preview === null ? 'size-7 shrink-0 px-0' : 'absolute top-1 right-1 size-7 rounded-full bg-black/70 px-0 text-white hover:bg-black/90 hover:text-white'}
+      ~ onClick={() => onRemove(draft.id)}
+      ~ )
+      Icon(name='close' size={14})
 
 // The chat's input: Enter sends and Shift+Enter starts a new line on a desktop (on touch,
 // Enter is a new line and Send sends), never mid-IME composition (the comment box's
 // guard). A live count (500 max) once you start. The box empties as you send, since the
 // message shows at once; if the server refuses it, your text comes back.
-props { onSend, blocked, disabled = false, placeholder, describedBy }: ChatBoxProps
+props { onSend, blocked, disabled = false, placeholder, describedBy, attachments }: ChatBoxProps
 
 setup
   const [text, setText] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const picker = useRef<HTMLInputElement | null>(null)
   const summary = chatBoxSummary(text, blocked || disabled)
+  const hasFiles = attachments !== undefined && attachments.files.length > 0
+  const canSend = summary.canSend || (hasFiles && !blocked && !disabled && summary.problem === null)
+
+  const selectFiles = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (files.length > 0) attachments?.onSelect(files)
+  }
 
   // Height follows the text, before paint.
   useLayoutEffect(() => {
@@ -43,7 +106,7 @@ setup
 
   const send = async (event?: Event) => {
     event?.preventDefault()
-    if (!summary.canSend) return
+    if (!canSend) return
     const sent = text
     setText('')
     const ok = await onSend(sent)
@@ -61,7 +124,27 @@ setup
   }
 
 form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat message')
+  if attachments && hasFiles
+    div(className='mb-1')
+      ul(aria-label='Files to send' className='flex max-h-36 flex-wrap items-start gap-1.5 overflow-y-auto p-0.5')
+        each file in attachments.files key file.id
+          DraftAttachment(draft={file} disabled={blocked || disabled} onRemove={attachments.onRemove})
+      if blocked
+        p(role='status' className='mt-1 text-xs text-muted-foreground') Sending attachments…
   div(className='flex items-end gap-2')
+    if attachments
+      fragment
+        input(ref={picker} type='file' multiple hidden={true} onChange={selectFiles})
+        Button(
+          ~ variant='ghost'
+          ~ size='sm'
+          ~ disabled={blocked || disabled}
+          ~ aria-label='Attach files'
+          ~ title='Attach files'
+          ~ className='size-10 shrink-0 rounded-full px-0'
+          ~ onClick={() => picker.current?.click()}
+          ~ )
+          Icon(name='paperclip' size={19})
     div(className={[FIELD_CLASS, disabled && 'opacity-60']})
       textarea(
         ~ ref={textareaRef}
@@ -77,7 +160,7 @@ form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat m
         ~ disabled={disabled}
         ~ className={[TEXTAREA_CLASS, disabled && 'cursor-not-allowed']}
         ~ )
-    Button(type='submit' size='sm' disabled={!summary.canSend} className='size-10 rounded-full')
+    Button(type='submit' size='sm' disabled={!canSend} aria-label='Send message' className='size-10 rounded-full')
       Icon(name='arrow-up')
   if summary.problem || summary.length > 0
     div(className='flex min-h-4 items-center gap-2')

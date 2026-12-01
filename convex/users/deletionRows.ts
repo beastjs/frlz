@@ -80,8 +80,20 @@ async function purgeFollows(ctx: MutationCtx, userId: Id<"users">): Promise<bool
   return outgoing.length === DELETION_BATCH || incoming.length === DELETION_BATCH;
 }
 
+async function purgeConversation(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
+  const member = await ctx.db.query("conversation_members")
+    .withIndex("by_userId_and_conversationId", (q) => q.eq("userId", userId)).first();
+  if (member === null) return false;
+  const id = member.conversationId;
+  if (await drainRows(ctx, "messages", ctx.db.query("messages").withIndex("by_conversationId", (q) => q.eq("conversationId", id)))) return true;
+  await drainRows(ctx, "conversation_members", ctx.db.query("conversation_members").withIndex("by_conversationId", (q) => q.eq("conversationId", id)));
+  if (await ctx.db.get("conversations", id) !== null) await ctx.db.delete("conversations", id);
+  return true;
+}
+
 /** Remove the user from content and relationships that can belong to another account. */
 export async function purgeAccountRows(ctx: MutationCtx, id: Id<"users">): Promise<boolean> {
+  if (await purgeConversation(ctx, id)) return true;
   if (await purgeFollows(ctx, id)) return true;
   if (await drainRows(ctx, "reactions", ctx.db.query("reactions").withIndex("by_user", (q) => q.eq("userId", id)), async (row) => {
     if (await ctx.db.get("posts", row.postId) === null) return;

@@ -88,6 +88,7 @@ import type * as memberships_rules from "../memberships/rules.js";
 import type * as memberships_stripeCleanup from "../memberships/stripeCleanup.js";
 import type * as memberships_stripeClient from "../memberships/stripeClient.js";
 import type * as memberships_webhook from "../memberships/webhook.js";
+import type * as messages from "../messages.js";
 import type * as moderation from "../moderation.js";
 import type * as moderation_bans from "../moderation/bans.js";
 import type * as moderation_channel from "../moderation/channel.js";
@@ -229,6 +230,7 @@ declare const fullApi: ApiFromModules<{
   "memberships/stripeCleanup": typeof memberships_stripeCleanup;
   "memberships/stripeClient": typeof memberships_stripeClient;
   "memberships/webhook": typeof memberships_webhook;
+  messages: typeof messages;
   moderation: typeof moderation;
   "moderation/bans": typeof moderation_bans;
   "moderation/channel": typeof moderation_channel;

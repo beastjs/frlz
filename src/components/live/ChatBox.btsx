@@ -13,13 +13,14 @@ module
 
   // One line that grows to ~4, then scrolls. Same field treatment as the comment box.
   const TEXTAREA_CLASS = 'block max-h-28 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground'
-  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md border border-border bg-surface transition-[border-color,box-shadow,opacity] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
+  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md _border border-border bg-surface transition-[border-color,box-shadow,opacity] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
 
 import { useLayoutEffect, useRef, useState } from 'octane'
 import Button from '@/components/ui/Button.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
 import { sendsOnEnter } from '@/lib/comments/comments'
 import { CHAT_MESSAGE_MAX, chatBoxSummary } from '@/lib/live/chat'
+import {Icon} from '@/lib/icons'
 
 // The chat's input: Enter sends and Shift+Enter starts a new line on a desktop (on touch,
 // Enter is a new line and Send sends), never mid-IME composition (the comment box's
@@ -76,7 +77,8 @@ form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat m
         ~ disabled={disabled}
         ~ className={[TEXTAREA_CLASS, disabled && 'cursor-not-allowed']}
         ~ )
-    Button(type='submit' size='sm' disabled={!summary.canSend} className='h-10') Send
+    Button(type='submit' size='sm' disabled={!summary.canSend} className='size-10 rounded-full')
+      Icon(name='arrow-up')
   if summary.problem || summary.length > 0
     div(className='flex min-h-4 items-center gap-2')
       if summary.problem

@@ -3,6 +3,7 @@
 import type { IconName } from '@/lib/icons/icons'
 import { scrollToTop } from '@/lib/pageScroll'
 import { isNavActive } from '@/lib/navMatch'
+import { MESSAGES_PATH } from '@/lib/messages/paths'
 import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
 import { routes } from '@/routes'
 import { useSession } from '@/stores/session'
@@ -63,4 +64,4 @@ export const BOTTOM_LEFT = [HOME, item('/explore')]
 export const BOTTOM_RIGHT = [item('/live'), item('/u/:username')]
 
 /** Phone top bar icons: what the bottom bar has no room for. */
-export const TOP_BAR_ITEMS = [item('/notifications')]
+export const TOP_BAR_ITEMS = [item(MESSAGES_PATH), item('/notifications')]

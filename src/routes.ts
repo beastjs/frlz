@@ -14,6 +14,7 @@ import {
 } from '@/lib/live/creatorPaths'
 import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
 import { CREATOR_SUBSCRIPTIONS_PATH, MEMBERSHIP_ROUTE, SUBSCRIPTIONS_PATH } from '@/lib/memberships/paths'
+import { MESSAGES_PATH } from '@/lib/messages/paths'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
@@ -38,6 +39,7 @@ import LivePage from '@/views/LivePage.btsx'
 import LiveViewerPage from '@/views/LiveViewerPage.btsx'
 import LoginPage from '@/views/LoginPage.btsx'
 import MembershipPage from '@/views/MembershipPage.btsx'
+import MessagesPage from '@/views/MessagesPage.btsx'
 import NotificationSettingsPage from '@/views/NotificationSettingsPage.btsx'
 import NotificationsPage from '@/views/NotificationsPage.btsx'
 import OnboardingPage from '@/views/OnboardingPage.btsx'
@@ -63,6 +65,13 @@ export const routes: readonly RouteDef[] = [
   { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
   { path: LIVE_SESSION_ROUTE, page: LiveViewerPage, title: 'Live', auth: 'optional' },
   { path: CATEGORY_ROUTE, page: CategoryPage, title: 'Category', auth: 'optional' },
+  {
+    path: MESSAGES_PATH,
+    page: MessagesPage,
+    title: 'Messages',
+    auth: 'required',
+    nav: { label: 'Messages', icon: 'message-circle' }
+  },
   {
     path: '/notifications',
     page: NotificationsPage,

@@ -1,0 +1,257 @@
+module
+  export interface DirectConversationProps {
+    peerFromUrl: string
+  }
+
+  const MESSAGE_PAGE_SIZE = 35
+  const MESSAGE_GROUP_GAP_MS = 30 * 60_000
+  const MESSAGE_DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })
+  const MESSAGE_TIME = new Intl.DateTimeFormat('en-US', { timeStyle: 'short' })
+
+  type BubbleMessage = { isMine: boolean; sentAt: number }
+
+  function messagesJoin(earlier: BubbleMessage | undefined, later: BubbleMessage | undefined) {
+    return earlier !== undefined && later !== undefined
+      && earlier.isMine === later.isMine && later.sentAt - earlier.sentAt < MESSAGE_GROUP_GAP_MS
+  }
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import ChatBox from '@/components/live/ChatBox.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useMutation, usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import {Icon} from '@/lib/icons'
+import { isAtBottom } from '@/lib/live/chat'
+import { MESSAGES_PATH } from '@/lib/messages/paths'
+import { profilePath } from '@/lib/profile/paths'
+
+props { peerFromUrl }: DirectConversationProps
+
+setup
+  const thread = useQuery(api.messages.getThread, { peerFromUrl })
+  const conversationId = thread?.conversationId ?? null
+  const history = usePaginatedQuery(api.messages.listMessages, conversationId === null ? 'skip' : { conversationId }, { initialNumItems: MESSAGE_PAGE_SIZE })
+  const messages = useMemo(() => {
+    const chronological = [...history.results].reverse()
+    return chronological.map((message, index) => ({
+      message,
+      joinsPrevious: messagesJoin(chronological[index - 1], message),
+      joinsNext: messagesJoin(message, chronological[index + 1]),
+    }))
+  }, [history.results])
+  const latest = history.results[0]?.messageId
+  const oldest = history.results.at(-1)?.messageId
+  const send = useMutation(api.messages.send)
+  const markRead = useMutation(api.messages.markRead)
+  const [sending, setSending, getSending] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const [showLatest, setShowLatest] = useState(false)
+  const log = useRef<HTMLDivElement | null>(null)
+  const title = useRef<HTMLHeadingElement | null>(null)
+  const followingLatest = useRef(true)
+  const olderAnchor = useRef<{ element: HTMLElement; top: number } | null>(null)
+  const unread = thread?.unread ?? false
+  const threadLoaded = thread !== undefined
+
+  useEffect(() => {
+    if (threadLoaded) title.current?.focus({ preventScroll: true })
+  }, [threadLoaded])
+
+  const scrollToLatest = () => {
+    followingLatest.current = true
+    if (log.current !== null) log.current.scrollTop = log.current.scrollHeight
+    setShowLatest(false)
+  }
+
+  const trackScroll = () => {
+    if (log.current === null) return
+    followingLatest.current = isAtBottom(log.current)
+    setShowLatest(!followingLatest.current)
+  }
+
+  // Follow new messages at the bottom. When prepending history, keep the same message in view.
+  useLayoutEffect(() => {
+    const list = log.current
+    if (list === null) return
+    const anchor = olderAnchor.current
+    if (anchor !== null && oldest !== anchor.element.dataset.message) {
+      olderAnchor.current = null
+      if (list.contains(anchor.element)) list.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
+    } else if (followingLatest.current) {
+      list.scrollTop = list.scrollHeight
+    }
+  }, [latest, oldest])
+
+  useEffect(() => {
+    const list = log.current
+    if (list === null || !unread || latest === undefined || conversationId === null) return
+    let requested = false
+    const read = () => {
+      if (requested || document.visibilityState !== 'visible' || !isAtBottom(list)) return
+      requested = true
+      void markRead({ conversationId, through: latest }).catch(() => { requested = false })
+    }
+    read()
+    list.addEventListener('scroll', read, { passive: true })
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      list.removeEventListener('scroll', read)
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [unread, latest, conversationId, markRead])
+
+  const loadOlder = () => {
+    if (history.status !== 'canLoadMore') return
+    const element = log.current?.querySelector<HTMLElement>('[data-message]')
+    if (element) olderAnchor.current = { element, top: element.getBoundingClientRect().top }
+    history.loadMore(MESSAGE_PAGE_SIZE)
+  }
+
+  const sendMessage = async (text: string) => {
+    if (!thread?.canSend || getSending()) return false
+    setSending(true)
+    setSendError(null)
+    try {
+      await send({ peerId: thread.peer.userId, text })
+      scrollToLatest()
+      return true
+    } catch (error) {
+      setSendError(errorMessage(errorCodeOf(error)))
+      return false
+    } finally {
+      setSending(false)
+    }
+  }
+
+section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
+  header(className='flex h-16 shrink-0 items-center gap-2 border-b border-border px-2 sm:px-4')
+    Link(href={MESSAGES_PATH} className={buttonClass('ghost', 'sm', 'w-9 shrink-0 px-0 md:hidden')} aria-label='Back to inbox')
+      Icon(name='arrow-right' size={18} className='rotate-180')
+    if thread
+      fragment
+        Avatar(src={thread.peer.avatarUrl} name={thread.peer.displayName} size='sm' decorative={true})
+        div(className='min-w-0')
+          h2(ref={title} tabIndex={-1} className='truncate text-sm font-semibold outline-none') #{thread.peer.displayName}
+          Link(href={profilePath(thread.peer.username)} className='block truncate rounded-sm text-xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') #{`@${thread.peer.username}`}
+    else
+      h2(ref={title} tabIndex={-1} className='text-sm font-semibold outline-none') Conversation
+  if thread === undefined
+    div(className='grid flex-1 place-items-center text-muted-foreground')
+      Spinner(label='Loading conversation')
+  elseif thread === null
+    div(className='grid flex-1 place-content-center px-6 text-center')
+      p(className='text-sm font-medium') This conversation is unavailable
+  else
+    fragment
+      div(className='relative flex min-h-0 flex-1 flex-col')
+        div(ref={log} onScroll={trackScroll} tabIndex={0} aria-label='Message history' className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-6')
+          if conversationId !== null && history.status === 'loading'
+            div(className='grid min-h-28 place-items-center text-muted-foreground')
+              Spinner(label='Loading messages')
+          elseif messages.length === 0
+            if thread.canSend
+              p(className='py-10 text-center text-sm text-muted-foreground') Say hello to start the conversation.
+          else
+            fragment
+              if history.status === 'canLoadMore' || history.status === 'loadingMore'
+                div(className='mb-4 flex justify-center')
+                  Button(variant='ghost' size='sm' pending={history.status === 'loadingMore'} onClick={loadOlder}) Older messages
+              ol(className='flex flex-col')
+                each row in messages key row.message.messageId
+                  li.message-row(
+                    ~ data-message={row.message.messageId}
+                    ~ data-mine={row.message.isMine ? 'true' : 'false'}
+                    ~ data-joins-previous={row.joinsPrevious ? 'true' : 'false'}
+                    ~ data-joins-next={row.joinsNext ? 'true' : 'false'}
+                    ~ className={['flex max-w-full items-center gap-2 sm:max-w-[90%]', row.message.isMine ? 'flex-row-reverse self-end' : 'self-start']}
+                    ~ )
+                    span(className='sr-only') #{row.message.isMine ? 'You' : thread.peer.displayName}
+                    p.message-bubble(
+                      ~ dir='auto'
+                      ~ tabIndex={0}
+                      ~ className={['min-w-0 whitespace-pre-wrap rounded-3xl px-3.5 py-2 text-sm leading-5 outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background', row.message.isMine ? 'bg-white text-[#2c2c2c] font-[500]' : 'bg-surface-2 text-foreground']}
+                      ~ ) #{row.message.text}
+                    time.message-timestamp(
+                      ~ dateTime={new Date(row.message.sentAt).toISOString()}
+                      ~ className={['shrink-0 whitespace-nowrap text-[11px] leading-tight text-muted-foreground', row.message.isMine ? 'text-right' : 'text-left']}
+                      ~ )
+                      span(className='block') #{MESSAGE_DATE.format(row.message.sentAt)}
+                      span(className='block') #{MESSAGE_TIME.format(row.message.sentAt)}
+          span(className='sr-only' aria-live='polite') #{unread ? 'Unread messages in this conversation' : ''}
+        if showLatest
+          div(className='pointer-events-none absolute inset-x-0 bottom-3 flex justify-center')
+            Button(variant='secondary' size='sm' className='pointer-events-auto shadow' onClick={() => { scrollToLatest(); log.current?.focus({ preventScroll: true }) }})
+              Icon(name='arrow-down' size={15})
+              | #{unread ? 'Unread messages' : 'Latest messages'}
+      div(className='shrink-0 border-t border-border px-3 py-3 sm:px-4')
+        if thread.canSend
+          fragment
+            ChatBox(onSend={sendMessage} blocked={sending} placeholder='Write a message…')
+            if sendError
+              p(role='alert' className='mt-2 text-xs text-destructive') #{sendError}
+        else
+          p(className='py-1 text-center text-sm text-muted-foreground') Messaging is unavailable in this conversation.
+
+style
+  .message-row + .message-row {
+    margin-block-start: 0.75rem;
+  }
+
+  .message-row[data-joins-previous='true'] {
+    margin-block-start: 0.25rem;
+  }
+
+  .message-row[data-mine='true'][data-joins-previous='true'] .message-bubble {
+    border-top-right-radius: 0.25rem;
+  }
+
+  .message-row[data-mine='true'][data-joins-next='true'] .message-bubble {
+    border-bottom-right-radius: 0.25rem;
+  }
+
+  .message-row[data-mine='false'][data-joins-previous='true'] .message-bubble {
+    border-top-left-radius: 0.25rem;
+  }
+
+  .message-row[data-mine='false'][data-joins-next='true'] .message-bubble {
+    border-bottom-left-radius: 0.25rem;
+  }
+
+  .message-timestamp {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .message-timestamp {
+      transform: translateX(-0.375rem);
+      transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+    }
+
+    .message-row[data-mine='true'] .message-timestamp {
+      transform: translateX(0.375rem);
+    }
+
+    .message-row .message-bubble:hover + .message-timestamp {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .message-row .message-bubble:focus-visible + .message-timestamp {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .message-row[data-mine] .message-timestamp {
+      transform: none;
+      transition-property: opacity;
+    }
+  }

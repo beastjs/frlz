@@ -44,7 +44,7 @@ Link(
     span(className='text-sm leading-5 [overflow-wrap:anywhere]')
       if highlighted
         span(className='sr-only') New:
-      span(className='font-semibold') #{item.actor.displayName}
+      span(className='font-[800]') #{item.actor.displayName}
       | #{` ${action}`}
       span(className='text-muted-foreground' aria-hidden={true}) #{' · '}
       time(className='text-muted-foreground' dateTime={new Date(item.createdAt).toISOString()} title={fullPostTime(item.createdAt)}) #{relativePostTime(item.createdAt, now)}

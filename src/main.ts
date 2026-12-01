@@ -1,4 +1,5 @@
 import '@fontsource-variable/inter'
+import 'lenis/dist/lenis.css'
 import { createRoot } from 'octane'
 import App from './App.btsx'
 import { registerRoutes } from './lib/router'

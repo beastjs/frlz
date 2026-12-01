@@ -1,7 +1,7 @@
 // Navigation items, derived from the route table, and where each surface shows them.
 // "Create" is not a route: it opens the composer dialog, so surfaces render it themselves.
 import type { IconName } from '@/lib/icons/icons'
-import { scrollToTop } from '@/lib/motion'
+import { scrollToTop } from '@/lib/pageScroll'
 import { isNavActive } from '@/lib/navMatch'
 import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
 import { routes } from '@/routes'

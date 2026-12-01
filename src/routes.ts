@@ -57,10 +57,10 @@ export const routes: readonly RouteDef[] = [
     page: ExplorePage,
     title: 'Explore',
     auth: 'optional',
-    nav: { label: 'Explore', icon: 'compass' }
+    nav: { label: 'Explore', icon: 'explore' }
   },
   { path: SEARCH_PATH, page: SearchPage, title: 'Search', auth: 'optional', nav: { label: 'Search', icon: 'search' } },
-  { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'stream' } },
+  { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
   { path: LIVE_SESSION_ROUTE, page: LiveViewerPage, title: 'Live', auth: 'optional' },
   { path: CATEGORY_ROUTE, page: CategoryPage, title: 'Category', auth: 'optional' },
   {

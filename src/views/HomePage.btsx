@@ -1,4 +1,8 @@
 import FollowingFeed from '@/components/feed/FollowingFeed.btsx'
+import { usePageSmoothScroll } from '@/lib/pageScroll'
+
+setup
+  usePageSmoothScroll()
 
 // / — Home, signed in: the Following feed.
 fragment

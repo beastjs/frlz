@@ -1,5 +1,5 @@
 module
-  import type { PostView } from '../../../convex/posts/types'
+  import type { PostView } from '@@/convex/posts/types'
 
   export interface PostCardProps {
     post: PostView
@@ -12,16 +12,16 @@ module
   }
 
   // 32 px to the eye; the ::after hit area makes it 44 px.
-  const MENU_TRIGGER_CLASS = 'relative -my-1 -mr-1.5 ml-auto grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none transition-[transform,background-color,color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground motion-reduce:active:scale-100'
-  const NAME_LINK_CLASS = 'min-w-0 flex items-center gap-0.25 rounded-[2px] outline-none underline decoration-transparent hover:decoration-border focus-visible:ring-2 focus-visible:ring-accent'
+  const MENU_TRIGGER_CLASS = 'relative -my-1 -mr-1.5 ml-auto grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none transition-[transform,background-color,color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground motion-reduce:active:scale-100'
+  const NAME_LINK_CLASS = 'font-[500] min-w-0 flex items-center gap-0.25 rounded-[2px] outline-none underline decoration-transparent hover:decoration-border focus-visible:ring-2 focus-visible:ring-accent'
   const MUTED_LINK_CLASS = 'shrink-0 rounded-[2px] text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
   // The "Ana reposted" line: its icon sits in the avatar's column, so the name lines up
   // with the card's text below.
-  const REPOST_LINE_CLASS = 'flex items-center gap-3 px-4 pt-2.5 text-[13px] leading-5 text-muted-foreground'
+  const REPOST_LINE_CLASS = 'flex items-center gap-1.5 px-4 pt-2.5 text-[13px] leading-5 text-muted-foreground hover:text-foreground/80'
 
 import { useState } from 'octane'
 import { Menu } from '@octanejs/base-ui/menu'
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
@@ -120,9 +120,9 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
     div(className={expanded ? undefined : 'border-b border-border'})
       if isRepost
         p(className={REPOST_LINE_CLASS})
-          span(className='flex w-10 shrink-0 justify-end')
-            Icon(name='repeat-2' size={14})
-          Link(href={profilePath(reposter.username)} className={`${NAME_LINK_CLASS} font-medium`})
+          span(className='flex w-13.5 shrink-0 justify-end mt-0.75')
+            Icon(name='repost' size={16})
+          Link(href={profilePath(reposter.username)} className={`${NAME_LINK_CLASS}`})
             span(className='truncate') #{repostLabel(reposter.displayName, reposter.isSelf)}
       if card === null
         div(className='px-4 pt-2 pb-3')

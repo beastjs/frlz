@@ -30,6 +30,7 @@ const vLivePostInfo = v.object({
   sessionId: v.id("live_stream_sessions"),
   title: v.string(),
   status: vLiveStatus,
+  thumbnailUrl: vNullableString,
   startedAt: vNullableNumber,
   endedAt: vNullableNumber,
   /** The recording as a replay; null before the broadcast has one. */

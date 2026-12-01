@@ -9,7 +9,6 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx, type
 import { requireUser } from "../lib/auth";
 import { fail } from "../lib/errors";
 import { profileForUser } from "../profiles/view";
-import { maybePublishReplay } from "./livePosts";
 import { mirrorLiveStream } from "./providers/mux/sanitize";
 import { closeViewerRoom, FINAL_VIEWER_FIELDS } from "./presence";
 import { isBroadcasting, isFinal, OPEN_STATUSES } from "./status";
@@ -261,16 +260,13 @@ export const markEnded = internalMutation({
 });
 
 /**
- * Marks an open session `ended` now: off the list, its viewer room cleared, and its
- * replay published if the recording is already ready. Callers have checked who asks and
- * that it isn't final (markEnded, moderation.emergencyEnd).
+ * Marks an open session `ended`, removes it from the live list, and clears its viewer
+ * room. Callers have checked who asks and that it isn't final (markEnded, moderation.emergencyEnd).
  */
 export async function finishSession(ctx: MutationCtx, session: Doc<"live_stream_sessions">): Promise<void> {
   const now = Date.now();
   await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now, ...FINAL_VIEWER_FIELDS });
   await closeViewerRoom(ctx, session._id);
-  // A recording that finished before this landed (Mux went idle once ingest was disabled).
-  await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
 }
 
 /** Ends an open broadcast and holds its encoder until the creator prepares a new session. */

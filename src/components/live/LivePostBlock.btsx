@@ -9,6 +9,7 @@ module
 
   const WATCH_CLASS = 'ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-3 text-[13px] font-[500] tracking-tighter outline-none transition-[transform,background-color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] motion-reduce:active:scale-100'
 
+import { useLinkedState } from 'octane'
 import Link from '@/components/ui/Link.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
 import { useNow } from '@/lib/clock'
@@ -25,11 +26,25 @@ setup
   const now = useNow()
   const summary = livePostSummary(type, live, now)
   const onAir = summary?.status === 'live' || summary?.status === 'reconnecting'
+  const thumbnailUrl = live?.thumbnailUrl
+  const [thumbnailFailed, setThumbnailFailed] = useLinkedState(thumbnailUrl, () => false)
 
 if summary && live
-  div(className='mt-2 flex min-w-0 items-center gap-3 rounded-md border border-border bg-surface px-2 py-2')
-    span(className={cn('grid size-8 shrink-0 place-items-center rounded-full', onAir ? 'bg-live/15 text-live' : 'bg-surface-2_ text-muted-foreground')})
-      Icon(name={type === 'replay' ? 'video-filled' : 'broadcast'} size={20})
+  div(className='mt-2 flex min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-2 py-2 sm:gap-3')
+    if thumbnailUrl && !thumbnailFailed
+      img(
+        ~ src={thumbnailUrl}
+        ~ alt=''
+        ~ loading='lazy'
+        ~ decoding='async'
+        ~ width={80}
+        ~ height={45}
+        ~ className='aspect-video h-auto w-16 shrink-0 rounded-sm bg-surface-2 object-cover sm:w-20'
+        ~ onError={() => setThumbnailFailed(true)}
+        ~ )
+    else
+      span(className={cn('grid size-8 shrink-0 place-items-center rounded-full', onAir ? 'bg-live/15 text-live' : 'bg-surface-2_ text-muted-foreground')})
+        Icon(name={type === 'replay' ? 'video-filled' : 'broadcast'} size={20})
     div(className='flex items-center min-w-0 gap-2')
       // StatusPill(status={summary.status} className='self-start')
       p(className='text-xs leading-4 text-muted-foreground') #{summary.meta}

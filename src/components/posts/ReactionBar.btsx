@@ -14,10 +14,10 @@ module
   // 150 ms scale to 0.95 (small targets read a little more press than 0.97); reduced
   // motion keeps the colour change only. A held finger selects nothing and brings up no
   // callout, so a long press can open the picker.
-  const ACTION_CLASS = 'relative inline-flex h-9 min-w-9 select-none items-center justify-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground outline-none transition-[transform,color,background-color] duration-150 ease-out [-webkit-touch-callout:none] touch-manipulation after:absolute after:-inset-1 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-95 motion-reduce:active:scale-100 data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground'
+  const ACTION_CLASS = 'relative inline-flex h-9 min-w-9 select-none items-center justify-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground outline-none transition-[transform,color,background-color] duration-150 ease-out [-webkit-touch-callout:none] touch-manipulation after:absolute after:-inset-1 hover:bg-surface-2_ hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-95 motion-reduce:active:scale-100 data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground'
   // After a change (your tap, or another device), the new glyph pops in (`popIn`, 150 ms);
   // never on mount, so loading a feed animates nothing.
-  const GLYPH_CLASS = 'grid size-5 place-items-center text-[17px] leading-none'
+  const GLYPH_CLASS = 'flex items-center justify-center size-5 text-[17px] leading-none'
   const COUNT_CLASS = 'inline-block min-w-[1ch] tabular-nums'
   // The picker scales from the bar and fades, 150 ms in, 100 ms out, like the app's menus.
   // Its emoji lift a little under the mouse (hover-capable pointers only), never when the
@@ -195,8 +195,8 @@ setup
 div(className='mt-2 flex items-center justify-between')
   LikeButton(barRef={barRef} likeRef={likeRef} countRef={countRef} signIn={signIn} signedIn={signedIn} picker={picker} shown={shown} handleTap={handleTap} reaction={reaction} )
   Popover.Root(open={picker.open} onOpenChange={picker.onOpenChange} modal={false})
-    Popover.Trigger(className={ACTION_CLASS} aria-label='Choose a reaction' title='Choose a reaction')
-      Icon(name='smile-plus' size={18})
+    // Popover.Trigger(className={ACTION_CLASS} aria-label='Choose a reaction' title='Choose a reaction')
+    //   Icon(name='smile-plus' size={18})
     Popover.Portal
       Popover.Positioner(anchor={barRef} side='top' align='start' sideOffset={6} className='z-50 outline-none')
         Popover.Popup(
@@ -236,8 +236,8 @@ div(className='mt-2 flex items-center justify-between')
   if !repostable.allowed && !(signedIn && repost.reposted)
     // Not a disabled button: a disabled one can't be focused, and its tooltip wouldn't say why.
     span(role='button' tabIndex={0} aria-disabled={true} aria-label={`Repost, ${repostable.reason}`} title={repostable.reason ?? undefined} className={cn(ACTION_CLASS, 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground active:scale-100')})
-      span(aria-hidden={true} className={GLYPH_CLASS})
-        Icon(name='repeat-2' size={18})
+      span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
+        Icon(name='repost' size={24})
       span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
 
   elseif signedIn
@@ -251,14 +251,14 @@ div(className='mt-2 flex items-center justify-between')
       ~ onClick={repost.toggle}
       ~ )
       each on in [repost.reposted] key String(on)
-        span(aria-hidden={true} className={GLYPH_CLASS})
-          Icon(name='repeat-2' size={18})
+        span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
+          Icon(name='repost' size={24})
       span(className='inline-flex overflow-hidden')
         span(ref={repostCountRef} aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
   else
     Link(href={signIn} className={ACTION_CLASS} aria-label={repostButtonLabel(false, repost.count).replace(/^Repost/, 'Sign in to repost')})
-      span(aria-hidden={true} className={GLYPH_CLASS})
-        Icon(name='repeat-2' size={18})
+      span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
+        Icon(name='repost' size={24})
       span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
   div(className='')
     if signedIn
@@ -273,7 +273,7 @@ div(className='mt-2 flex items-center justify-between')
         ~ )
         each saved in [bookmark.bookmarked] key String(saved)
           span(aria-hidden={true} className={GLYPH_CLASS})
-            Icon(name={saved ? 'bookmark-filled' : 'bookmark'} size={18})
+            Icon(name={saved ? 'bookmark-filled' : 'bookmark'} size={20})
     else
       Link(href={signIn} className={ACTION_CLASS} aria-label='Sign in to bookmark')
         Icon(name='bookmark' size={18})

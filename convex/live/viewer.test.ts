@@ -614,6 +614,37 @@ describe("session thumbnails", () => {
     expect(mine?.activeSession?.sessionId).toBe(restricted);
     expect(new URL(mine?.activeSession?.thumbnailUrl ?? "").searchParams.get("t")).toBe(url.searchParams.get("t"));
   });
+
+  test("live posts include the thumbnail only when the viewer can watch the broadcast", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const fan = await signUp(t, "fan");
+    await follow(fan.as, c.userId);
+    const thumbnailAssetId = await readyImage(t, c.userId);
+    const sessionId = await seedSession(t, c, { visibility: "followers", thumbnailAssetId });
+    const postId = await t.run((ctx) => ctx.db.insert("posts", {
+      authorId: c.userId,
+      type: "live_announcement",
+      visibility: "followers",
+      status: "published",
+      liveSessionId: sessionId,
+      createdAt: Date.now(),
+    }));
+    await drain(t);
+
+    const view = await fan.as.query(api.live.getForViewer, { sessionId });
+    expect(view?.access).toBe("granted");
+    const thumbnailUrl = view?.access === "granted" ? view.session.thumbnailUrl : null;
+    expect(thumbnailUrl).toContain(`/img/${thumbnailAssetId}?t=`);
+    expect((await fan.as.query(api.posts.get, { postId }))?.live?.thumbnailUrl).toBe(thumbnailUrl);
+    expect(await t.query(api.posts.get, { postId })).toBeNull();
+
+    await t.run((ctx) => ctx.db.insert("live_stream_bans", { creatorId: c.userId, userId: fan.userId, sessionId, createdAt: Date.now() }));
+    expect(await fan.as.query(api.posts.get, { postId })).toMatchObject({ live: { thumbnailUrl: null } });
+
+    await c.as.mutation(api.live.updateSession, { sessionId, thumbnailAssetId: null });
+    expect(await c.as.query(api.posts.get, { postId })).toMatchObject({ live: { thumbnailUrl: null } });
+  });
 });
 
 describe("profiles", () => {

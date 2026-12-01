@@ -13,7 +13,7 @@ module
 
   // 32 px to the eye; the ::after hit area makes it 44 px.
   const MENU_TRIGGER_CLASS = 'relative -my-1 -mr-1.5 ml-auto grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none transition-[transform,background-color,color] duration-150 ease-out after:absolute after:-inset-1.5 hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97] data-[popup-open]:bg-surface-2 data-[popup-open]:text-foreground motion-reduce:active:scale-100'
-  const NAME_LINK_CLASS = 'flex min-w-0 items-center gap-1 rounded-[2px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
+  const NAME_LINK_CLASS = 'min-w-0 flex items-center gap-0.25 rounded-[2px] outline-none underline decoration-transparent hover:decoration-border focus-visible:ring-2 focus-visible:ring-accent'
   const MUTED_LINK_CLASS = 'shrink-0 rounded-[2px] text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent'
   // The "Ana reposted" line: its icon sits in the avatar's column, so the name lines up
   // with the card's text below.
@@ -136,12 +136,12 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
           Link(href={profileHref} className='h-fit shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background' aria-label={author.displayName})
             Avatar(src={author.avatarUrl} name={author.displayName} size='md' decorative={true})
           div(className='min-w-0 flex-1')
-            div(className='flex min-w-0 items-center gap-1 text-sm leading-5')
+            div(className='flex min-w-0 items-center gap-1 text-sm leading-6')
               Link(href={profileHref} className={NAME_LINK_CLASS})
-                span(className='truncate font-semibold') #{author.displayName}
+                span(className='truncate font-[650] tracking-tight') #{author.displayName}
                 if author.verified
-                  span(className='shrink-0 text-accent')
-                    Icon(name='badge-check' size={14} label='Verified')
+                  span(className='shrink-0 text-accent flex items-center justify-center size-5')
+                    Icon(name='badge-check' className='size-5.5 mt-0.5' label='Verified')
               Link(href={profileHref} className={`${MUTED_LINK_CLASS} min-w-0 truncate`}) #{`@${author.username}`}
               if !expanded
                 fragment

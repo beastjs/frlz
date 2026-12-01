@@ -1,6 +1,6 @@
 // POST /webhooks/mux end to end: signature check, the `webhook_events` log (deduped by
 // event ID, stream keys stripped), and the scheduled processor that moves sessions,
-// keeps the `mux` mirror current and writes the announcement and replay posts. Bodies are
+// keeps the `mux` mirror current and writes the live announcement. Bodies are
 // signed with a test secret by the same scheme verifyMuxSignature checks. Scheduled work
 // (the processor, then feed fan-out on the workpool) runs with fake timers (`drain`).
 //
@@ -547,9 +547,9 @@ describe("announcement audience", () => {
 });
 
 describe("replay", () => {
-  test("replay post created once, after the session ends and the asset completes", async () => {
+  test("a recording completed after idle stays on the original announcement and the Replays tab", async () => {
     const t = setup();
-    const { sessionId, userId } = await prepared(t);
+    const { sessionId, userId, as } = await prepared(t);
     await deliverAll(t, [
       liveEvent("connected", T0 + 1_000),
       liveEvent("active", T0 + 2_000, { assetId: ASSET }),
@@ -557,9 +557,10 @@ describe("replay", () => {
       // The live asset is playable while it records: not a replay yet.
       assetEvent("ready", T0 + 5_000),
     ]);
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(0);
+    const originalPosts = await livePosts(t, sessionId);
+    expect(originalPosts).toMatchObject([{ type: "live_announcement", authorId: userId }]);
     await deliver(t, liveEvent("idle", T0 + 70_000));
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(0);
+    expect(await livePosts(t, sessionId)).toEqual(originalPosts);
     expect((await onlySession(t)).replayStatus).toBe("processing");
 
     await deliver(t, assetEvent("live_stream_completed", T0 + 71_000));
@@ -573,30 +574,39 @@ describe("replay", () => {
     });
     // C1: signed-only. A public replay ID (an older channel's asset may have one) is never kept.
     expect(session.replayPublicPlaybackId).toBeUndefined();
-    const replays = (await livePosts(t, sessionId)).filter((p) => p.type === "replay");
-    expect(replays).toHaveLength(1);
-    expect(replays[0]).toMatchObject({ authorId: userId, visibility: "public", status: "published" });
+    const pageArgs = { userId, paginationOpts: { numItems: 10, cursor: null } };
+    const timeline = await as.query(api.posts.listByAuthor, pageArgs);
+    expect(timeline.page).toMatchObject([{
+      postId: originalPosts[0]!._id,
+      type: "live_announcement",
+      live: { sessionId, status: "ended", replayStatus: "ready" },
+    }]);
+    expect((await as.query(api.live.listReplays, pageArgs)).page).toMatchObject([{ sessionId }]);
+    expect(await as.query(api.posts.count, { userId })).toBe(1);
 
-    // More asset events (and a retry) leave one replay.
+    // More asset events leave the timeline untouched.
     await deliverAll(t, [assetEvent("ready", T0 + 80_000), assetEvent("live_stream_completed", T0 + 81_000), assetEvent("updated", T0 + 82_000)]);
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+    expect(await livePosts(t, sessionId)).toEqual(originalPosts);
     expect(await t.query(components.mux.catalog.listAssets, { limit: 10 })).toHaveLength(1);
   });
 
-  test("a completed recording that lands before idle gets its replay on idle", async () => {
+  test.each(["idle", "app End"])("a completed recording adds no post when the session ends via %s", async (end) => {
     const t = setup();
-    const { sessionId } = await prepared(t);
+    const { as, sessionId } = await prepared(t);
     await deliverAll(t, [
       liveEvent("connected", T0 + 1_000),
       liveEvent("active", T0 + 2_000, { assetId: ASSET }),
       assetEvent("live_stream_completed", T0 + 71_000),
     ]);
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(0);
-    await deliver(t, liveEvent("idle", T0 + 70_000));
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+    const originalPosts = await livePosts(t, sessionId);
+    expect(originalPosts).toMatchObject([{ type: "live_announcement" }]);
+    if (end === "idle") await deliver(t, liveEvent("idle", T0 + 70_000));
+    else expect(await as.mutation(internal.live.channel.markEnded, { sessionId, onlyIfWaiting: false })).toBe("ended");
+    expect(await onlySession(t)).toMatchObject({ status: "ended", replayStatus: "ready" });
+    expect(await livePosts(t, sessionId)).toEqual(originalPosts);
   });
 
-  test("asset.ready creates replay post", async () => {
+  test("asset.ready makes the recording available through the announcement", async () => {
     const t = setup();
     const { sessionId, as } = await prepared(t);
     await deliverAll(t, [
@@ -606,11 +616,11 @@ describe("replay", () => {
       // Finalised: the stream is no longer live.
       assetEvent("ready", T0 + 72_000, { isLive: false, createdAt: T0 + 2_000 }),
     ]);
-    const replays = (await livePosts(t, sessionId)).filter((p) => p.type === "replay");
-    expect(replays).toHaveLength(1);
-    const view = await as.query(api.posts.get, { postId: replays[0]!._id });
-    expect(view).toMatchObject({ type: "replay", live: { sessionId, status: "ended", replayStatus: "ready" } });
-    // No playback ID reaches a post view before Task 15 decides who may play it.
+    const posts = await livePosts(t, sessionId);
+    expect(posts).toMatchObject([{ type: "live_announcement" }]);
+    const view = await as.query(api.posts.get, { postId: posts[0]!._id });
+    expect(view).toMatchObject({ type: "live_announcement", live: { sessionId, status: "ended", replayStatus: "ready" } });
+    // Playback IDs stay behind the watch page's access checks.
     expect(JSON.stringify(view)).not.toContain(`${ASSET}-signed`);
   });
 
@@ -732,10 +742,12 @@ describe("fix round 1", () => {
     await deliverAll(t, [liveEvent("connected", T0 + 1_000), liveEvent("active", T0 + 2_000, { assetId: ASSET })]);
     expect(await as.mutation(internal.live.channel.markEnded, { sessionId, onlyIfWaiting: false })).toBe("ended");
     await deliver(t, assetEvent("ready", T0 + 10_000, { isLive: true }));
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(0);
+    const originalPosts = await livePosts(t, sessionId);
+    expect(originalPosts).toMatchObject([{ type: "live_announcement" }]);
     expect((await onlySession(t)).replayStatus).toBe("processing");
     await deliver(t, assetEvent("live_stream_completed", T0 + 12_000));
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+    expect((await onlySession(t)).replayStatus).toBe("ready");
+    expect(await livePosts(t, sessionId)).toEqual(originalPosts);
   });
 
   test("a session's posts follow its visibility (M4)", async () => {
@@ -762,13 +774,14 @@ describe("fix round 1", () => {
     expect(await feedPostIds(fan.as)).not.toContain(announcement!._id);
     expect(await fan.as.query(api.posts.get, { postId: announcement!._id })).toBeNull();
 
-    // The replay takes the session's visibility at the time it is written.
+    // The announcement keeps the session's current visibility when the replay is ready.
     await as.mutation(api.live.updateSession, { sessionId, visibility: "public" });
     await deliverAll(t, [liveEvent("idle", T0 + 70_000), assetEvent("live_stream_completed", T0 + 71_000)]);
-    const replay = (await livePosts(t, sessionId)).find((p) => p.type === "replay");
-    expect(replay).toMatchObject({ visibility: "public" });
-    expect(await stranger.as.query(api.posts.get, { postId: announcement!._id })).not.toBeNull();
-    expect(await as.query(api.posts.count, { userId })).toBe(2);
+    expect(await stranger.as.query(api.posts.get, { postId: announcement!._id })).toMatchObject({
+      visibility: "public",
+      live: { replayStatus: "ready" },
+    });
+    expect(await as.query(api.posts.count, { userId })).toBe(1);
   });
 
   test("an asset with no active_asset_id match still finds its ended session (hardening)", async () => {
@@ -779,7 +792,7 @@ describe("fix round 1", () => {
     expect((await onlySession(t)).muxAssetId).toBeUndefined();
     await deliver(t, assetEvent("live_stream_completed", T0 + 71_000, { createdAt: T0 + 2_000 }));
     expect(await onlySession(t)).toMatchObject({ muxAssetId: ASSET, replayStatus: "ready" });
-    expect((await livePosts(t, sessionId)).filter((p) => p.type === "replay")).toHaveLength(1);
+    expect(await livePosts(t, sessionId)).toMatchObject([{ type: "live_announcement" }]);
   });
 
   test("an older ended session doesn't take a newer broadcast's asset (round 2, B)", async () => {

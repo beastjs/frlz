@@ -5,6 +5,8 @@ import { bookmarkOf } from "../bookmarks/read";
 import { postCommentCount } from "../comments/counters";
 import { profileCard } from "../graph/people";
 import { type AuthorAccess, authorAccessCache, canViewPostWith } from "../lib/visibility";
+import { sessionAccess } from "../live/access";
+import { sessionThumbnailUrl } from "../live/thumbnails";
 import { postImageUrl } from "../media/assets";
 import { reactionTotal } from "../reactions/counters";
 import { reactionOf } from "../reactions/read";
@@ -24,13 +26,29 @@ async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaVi
 }
 
 /** A live announcement's or replay's broadcast, for its card. */
-async function liveFor(ctx: QueryCtx, sessionId: Id<"live_stream_sessions">): Promise<LivePostInfo | null> {
+async function liveFor(
+  ctx: QueryCtx,
+  sessionId: Id<"live_stream_sessions">,
+  viewerId: Id<"users"> | null,
+  access: AccessFor,
+): Promise<LivePostInfo | null> {
   const session = await ctx.db.get("live_stream_sessions", sessionId);
   if (session === null) return null;
+  let thumbnailUrl: string | null = null;
+  if (session.thumbnailAssetId !== undefined) {
+    const [viewer, creatorAccess] = await Promise.all([
+      viewerId === null ? null : ctx.db.get("users", viewerId),
+      access(session.creatorId),
+    ]);
+    if ((await sessionAccess(ctx, viewer, session, { access: creatorAccess })).kind === "granted") {
+      thumbnailUrl = await sessionThumbnailUrl(ctx, session.thumbnailAssetId);
+    }
+  }
   return {
     sessionId: session._id,
     title: session.title,
     status: session.status,
+    thumbnailUrl,
     startedAt: session.startedAt ?? null,
     endedAt: session.endedAt ?? null,
     replayStatus: session.replayStatus ?? null,
@@ -97,7 +115,7 @@ export async function toPostView(
     viewerId === null ? null : reactionOf(ctx, post._id, viewerId),
     viewerId === null ? null : bookmarkOf(ctx, viewerId, post._id),
     viewerId === null ? null : repostOf(ctx, viewerId, post._id),
-    post.liveSessionId === undefined ? undefined : liveFor(ctx, post.liveSessionId),
+    post.liveSessionId === undefined ? undefined : liveFor(ctx, post.liveSessionId, viewerId, access),
   ]);
   // A video post's one asset is its video, not an image: it has no image URL.
   const video = post.type === "video" ? await videoViewOf(ctx, post._id) : undefined;

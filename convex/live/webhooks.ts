@@ -12,7 +12,7 @@
 // one that moves nothing, and an event older than that is dropped (S15). Asset
 // events track the recording, and both keep the `mux` component's mirror current through
 // live/providers/mux/sanitize.ts. It never moves a session backwards, never reopens an
-// ended one, and writes each session's announcement and replay post at most once
+// ended one, and writes each session's live announcement at most once
 // (Review Focus 1). Unknown streams and event types are stored and logged by event ID only.
 //
 // Video posts (Task 16) come through here too, with no second route: `video.upload.*`
@@ -28,7 +28,7 @@ import { vWebhookProvider } from "../infra/schema";
 import { profileForUser } from "../profiles/view";
 import { openSessionOf } from "./channel";
 import { liveHooks } from "./hooks";
-import { ensureLivePost, maybePublishReplay } from "./livePosts";
+import { ensureLiveAnnouncement } from "./livePosts";
 import { processVideoAssetEvent, processVideoUploadEvent, videoForAssetEvent } from "../media/video";
 import { muxWebhookSecret } from "./providers/mux/config";
 import { mirrorAsset, mirrorLiveStream, stripSecrets } from "./providers/mux/sanitize";
@@ -263,13 +263,11 @@ async function applyLiveEvent(
     ...(isFinal(next) ? FINAL_VIEWER_FIELDS : {}),
     ...(assetId === undefined ? {} : { muxAssetId: assetId, replayStatus: session.replayStatus ?? "processing" }),
   });
-  const updated = (await ctx.db.get("live_stream_sessions", session._id))!;
   if (isFinal(next)) await closeViewerRoom(ctx, session._id);
-  if (firstLive && updated.moderationDisposition === undefined) {
-    await ensureLivePost(ctx, updated, "live_announcement");
-    await liveHooks.onLiveStarted(ctx, updated._id);
+  if (firstLive && session.moderationDisposition === undefined) {
+    await ensureLiveAnnouncement(ctx, session);
+    await liveHooks.onLiveStarted(ctx, session._id);
   }
-  if (next === "ended") await maybePublishReplay(ctx, updated);
   return "applied";
 }
 
@@ -367,8 +365,8 @@ async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<s
 
 /**
  * Tracks a session's recording. `live_stream_completed` means it finished recording, and so
- * does a `ready` once the session has ended and the asset is no longer live (`is_live`). `errored` fails the replay for good. The replay post follows
- * (maybePublishReplay). Other asset events only update the mirror.
+ * does a `ready` once the session has ended and the asset is no longer live (`is_live`).
+ * `errored` fails the replay for good. Other asset events only update the mirror.
  */
 async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, data: Record<string, unknown>): Promise<Outcome> {
   if (stringField(data, "live_stream_id") === undefined) {
@@ -397,6 +395,5 @@ async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, d
     replayStatus: recorded ? "ready" : (session.replayStatus ?? "processing"),
     updatedAt: Date.now(),
   });
-  await maybePublishReplay(ctx, (await ctx.db.get("live_stream_sessions", session._id))!);
   return "applied";
 }

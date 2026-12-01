@@ -69,14 +69,14 @@ section(aria-label='Users')
     each account in list.results key account.userId
       li(className='flex min-w-0 flex-wrap items-center justify-between gap-3 _border border-border bg-surface p-4')
         div(className='min-w-0')
-          div(className='flex items-center gap-1.5')
+          div(className='flex items-center gap-0.25')
             if account.username
-              Link(href={profilePath(account.username)} className='truncate text-sm font-semibold hover:underline') #{account.displayName ?? account.username}
+              Link(href={profilePath(account.username)} className='truncate text-base font-[600] tracking-tight capitalize hover:underline') #{account.displayName ?? account.username}
             else
               p(className='break-all text-sm font-medium') #{account.userId}
             if account.verified
-              Icon(name='badge-check' size={15} label='Verified' className='shrink-0 text-accent')
-          p(className='mt-0.5 break-words text-xs text-muted-foreground') #{account.username ? `@${account.username} · ` : ''}#{account.role} · #{account.status}
+              Icon(name='badge-check' label='Verified' className='shrink-0 size-6 text-accent')
+          p(className='mt-0.5 break-words text-xs text-muted-foreground') #{account.username ? `@${account.username}` : ''}
         if admin && account.status !== 'deleted'
           div(className='flex items-center gap-2')
             Button(size='sm' variant='secondary' onClick={() => setChoice({ action: 'verify', account })}) #{account.verified ? 'Unverify' : 'Verify'}

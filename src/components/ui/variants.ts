@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils'
 import type { ClassValue } from 'clsx'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'special'
 export type ButtonSize = 'sm' | 'md' | 'icon'
 
 // Press feedback: a 150 ms scale to 0.97. Tailwind v4's hover: only fires on hover-capable pointers.
@@ -13,13 +13,14 @@ const BUTTON_BASE =
   'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background ' +
   'active:scale-[0.97] motion-reduce:active:scale-100 ' +
   'disabled:pointer-events-none disabled:opacity-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 ' +
-  'aria-busy:cursor-wait'
+  'aria-busy:cursor-wait tracking-tight'
 
 const BUTTON_VARIANTS = {
-  primary: 'bg-accent text-accent-foreground hover:bg-accent/90',
+  primary: 'bg-accent font-[600] text-white hover:bg-accent/90',
   secondary: 'border border-border bg-surface-2 text-foreground hover:bg-surface-2/70',
   ghost: 'text-foreground hover:bg-surface-2',
-  danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+  danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
+  special: 'bg-[#c936cc] text-white'
 } as const satisfies Record<ButtonVariant, string>
 
 const BUTTON_SIZES = {

@@ -1,8 +1,8 @@
 module
-  import type { Id } from '../../../convex/_generated/dataModel'
+  import type { Id } from '@@/convex/_generated/dataModel'
   type Props = { creatorId: Id<'users'>; username: string }
 
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { useQueryState } from '@/lib/convex/hooks'
@@ -13,4 +13,4 @@ setup
   const { value: data } = useQueryState(api.memberships.forCreator, { creatorId })
 
 if data
-  Link(href={membershipPath(username)} className={buttonClass('primary', 'sm', 'mb-1 min-w-26')}) #{data.membership?.state === 'active' ? 'View membership' : 'Subscribe'}
+  Link(href={membershipPath(username)} className={buttonClass('special', 'sm', 'mb-1 min-w-26 font-[600]')}) #{data.membership?.state === 'active' ? 'View membership' : 'Subscribe'}

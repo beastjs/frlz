@@ -33,10 +33,10 @@ section(className='mx-auto grid w-full max-w-xl gap-4 px-4 py-6')
   else
     article(className='grid gap-4 rounded-md border border-border bg-surface p-5')
       div(className='min-w-0')
-        p(className='text-sm text-muted-foreground [overflow-wrap:anywhere]') #{profile.displayName}
-        h2(className='mt-1 text-xl font-semibold [overflow-wrap:anywhere]') #{offer.name}
+        p(className='text-sm text-muted-foreground mb-2 capitalize') #{profile.displayName}
+        h2(className='mt-1 text-xl font-bold [overflow-wrap:anywhere] tracking-tight') #{offer.name}
         p(className='mt-2 text-base font-semibold') #{money(offer.amount, offer.currency)}
-          span(className='ml-1 text-sm font-normal text-muted-foreground') per month
+          span(className='ml-1 text-sm font-normal text-muted-foreground') / month
       ul(className='grid list-disc gap-2 pl-5 text-sm leading-6')
         each benefit, index in offer.benefits key index
           li(className='[overflow-wrap:anywhere]') #{benefit}

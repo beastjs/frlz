@@ -62,6 +62,7 @@ const info = (over: Partial<LivePostInfo> = {}): LivePostInfo => ({
   sessionId: 's1' as LivePostInfo['sessionId'],
   title: 'Trading',
   status: 'live',
+  thumbnailUrl: null,
   startedAt: 1_000,
   endedAt: null,
   replayStatus: 'processing',
@@ -88,7 +89,7 @@ describe('livePostSummary', () => {
     expect(livePostSummary('live_announcement', info({ status: 'ended', endedAt: 61_000, replayStatus: 'ready' }), 0)).toEqual({
       status: 'ended',
       meta: 'Streamed for 1 min',
-      action: 'Watch replay',
+      action: 'Replay',
     })
     expect(livePostSummary('live_announcement', info({ status: 'ended', endedAt: 61_000, replayStatus: 'failed' }), 0)?.action).toBeNull()
   })
@@ -97,7 +98,7 @@ describe('livePostSummary', () => {
     expect(livePostSummary('replay', info({ status: 'ended', endedAt: 61_000, replayStatus: 'ready' }), 0)).toEqual({
       status: 'replay',
       meta: '1 min long',
-      action: 'Watch replay',
+      action: 'Replay',
     })
     expect(livePostSummary('replay', info({ status: 'ended', endedAt: 61_000, replayStatus: 'failed' }), 0)).toEqual({
       status: 'replay',

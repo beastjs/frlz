@@ -68,9 +68,9 @@ export const routes: readonly RouteDef[] = [
   {
     path: MESSAGES_PATH,
     page: MessagesPage,
-    title: 'Messages',
+    title: 'Chat',
     auth: 'required',
-    nav: { label: 'Chats', icon: 'message-circle' }
+    nav: { label: 'Chats', icon: 'chat' }
   },
   {
     path: '/notifications',

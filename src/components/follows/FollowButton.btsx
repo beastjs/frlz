@@ -22,7 +22,7 @@ module
   // The new label fades in from a slight blur (150 ms, strong ease-out) while the
   // background crossfades (the button's own 150 ms colour transition), so Follow →
   // Following reads as one button changing, not two swapping. Reduced motion: fade only.
-  const LABEL_CLASS = 'transition-[opacity,filter] duration-150 ease-out starting:opacity-0 starting:blur-[2px] motion-reduce:starting:blur-none'
+  const LABEL_CLASS = 'font-[600] transition-[opacity,filter] duration-150 ease-out starting:opacity-0 starting:blur-[2px] motion-reduce:starting:blur-none'
 
 import { useState } from 'octane'
 import Button from '@/components/ui/Button.btsx'

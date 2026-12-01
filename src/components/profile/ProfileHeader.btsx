@@ -10,7 +10,7 @@ module
   }
 
 import { api } from '@@/convex/_generated/api'
-import Icon from '@/lib/icons/Icon.btsx'
+import {Icon} from '@/lib/icons'
 import FollowCount from '@/components/follows/FollowCount.btsx'
 import MembershipLink from '@/components/memberships/MembershipLink.btsx'
 import ProfileActions from '@/components/profile/ProfileActions.btsx'
@@ -70,11 +70,11 @@ section(aria-label='Profile')
           if signedIn || (relationship !== undefined && !blocked)
             ProfileActions(profile={profile} blocked={blocked} signedIn={signedIn} followState={follow.state} onFollowPress={follow.press})
     div(className='mt-3 min-w-0')
-      div(className='flex items-center gap-1.5')
+      div(className='flex items-center gap-0')
         h1(tabIndex={-1} className='truncate text-xl font-semibold tracking-tight outline-none') #{profile.displayName}
         if profile.verified
           span(className='text-accent')
-            Icon(name='badge-check' size={18} label='Verified')
+            Icon(name='badge-check' className='size-6.5 mt-1' label='Verified')
         if profile.isPrivate
           span(className='text-muted-foreground')
             Icon(name='lock' size={16} label='Private account')

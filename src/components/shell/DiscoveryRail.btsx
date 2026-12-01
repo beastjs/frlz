@@ -47,7 +47,7 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
       SearchBox(value={draft} onValueChange={setDraft})
   Card
     div(className='flex min-h-11 items-center justify-between gap-2 px-4')
-      h2(className='text-[16px] font-[800] tracking-tighter') Streaming
+      h2(className='text-[16px] font-[800] tracking-tighter opacity-80 dark:opacity-96') Streaming
       Link(href={explorePath('live')} aria-label='See all trending live streams' className='rounded-sm py-1 font-[450] text-xs text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') See all
     if live && live.length > 0
       ul(className='pb-2')
@@ -68,7 +68,7 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
     else
       p(className='px-4 pb-4 text-sm text-muted-foreground') Nobody is live right now.
   Card
-    h2(className='px-4 pb-2 pt-3 text-[16px] font-[800] tracking-tighter') What's happening
+    h2(className='px-4 pb-2 pt-3 text-[16px] font-[800] tracking-tighter opacity-80 dark:opacity-96') What's happening
     if trending && trending.length > 0
       ul(className='pb-2')
         each item in trending key item.tag
@@ -84,7 +84,7 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
       p(className='px-4 pb-4 text-sm text-muted-foreground') No hashtags are trending today.
   Card
     div(className='flex min-h-11 items-center justify-between gap-2 px-4')
-      h2(className='text-[16px] font-[800] tracking-tighter') Creators to follow
+      h2(className='text-[16px] opacity-80 font-[800] tracking-tighter dark:opacity-96') Creators to follow
       Link(href={explorePath('creators')} aria-label='See all suggested creators' className='rounded-sm py-1 font-[450] text-xs text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') See all
     if creators && creators.length > 0
       ul(className='pb-2')

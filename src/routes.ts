@@ -99,9 +99,9 @@ export const routes: readonly RouteDef[] = [
   {
     path: GO_LIVE_PATH,
     page: GoLivePage,
-    title: 'Go Live',
+    title: 'Live Stream',
     auth: 'required',
-    nav: { label: 'Go Live', icon: 'video' }
+    nav: { label: 'Live Stream', icon: 'video-filled' }
   },
   { path: '/settings', page: SettingsPage, title: 'Settings', auth: 'required' },
   { path: ACCOUNT_SETTINGS_PATH, page: AccountSettingsPage, title: 'Account settings', auth: 'required' },

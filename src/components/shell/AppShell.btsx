@@ -32,12 +32,13 @@ setup
   const openComposer = () => setComposerOpen(true)
 
 div(className='min-h-dvh bg-background text-foreground')
-  header(className='flex h-14 items-center justify-between border-b border-border px-4 md:hidden')
+  header(className='grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-4 md:hidden')
 
-    UserMenu(placement='bar')
+    div(className='justify-self-start')
+      UserMenu(placement='bar')
     Link(href='/' onClick={() => scrollTopIfActive(HOME, path)} className='flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label='freshpic home')
       img(src='/super-crush.svg' className='h-12 dark:invert' aria-hidden={true})
-    nav(className='flex items-center gap-1' aria-label='Shortcuts')
+    nav(className='flex items-center gap-1 justify-self-end' aria-label='Shortcuts')
       each item in TOP_BAR_ITEMS key item.path
         // The label is visually hidden; for Notifications it carries the unread count.
         Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-current={isActive(item, path) ? 'page' : undefined})

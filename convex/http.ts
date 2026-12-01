@@ -2,10 +2,14 @@ import { httpRouter } from "convex/server";
 import { muxWebhook } from "./live/webhooks";
 import { IMAGE_PATH_PREFIX, serveImage } from "./media/serve";
 import { registerMembershipWebhook } from "./memberships/webhook";
+import { MESSAGE_ATTACHMENT_PATH } from "./messages/attachmentRules";
+import { attachmentPreflight, serveAttachment } from "./messages/serveAttachment";
 
 const http = httpRouter();
 
 http.route({ pathPrefix: IMAGE_PATH_PREFIX, method: "GET", handler: serveImage });
+http.route({ path: MESSAGE_ATTACHMENT_PATH, method: "GET", handler: serveAttachment });
+http.route({ path: MESSAGE_ATTACHMENT_PATH, method: "OPTIONS", handler: attachmentPreflight });
 // Mux live-stream and asset events (live/webhooks.ts). The mux component's own
 // /mux/webhook route is not registered.
 http.route({ path: "/webhooks/mux", method: "POST", handler: muxWebhook });

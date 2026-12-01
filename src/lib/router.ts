@@ -4,6 +4,7 @@
 import { useMemo, useSyncExternalStore } from 'octane'
 import type { ComponentBody } from 'octane'
 import type { IconName } from './icons/icons'
+import { jumpPageTo } from './pageScroll'
 
 export type RouteAuth = 'required' | 'optional'
 
@@ -121,7 +122,7 @@ export interface BrowserLike {
  * the query alone re-renders subscribers (a `#hash` change does not). `browser` is read
  * on each call, never at module load.
  */
-export function createHistory(browser: () => BrowserLike) {
+export function createHistory(browser: () => BrowserLike, resetScroll = (win: BrowserLike) => win.scrollTo(0, 0)) {
   const listeners = new Set<() => void>()
 
   const subscribe = (listener: () => void): (() => void) => {
@@ -151,7 +152,7 @@ export function createHistory(browser: () => BrowserLike) {
       win.history.replaceState(null, '', path)
     } else {
       win.history.pushState(null, '', path)
-      if (nextPathname !== pathname) win.scrollTo(0, 0)
+      if (nextPathname !== pathname) resetScroll(win)
     }
     for (const listener of listeners) listener()
   }
@@ -159,7 +160,7 @@ export function createHistory(browser: () => BrowserLike) {
   return { subscribe, getSnapshot, navigate }
 }
 
-const browserHistory = createHistory(() => window)
+const browserHistory = createHistory(() => window, () => jumpPageTo(0))
 const getServerSnapshot = () => '/'
 
 /** Go to an in-app path (may include `?query` and `#hash`) without a page load. */

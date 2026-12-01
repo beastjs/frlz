@@ -16,12 +16,14 @@ import { useNow } from '@/lib/clock'
 import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
 import { EXPLORE_TABS, explorePath, exploreTab } from '@/lib/discovery'
 import { listView } from '@/lib/listView'
+import { usePageSmoothScroll } from '@/lib/pageScroll'
 import { useRoute } from '@/lib/router'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 
 setup
   const { query } = useRoute()
   const tab = exploreTab(query.tab)
+  usePageSmoothScroll(tab === 'for-you')
   const posts = usePaginatedQuery(api.feed.discover, tab === 'for-you' ? {} : 'skip', { initialNumItems: PAGE_SIZE })
   const streams = useQuery(api.discovery.trendingLive, tab === 'live' ? { limit: 24 } : 'skip')
   const creators = useQuery(api.discovery.recommendedCreators, tab === 'creators' ? { limit: 24 } : 'skip')

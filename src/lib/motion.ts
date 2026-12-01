@@ -38,15 +38,6 @@ export function rollCount(element: Element | null, direction: 1 | -1): void {
 }
 
 /**
- * Back to the top of the page: a smooth scroll, so you see where you went (the "new
- * posts" pill, tapping Home while on Home). Reduced motion jumps there instead.
- */
-export function scrollToTop(): void {
-  if (typeof window === 'undefined') return
-  window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-}
-
-/**
  * A glyph that just changed (the reaction you gave, the bookmark filling) comes in from
  * slightly small and faded: 150 ms on the strong ease-out, never from nothing. Feedback
  * for a tap; called only on a change, never on mount. Reduced motion keeps the fade.

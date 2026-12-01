@@ -2,7 +2,7 @@
 // screen don't move what you are reading, a scroll in progress is never interrupted,
 // and a "new posts" pill (announced politely to screen readers) offers the way up.
 import { flushSync, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'octane'
-import { scrollToTop } from '@/lib/motion'
+import { isPageScrollSmoothing, jumpPageTo, scrollToTop } from '@/lib/pageScroll'
 import {
   EMPTY_PILL,
   anchorCorrection,
@@ -67,7 +67,9 @@ function useScrollActivity(onSettle: () => void): () => boolean {
     const settleLater = () => {
       clearTimeout(timer)
       timer = setTimeout(() => {
-        if (state.touches.size === 0) settle()
+        if (state.touches.size > 0) return
+        if (isPageScrollSmoothing()) settleLater()
+        else settle()
       }, SETTLE_MS)
     }
     const onScroll = () => {
@@ -75,7 +77,7 @@ function useScrollActivity(onSettle: () => void): () => boolean {
       settleLater()
     }
     const onScrollEnd = () => {
-      if (state.touches.size > 0) return
+      if (state.touches.size > 0 || isPageScrollSmoothing()) return
       clearTimeout(timer)
       state.lastScroll = Number.NEGATIVE_INFINITY
       settle()
@@ -109,7 +111,7 @@ function useScrollActivity(onSettle: () => void): () => boolean {
     const state = activity.current
     const now = performance.now()
     const touching = state.touches.size > 0 && now - Math.max(state.lastTouch, state.lastScroll) < STUCK_TOUCH_MS
-    return touching || now - state.lastScroll < SETTLE_MS
+    return touching || isPageScrollSmoothing() || now - state.lastScroll < SETTLE_MS
   }, [])
 }
 
@@ -193,7 +195,7 @@ export function useFeedList<T extends FeedRow>(rows: readonly T[]): FeedList<T> 
     const element = rowElement(listRef.current, measured.anchor.key)
     const nowTop = element === null ? null : element.getBoundingClientRect().top + window.scrollY
     const correction = anchorCorrection(measured.anchor, nowTop, measured.scrollY)
-    if (correction !== 0) window.scrollTo({ top: window.scrollY + correction, behavior: 'instant' })
+    if (correction !== 0) jumpPageTo(window.scrollY + correction)
   }, [shown])
 
   return { rows: shown, listRef, showAll: () => show(rows, true) }

@@ -1,8 +1,9 @@
 // Navigation items, derived from the route table, and where each surface shows them.
 // "Create" is not a route: it opens the composer dialog, so surfaces render it themselves.
 import type { IconName } from '@/lib/icons/icons'
-import { scrollToTop } from '@/lib/motion'
+import { scrollToTop } from '@/lib/pageScroll'
 import { isNavActive } from '@/lib/navMatch'
+import { MESSAGES_PATH } from '@/lib/messages/paths'
 import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
 import { routes } from '@/routes'
 import { useSession } from '@/stores/session'
@@ -63,4 +64,4 @@ export const BOTTOM_LEFT = [HOME, item('/explore')]
 export const BOTTOM_RIGHT = [item('/live'), item('/u/:username')]
 
 /** Phone top bar icons: what the bottom bar has no room for. */
-export const TOP_BAR_ITEMS = [item('/notifications')]
+export const TOP_BAR_ITEMS = [item(MESSAGES_PATH), item('/notifications')]

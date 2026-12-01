@@ -1,0 +1,80 @@
+module
+  import type { MessageAttachment } from '@/lib/messages/attachments'
+
+  const INBOX_PAGE_SIZE = 25
+  const ROW_CLASS = 'flex min-w-0 items-center gap-3 rounded-md px-3 py-3 outline-none transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent aria-[current=page]:bg-surface-2'
+
+  function inboxPreview(message: { text: string; isMine: boolean; attachments: MessageAttachment[] }) {
+    const { text, isMine, attachments } = message
+    const allPhotos = attachments.length > 0 && attachments.every((file) => file.isImage)
+    const preview = text || (allPhotos
+      ? (attachments.length === 1 ? 'Photo' : `${attachments.length} photos`)
+      : (attachments.length === 1 ? attachments[0].name : `${attachments.length} attachments`))
+    return isMine ? `You: ${preview}` : preview
+  }
+
+import { api } from '@@/convex/_generated/api'
+import DirectConversation from '@/components/messages/DirectConversation.btsx'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useNow } from '@/lib/clock'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import Icon from '@/lib/icons/Icon.btsx'
+import { messageThreadPath } from '@/lib/messages/paths'
+import { relativePostTime } from '@/lib/posts/time'
+import { useRoute } from '@/lib/router'
+import { searchPath } from '@/lib/search/search'
+
+setup
+  const { query } = useRoute()
+  const selectedPeer = query.with || null
+  const inbox = usePaginatedQuery(api.messages.listInbox, {}, { initialNumItems: INBOX_PAGE_SIZE })
+  const now = useNow()
+
+section(className='flex h-[calc(100dvh-3.5rem-var(--bottom-nav-height))] min-h-[20rem] flex-col md:h-dvh')
+  PageHeader(title='Messages')
+    Link(href={searchPath('', 'people')} className={buttonClass('ghost', 'sm', 'gap-2')})
+      Icon(name='search' size={16})
+      | Find people
+  div(className='flex min-h-0 flex-1')
+    section(aria-label='Inbox' className={['min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:w-[300px] md:flex-none md:border-r md:border-border lg:w-[340px]', selectedPeer !== null && 'hidden md:block']})
+      if inbox.status === 'loading'
+        div(className='grid min-h-32 place-items-center text-muted-foreground')
+          Spinner(label='Loading conversations')
+      elseif inbox.results.length === 0 && inbox.status === 'exhausted'
+        div(className='px-5 py-12 text-center')
+          div(className='mx-auto grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+            Icon(name='message-circle' size={22})
+          h2(className='mt-4 text-sm font-semibold') No conversations yet
+          p(className='mx-auto mt-1 max-w-[15rem] text-sm text-muted-foreground') To start a conversation, find someone and select Message on their profile.
+      else
+        fragment
+          ul
+            each item in inbox.results key item.conversationId
+              li
+                Link(href={messageThreadPath(item.peer.userId)} aria-current={item.peer.userId === selectedPeer ? 'page' : undefined} className={ROW_CLASS})
+                  Avatar(src={item.peer.avatarUrl} name={item.peer.displayName} decorative={true})
+                  div(className='min-w-0 flex-1')
+                    div(className='flex items-baseline justify-between gap-2')
+                      p(className='truncate text-sm font-semibold') #{item.peer.displayName}
+                      time(dateTime={new Date(item.lastMessage.sentAt).toISOString()} className='shrink-0 text-xs text-muted-foreground') #{relativePostTime(item.lastMessage.sentAt, now)}
+                    p(className={['mt-0.5 truncate text-sm', item.unread ? 'font-semibold text-foreground' : 'text-muted-foreground']}) #{inboxPreview(item.lastMessage)}
+                  if item.unread
+                    fragment
+                      span(className='size-2 shrink-0 rounded-full bg-accent' aria-hidden={true})
+                      span(className='sr-only') Unread
+          if inbox.status === 'canLoadMore' || inbox.status === 'loadingMore'
+            div(className='flex justify-center py-3')
+              Button(variant='ghost' size='sm' pending={inbox.status === 'loadingMore'} onClick={() => inbox.loadMore(INBOX_PAGE_SIZE)}) More conversations
+    if selectedPeer !== null
+      DirectConversation(key={selectedPeer} peerFromUrl={selectedPeer})
+    else
+      div(className='hidden min-w-0 flex-1 place-content-center px-6 text-center md:grid')
+        div(className='mx-auto grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+          Icon(name='message-circle' size={22})
+        p(className='mt-4 text-sm font-semibold') Choose a conversation
+        p(className='mt-1 text-sm text-muted-foreground') Select a chat to read and reply.

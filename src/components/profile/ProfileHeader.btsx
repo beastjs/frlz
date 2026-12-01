@@ -22,6 +22,7 @@ import { useQuery, useQueryState } from '@/lib/convex/hooks'
 import { countNoun, followsPath, followsYou, REQUESTS_PATH } from '@/lib/graph/follow'
 import { useFollow } from '@/lib/graph/useFollow'
 import { watchPath } from '@/lib/live/status'
+import { messageThreadPath } from '@/lib/messages/paths'
 import { displayUrl } from '@/lib/profile/display'
 import { PROFILE_SETTINGS_PATH } from '@/lib/profile/paths'
 
@@ -65,6 +66,8 @@ section(aria-label='Profile')
           Link(href={PROFILE_SETTINGS_PATH} className={buttonClass('secondary', 'sm', 'mb-1')}) Edit profile
       else
         div(className='flex items-end gap-2')
+          if signedIn && relationship?.canViewContent && !blocked
+            Link(href={messageThreadPath(profile.userId)} className={buttonClass('secondary', 'sm', 'mb-1')} aria-label={`Message @${profile.username}`}) Message
           if relationship !== undefined && !blocked
             MembershipLink(creatorId={profile.userId} username={profile.username})
           if signedIn || (relationship !== undefined && !blocked)

@@ -1,5 +1,6 @@
 module
-  import type { ProfileView } from '../../../convex/profiles/types'
+  import type { ProfileView } from '@@/convex/profiles/types'
+  import {motion, AnimatePresence, animate} from '@octanejs/motion'
 
   export interface CommentBoxProps {
     /** Whose draft this is, and where it goes: drafts are kept per account, post and reply target. */
@@ -24,14 +25,15 @@ module
   }
 
   // Grows with its text up to ~7 lines, then scrolls.
-  const TEXTAREA_CLASS = 'block max-h-44 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground'
-  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md border border-border bg-surface transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
+  const TEXTAREA_CLASS = 'block max-h-96 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground'
+  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md focus-within:border-accent focus-within:ring-0 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
 import { COMMENT_TEXT_MAX, commentBoxSummary, draftKey, getDraft, replyPrefill, sendsOnEnter, setDraft } from '@/lib/comments/comments'
+import { cn } from '@/lib/utils';
 
 // Write a comment or a reply: a box that grows as you type, a live count (1,000 max) once
 // you start, and Send. On a desktop Enter sends and Shift+Enter starts a new line; on
@@ -99,10 +101,11 @@ setup
     if (sendsOnEnter(event, desktop)) void send(event)
     else if (event.key === 'Escape' && onCancel && text.trim() === '') onCancel()
   }
+  const MotionDiv = motion.div
 
 form(onSubmit={send} className='flex gap-3' aria-label={label})
   Avatar(src={me.avatarUrl} name={me.displayName} size={parentId === null ? 'md' : 'sm'} decorative={true})
-  div(className='min-w-0 flex-1')
+  div(className='min-w-0 flex-1 flex items-end h-full')
     div(className={FIELD_CLASS})
       textarea(
         ~ ref={textareaRef}
@@ -116,12 +119,11 @@ form(onSubmit={send} className='flex gap-3' aria-label={label})
         ~ placeholder={placeholder}
         ~ className={TEXTAREA_CLASS}
         ~ )
-    if summary.problem
-      p(role='alert' className='mt-1.5 text-xs text-destructive') #{summary.problem}
-    div(className='mt-2 flex items-center justify-end gap-2')
+    // if summary.problem
+    MotionDiv(initial={{opacity: 1}} animate={{opacity: 1}} transition={{delay: 400, duration: 240}}  className={cn('relative bottom-2 text-balance flex flex-col items-end justify-end gap-1.5 transition-transform duration-300 ease-out h-9', {'h-16 max-h-16': text.length})})
       if summary.length > 0
-        span(className='mr-auto')
+        p(className='absolute top-0 left-1/3 w-18')
           CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.level} max={COMMENT_TEXT_MAX})
       if onCancel
         Button(variant='ghost' size='sm' onClick={onCancel}) Cancel
-      Button(type='submit' size='sm' disabled={!summary.canSend}) #{parentId === null ? 'Comment' : 'Reply'}
+      Button(type='submit' size='sm' disabled={!summary.canSend} className='bg-foreground text-background w-18') #{parentId === null ? 'Post' : 'Reply'}

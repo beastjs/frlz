@@ -14,7 +14,7 @@ module
   ]
   // The sort switch: two small segments; only the colours change (used often, so instant
   // apart from a 150 ms colour ease).
-  const SORT_CLASS = 'h-7 rounded-full px-3 text-[13px] font-medium text-muted-foreground outline-none transition-[color,background-color] duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-pressed:bg-surface-2 aria-pressed:text-foreground'
+  const SORT_CLASS = 'h-7 rounded-full px-3 text-[12px] font-[450] text-muted-foreground outline-none transition-[color,background-color] duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-pressed:bg-surface-2 aria-pressed:text-foreground'
   // A row that arrives after the list first showed (yours, the next page) fades in
   // (useEnteringRows: never on the first render or a sort switch); reduced motion drops
   // the small slide.
@@ -75,15 +75,15 @@ setup
   }, [])
 
 section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='scroll-mt-16 border-t border-border')
-  div(className='flex items-center gap-2 px-4 pt-4 pb-3')
-    h2#comments-heading(className='text-[15px] font-semibold')
-      | Comments
+  div(className='flex items-center gap-2 p-4')
+    h2#comments-heading(className='text-[13px]')
+      | Replies
       if count > 0
-        span(className='ml-1.5 font-normal tabular-nums text-muted-foreground') #{countLabel(count)}
+        span(className='ml-1.75 font-normal tabular-nums text-muted-foreground') #{countLabel(count)}
     div(role='group' aria-label='Sort comments' className='ml-auto flex items-center gap-0.5')
       each option in SORTS key option.value
         button(type='button' className={SORT_CLASS} aria-pressed={sort === option.value} onClick={() => setSort(option.value)}) #{option.label}
-  div(className='px-4 pb-3')
+  div(className='mb-3 px-4 pb-3 border-b border-border')
     if profile !== null && userId !== null
       CommentBox(
         ~ id={COMMENT_BOX_ID}
@@ -91,8 +91,8 @@ section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='
         ~ postId={post.postId}
         ~ parentId={null}
         ~ me={profile}
-        ~ placeholder='Add a comment…'
-        ~ label='Write a comment'
+        ~ placeholder='Reply ...'
+        ~ label='Write a reply'
         ~ onSend={local.send}
         ~ )
     elseif status === 'needsUsername'

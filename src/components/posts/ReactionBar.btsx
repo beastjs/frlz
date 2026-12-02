@@ -277,10 +277,10 @@ div(className='mt-2 flex items-center justify-between')
     else
       Link(href={signIn} className={ACTION_CLASS} aria-label='Sign in to bookmark')
         Icon(name='bookmark' size={18})
-  if breakdown.length > 0
-    ul(aria-label='Reactions by type' className='order-last mt-1 flex w-full items-center gap-2 text-xs text-muted-foreground')
-      each item in breakdown key item.type
-        li(className='flex items-center gap-1' title={item.label})
-          span(aria-hidden={true}) #{item.emoji}
-          span(className='tabular-nums') #{countLabel(item.count)}
-          span(className='sr-only') #{item.label}
+  // if breakdown.length > 0
+  //   ul(aria-label='Reactions by type' className='order-last mt-1 flex w-full items-center gap-2 text-xs text-muted-foreground')
+  //     each item in breakdown key item.type
+  //       li(className='flex items-center gap-1' title={item.label})
+  //         span(aria-hidden={true}) #{item.emoji}
+  //         span(className='tabular-nums') #{countLabel(item.count)}
+  //         span(className='sr-only') #{item.label}

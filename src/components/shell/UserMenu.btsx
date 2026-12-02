@@ -8,7 +8,7 @@ module
   // Rail: matches the rail's items, 44 px square, a full-width row from 1280 px.
   // Bar: a 40 px avatar button like the bar's icons; the ::after hit area reaches 44 px.
   const TRIGGER_CLASS = {
-    rail: 'flex h-11 w-11 items-center justify-center gap-3 rounded-sm text-foreground outline-none transition-colors duration-150 hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent data-[popup-open]:bg-surface xl:w-full xl:justify-start xl:px-2',
+    rail: 'flex h-11 w-11 items-center justify-center gap-3 rounded-sm text-foreground outline-none transition-colors duration-150 hover:bg-border focus-visible:ring-2 focus-visible:ring-accent data-[popup-open]:bg-surface xl:w-full xl:justify-start xl:px-2',
     bar: 'relative grid size-10 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-0.5',
   } as const
 

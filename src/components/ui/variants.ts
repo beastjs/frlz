@@ -12,7 +12,7 @@ const BUTTON_BASE =
   'outline-none transition-[transform,background-color,color,opacity] duration-150 ease-out ' +
   'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background ' +
   'active:scale-[0.97] motion-reduce:active:scale-100 ' +
-  'disabled:pointer-events-none disabled:opacity-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 ' +
+  'disabled:pointer-events-none disabled:opacity-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-70 ' +
   'aria-busy:cursor-wait tracking-tight'
 
 const BUTTON_VARIANTS = {

@@ -1,7 +1,7 @@
-import { MESSAGE_FILE_CHUNK_BYTES, messageImageType } from '../../../convex/messages/attachmentRules'
-import { isImageContentType } from '../../../convex/media/rules'
 import { authenticatedFetch } from '@/lib/firebase'
 import { optimizeForUpload } from '@/lib/images/optimize-for-upload'
+import { isImageContentType } from '@@/convex/media/rules'
+import { MESSAGE_FILE_CHUNK_BYTES, messageImageType } from '@@/convex/messages/attachmentRules'
 
 export interface MessageAttachment {
   name: string
@@ -13,9 +13,7 @@ export interface MessageAttachment {
 export async function encodeMessageFile(file: File) {
   const image = await draftMessageImage(file)
   const body = image === null ? file : await optimizeForUpload(image)
-  const name = image !== null && body.type !== image.type
-    ? `${file.name.replace(/\.[^./]+$/, '')}.webp`
-    : file.name
+  const name = image !== null && body.type !== image.type ? `${file.name.replace(/\.[^./]+$/, '')}.webp` : file.name
   const chunks: ArrayBuffer[] = []
   for (let offset = 0; offset < body.size; offset += MESSAGE_FILE_CHUNK_BYTES) {
     chunks.push(await body.slice(offset, offset + MESSAGE_FILE_CHUNK_BYTES).arrayBuffer())

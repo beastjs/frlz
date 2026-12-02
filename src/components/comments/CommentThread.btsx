@@ -15,13 +15,14 @@ module
   // The sort switch: two small segments; only the colours change (used often, so instant
   // apart from a 150 ms colour ease).
   const SORT_CLASS = 'h-7 rounded-full px-3 text-[12px] font-[450] text-muted-foreground outline-none transition-[color,background-color] duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-pressed:bg-surface-2 aria-pressed:text-foreground'
+  const HEADING_LABEL_CLASS = 'col-start-1 row-start-1 truncate transition-opacity duration-150 ease-out aria-hidden:pointer-events-none aria-hidden:opacity-0'
   // A row that arrives after the list first showed (yours, the next page) fades in
   // (useEnteringRows: never on the first render or a sort switch); reduced motion drops
   // the small slide.
   const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
 
 import { useEffect, useRef, useState } from 'octane'
-import { api } from '../../../convex/_generated/api'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
@@ -54,6 +55,8 @@ setup
   const { path, search } = useRoute()
   const signIn = signInPath(path + search)
   const [sort, setSort] = useState<CommentSort>('top')
+  const [composerFocused, setComposerFocused] = useState(false)
+  const replying = composerFocused && profile !== null && userId !== null
   const comments = usePaginatedQuery(api.comments.list, { postId: post.postId, sort }, { initialNumItems: PAGE_SIZE })
   const local = useLocalComments(post.postId, null, profile, true)
   const rows = threadRows(comments.results, local.mine)
@@ -76,11 +79,15 @@ setup
 
 section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='scroll-mt-16 border-t border-border')
   div(className='flex items-center gap-2 p-4')
-    h2#comments-heading(className='text-[13px]')
-      | Replies
-      if count > 0
-        span(className='ml-1.75 font-normal tabular-nums text-muted-foreground') #{countLabel(count)}
-    div(role='group' aria-label='Sort comments' className='ml-auto flex items-center gap-0.5')
+    h2#comments-heading(className='grid min-w-0 text-[13px]')
+      span(className={HEADING_LABEL_CLASS} aria-hidden={replying})
+        | Replies
+        if count > 0
+          span(className='ml-1.75 font-normal tabular-nums text-muted-foreground') #{countLabel(count)}
+      span(className={HEADING_LABEL_CLASS} aria-hidden={!replying})
+        span replying to
+        span(className='text-mac-blue relative left-1') #{`@${post.author.username}`}
+    div(role='group' aria-label='Sort comments' className='ml-auto flex shrink-0 items-center gap-0.5')
       each option in SORTS key option.value
         button(type='button' className={SORT_CLASS} aria-pressed={sort === option.value} onClick={() => setSort(option.value)}) #{option.label}
   div(className='mb-3 px-4 pb-3 border-b border-border')
@@ -93,6 +100,7 @@ section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='
         ~ me={profile}
         ~ placeholder='Reply ...'
         ~ label='Write a reply'
+        ~ onFocusChange={setComposerFocused}
         ~ onSend={local.send}
         ~ )
     elseif status === 'needsUsername'

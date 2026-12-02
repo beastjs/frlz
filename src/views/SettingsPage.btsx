@@ -5,9 +5,9 @@ module
   import { ACCOUNT_SETTINGS_PATH, BLOCKED_SETTINGS_PATH, NOTIFICATION_SETTINGS_PATH, PRIVACY_SETTINGS_PATH } from '@/lib/settings/paths'
 
   const SECTIONS = [
-    { href: PROFILE_SETTINGS_PATH, icon: 'user', title: 'Profile', hint: 'Display name, photos, bio and website' },
+    { href: PROFILE_SETTINGS_PATH, icon: 'user-filled', title: 'Profile', hint: 'Display name, photos, bio and website' },
     { href: PRIVACY_SETTINGS_PATH, icon: 'lock', title: 'Privacy', hint: 'Private account' },
-    { href: NOTIFICATION_SETTINGS_PATH, icon: 'bell', title: 'Notifications', hint: 'What shows up under the bell' },
+    { href: NOTIFICATION_SETTINGS_PATH, icon: 'bell-filled', title: 'Notifications', hint: 'What shows up under the bell' },
     { href: BLOCKED_SETTINGS_PATH, icon: 'ban', title: 'Blocked and muted', hint: 'People you blocked or muted' },
     { href: ACCOUNT_SETTINGS_PATH, icon: 'settings', title: 'Account', hint: 'Delete your account' },
     { href: SUBSCRIPTIONS_PATH, icon: 'heart', title: 'Subscriptions', hint: 'Manage your creator memberships' },
@@ -30,7 +30,7 @@ section(aria-labelledby='appearance-heading' className='border-b border-border p
       Icon(name='moon' size={18})
     label#dark-mode-label(htmlFor='dark-mode' className='flex flex-1 cursor-pointer items-center self-stretch text-sm font-medium') Dark mode
     Switch(id='dark-mode' checked={darkMode} onCheckedChange={setDarkMode} aria-labelledby='dark-mode-label')
-nav(aria-label='Settings' className='flex flex-col py-2')
+nav(aria-label='Settings' className='flex flex-col pb-2')
   each section in SECTIONS key section.href
     Link(
       ~ href={section.href}

@@ -1,5 +1,5 @@
 module
-  import type { NotificationView } from '../../../convex/notifications/types'
+  import type { NotificationView } from '@@/convex/notifications/types'
 
   export interface NotificationRowProps {
     item: NotificationView

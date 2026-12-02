@@ -1,11 +1,11 @@
 module
   export interface NavRailProps {
-    onCreate: () => void
+    onCreate: VoidFunction
   }
 
   // Icon-only from 768 px, labelled from 1280 px. Hover and active are colour-only
   // (no motion): this is clicked tens of times a day.
-  const ITEM_CLASS = 'flex h-11 w-11 items-center justify-center gap-4 rounded-sm font-[650] text-[15px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-surface aria-[current=page]:text-foreground xl:w-full xl:justify-start xl:px-3'
+  const ITEM_CLASS = 'flex h-11 w-11 items-center justify-center gap-4 rounded-sm font-[600] text-[15px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-surface aria-[current=page]:text-foreground xl:w-full xl:justify-start xl:px-3 tracking-tight'
   const LABEL_CLASS = 'sr-only xl:not-sr-only'
 
 import Icon from '@/lib/icons/Icon.btsx'

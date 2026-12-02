@@ -4,13 +4,16 @@ module
   }
 
 // Stand-in rows while posts load. Shown only after 300 ms (a fast load never flashes it).
+import {Icon} from "@/lib/icons";
 props { count = 2 }: PostSkeletonProps
 
 div(aria-busy={true} aria-label='Loading posts' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
   each row in Array.from({ length: count }, (_, index) => index) key row
-    div(className='flex gap-3 border-b border-border px-4 py-3 motion-safe:animate-pulse')
+    div(className='flex gap-3 border-b border-border px-4 py-4 motion-safe:animate-pulse')
       div(className='size-10 shrink-0 rounded-full bg-surface-2')
       div(className='flex-1')
-        div(className='h-4 w-40 rounded-sm bg-surface-2')
-        div(className='mt-2 h-4 w-full rounded-sm bg-surface-2')
-        div(className='mt-1.5 h-4 w-3/4 rounded-sm bg-surface-2')
+        div(className='flex items-center justify-between')
+          div(className='mt-1 h-4 w-40 rounded-sm bg-surface-2')
+          Icon(name='ellipsis' size={18})
+        div(className='mt-3 h-6 w-full rounded-sm bg-surface-2')
+        // div(className='mt-1.5 h-4 w-3/4 rounded-sm bg-surface-2')

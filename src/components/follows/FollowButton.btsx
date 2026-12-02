@@ -1,5 +1,5 @@
 module
-  import type { RelationshipState } from '../../../convex/follows/types'
+  import type { RelationshipState } from '@@/convex/follows/types'
 
   export interface FollowButtonProps {
     username: string

@@ -27,7 +27,7 @@ module
 
   // Grows with its text up to ~7 lines, then scrolls.
   const TEXTAREA_CLASS = 'block max-h-96 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground'
-  const FIELD_CLASS = 'min-w-0 flex-1 rounded-md focus-within:border-accent focus-within:ring-0 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
+  const FIELD_CLASS = 'relative top-0 min-w-0 flex-1 rounded-md focus-within:border-accent focus-within:ring-0 focus-within:ring-accent/30 has-[[aria-invalid]]:border-destructive'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Avatar from '@/components/ui/Avatar.btsx'
@@ -106,7 +106,7 @@ setup
 
 form(onSubmit={send} className='flex gap-3' aria-label={label})
   Avatar(src={me.avatarUrl} name={me.displayName} size={parentId === null ? 'md' : 'sm'} decorative={true})
-  div(className='min-w-0 flex-1 flex items-end h-full')
+  div(className='min-w-0 flex-1 flex h-full')
     div(className={FIELD_CLASS})
       textarea(
         ~ ref={textareaRef}

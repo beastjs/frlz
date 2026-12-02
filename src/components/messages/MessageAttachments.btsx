@@ -6,7 +6,7 @@ module
     caption: string
   }
 
-  const PHOTO_DOWNLOAD_CLASS = 'absolute right-2 bottom-2 grid size-8 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-white'
+  const PHOTO_DOWNLOAD_CLASS = 'absolute right-2 bottom-2 grid size-6.5 place-items-center rounded-full bg-black/20 text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-white'
   const PHOTO_FALLBACK_CLASS = 'absolute inset-0 flex w-full min-w-0 items-center justify-center gap-2 bg-surface-2 px-2.5 py-1.5 text-start text-foreground outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
   const FILE_DOWNLOAD_CLASS = 'flex w-full min-w-0 items-center gap-2 rounded-xl border border-current/20 px-2.5 py-1.5 text-start outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
   const VIEWER_BUTTON_CLASS = 'grid size-9 shrink-0 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-35'

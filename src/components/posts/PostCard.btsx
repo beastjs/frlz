@@ -163,8 +163,8 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
                             Menu.Item(className={MENU_ITEM_CLASS} onClick={() => setEditing(true)})
                               Icon(name='pencil' size={16})
                               | Edit
-                            Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirmingDelete(true)})
-                              Icon(name='trash' size={16})
+                            Menu.Item(className={`${MENU_ITEM_CLASS}`} onClick={() => setConfirmingDelete(true)})
+                              Icon(name='trash' size={16} className=' text-destructive')
                               | Delete
                         else
                           Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport('post', card.postId)}) Report post

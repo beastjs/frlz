@@ -13,6 +13,7 @@ module
     return isMine ? `You: ${preview}` : preview
   }
 
+import { useEffect } from 'octane'
 import { api } from '@@/convex/_generated/api'
 import DirectConversation from '@/components/messages/DirectConversation.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
@@ -26,14 +27,27 @@ import { usePaginatedQuery } from '@/lib/convex/hooks'
 import Icon from '@/lib/icons/Icon.btsx'
 import { messageThreadPath } from '@/lib/messages/paths'
 import { relativePostTime } from '@/lib/posts/time'
-import { useRoute } from '@/lib/router'
+import { navigate, useRoute } from '@/lib/router'
 import { searchPath } from '@/lib/search/search'
 
 setup
   const { query } = useRoute()
   const selectedPeer = query.with || null
+  const inboxOnly = query.view === 'inbox'
   const inbox = usePaginatedQuery(api.messages.listInbox, {}, { initialNumItems: INBOX_PAGE_SIZE })
+  const inboxEmpty = inbox.results.length === 0 && inbox.status === 'exhausted'
   const now = useNow()
+
+  useEffect(() => {
+    if (selectedPeer !== null || inboxOnly) return
+    const first = inbox.results[0]
+    if (first !== undefined) {
+      navigate(messageThreadPath(first.peer.userId), { replace: true })
+    } else if (inbox.status === 'canLoadMore') {
+      // Filtering unavailable conversations can leave a page empty before the end.
+      inbox.loadMore(INBOX_PAGE_SIZE)
+    }
+  }, [selectedPeer, inboxOnly, inbox])
 
 section(className='flex h-[calc(100dvh-3.5rem-var(--bottom-nav-height))] min-h-[20rem] flex-col md:h-dvh')
   PageHeader(title='Messages')
@@ -45,7 +59,7 @@ section(className='flex h-[calc(100dvh-3.5rem-var(--bottom-nav-height))] min-h-[
       if inbox.status === 'loading'
         div(className='grid min-h-32 place-items-center text-muted-foreground')
           Spinner(label='Loading conversations')
-      elseif inbox.results.length === 0 && inbox.status === 'exhausted'
+      elseif inboxEmpty
         div(className='px-5 py-12 text-center')
           div(className='mx-auto grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
             Icon(name='message-circle' size={22})
@@ -72,7 +86,7 @@ section(className='flex h-[calc(100dvh-3.5rem-var(--bottom-nav-height))] min-h-[
               Button(variant='ghost' size='sm' pending={inbox.status === 'loadingMore'} onClick={() => inbox.loadMore(INBOX_PAGE_SIZE)}) More conversations
     if selectedPeer !== null
       DirectConversation(key={selectedPeer} peerFromUrl={selectedPeer})
-    else
+    elseif inboxOnly || inboxEmpty
       div(className='hidden min-w-0 flex-1 place-content-center px-6 text-center md:grid')
         div(className='mx-auto grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
           Icon(name='message-circle' size={22})

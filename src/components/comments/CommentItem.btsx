@@ -144,8 +144,8 @@ div(className={FOLDING_ROW_CLASS} data-leaving={leaving || undefined})
                           Icon(name='pin' size={16})
                           | #{comment.pinned ? 'Unpin' : 'Pin to top'}
                       if comment.canDelete
-                        Menu.Item(className={`${MENU_ITEM_CLASS} text-destructive`} onClick={() => setConfirming(true)})
-                          Icon(name='trash' size={16})
+                        Menu.Item(className={`${MENU_ITEM_CLASS}`} onClick={() => setConfirming(true)})
+                          Icon(name='trash' size={16} className='text-destructive')
                           | Delete
                       if canReport
                         Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport('comment', comment.commentId)}) Report comment

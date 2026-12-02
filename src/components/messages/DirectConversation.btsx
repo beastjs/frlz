@@ -27,7 +27,7 @@ import { buttonClass } from '@/components/ui/variants'
 import { useMutation, usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
 import {Icon} from '@/lib/icons'
 import { isAtBottom } from '@/lib/live/chat'
-import { MESSAGES_PATH } from '@/lib/messages/paths'
+import { MESSAGES_INBOX_PATH } from '@/lib/messages/paths'
 import { profilePath } from '@/lib/profile/paths'
 
 props { peerFromUrl }: DirectConversationProps
@@ -112,7 +112,7 @@ setup
 
 section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
   header(className='flex h-16 shrink-0 items-center gap-2 border-b border-border px-2 sm:px-4')
-    Link(href={MESSAGES_PATH} className={buttonClass('ghost', 'sm', 'w-9 shrink-0 px-0 md:hidden')} aria-label='Back to inbox')
+    Link(href={MESSAGES_INBOX_PATH} className={buttonClass('ghost', 'sm', 'w-9 shrink-0 px-0 md:hidden')} aria-label='Back to inbox')
       Icon(name='arrow-right' size={18} className='rotate-180')
     if thread
       fragment

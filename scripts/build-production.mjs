@@ -7,6 +7,7 @@ import { parseEnv } from "node:util";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const productionOutput = join(root, "dist-production");
+const stagingFirebaseProjectId = "freshpic-01";
 const publicKeys = [
   "PUBLIC_CONVEX_URL",
   "PUBLIC_FIREBASE_PROJECT_ID",
@@ -49,7 +50,7 @@ export function productionConfig(config, development = {}) {
   }
   const firebase = requireValue(config, "PUBLIC_FIREBASE_PROJECT_ID");
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(firebase) ||
-      firebase === "freshpic-01" || firebase === development.PUBLIC_FIREBASE_PROJECT_ID) {
+      firebase === stagingFirebaseProjectId || firebase === development.PUBLIC_FIREBASE_PROJECT_ID) {
     throw new Error("Select a Firebase project separate from staging and development.");
   }
   const firebaseApp = requireValue(config, "PUBLIC_FIREBASE_APP_ID");
@@ -124,7 +125,7 @@ export function assertPublicBundle(directory, development = {}) {
     if (!/\.(?:html|js|css|json|txt)$/.test(file.name)) continue;
     const contents = readFileSync(path, "utf8");
     if (secretMarkers.test(contents)) throw new Error(`A server credential marker appeared in ${file.name}.`);
-    if (["cool-cobra-150.convex", "freshpic-01.firebaseapp.com", development.PUBLIC_CONVEX_URL, development.PUBLIC_FIREBASE_PROJECT_ID]
+    if (["cool-cobra-150.convex", `${stagingFirebaseProjectId}.firebaseapp.com`, development.PUBLIC_CONVEX_URL, development.PUBLIC_FIREBASE_PROJECT_ID]
       .filter(Boolean).some((value) => contents.includes(value))) {
       throw new Error(`A development provider identifier appeared in ${file.name}.`);
     }
@@ -150,7 +151,7 @@ function build() {
   const config = productionConfig(readEnvironment(environmentFile), development);
   const scratchRoot = join(root, ".wrangler");
   mkdirSync(scratchRoot, { recursive: true });
-  const work = mkdtempSync(join(scratchRoot, "freshpic-production-"));
+  const work = mkdtempSync(join(scratchRoot, "super-crush-production-"));
   try {
     const output = join(work, "assets");
     const result = spawnSync(join(root, "node_modules/.bin/rsbuild"), [

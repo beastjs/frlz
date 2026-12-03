@@ -23,7 +23,7 @@ import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
 
 // /u/:username — anyone's profile, live: edits show here without a reload. The tab
-// reads "<Display name> (@username) · freshpic" once the profile has loaded.
+// reads "<Display name> (@username) · Super Crush" once the profile has loaded.
 // The server returns null for a missing or deleted account and to someone the owner
 // blocked, so the null state stays neutral. Everything else about what you may see
 // comes from `follows.relationship`: someone you blocked keeps their header and shows
@@ -74,7 +74,7 @@ elseif profile === null
         Icon(name='user' size={22})
       p(className='mt-4 text-sm font-medium') This account isn't available
       p(className='mt-1 max-w-xs text-sm text-muted-foreground') There's no #{`@${username}`} you can view. Check the spelling and try again.
-      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore Super Crush
 else
   fragment
     ProfileHeader(profile={profile} signedIn={me !== null} relationship={relationship})

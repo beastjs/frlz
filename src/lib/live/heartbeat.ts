@@ -76,7 +76,7 @@ export function newTabToken(): string {
   return token
 }
 
-const TAB_TOKEN_KEY = 'freshpic:viewer-tab'
+const TAB_TOKEN_KEY = 'super-crush:viewer-tab'
 let fallbackToken: string | null = null
 
 /**

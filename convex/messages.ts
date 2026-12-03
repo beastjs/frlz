@@ -284,7 +284,7 @@ export const send = mutation({
   handler: async (ctx, { peerId, text, attachments = [] }) => {
     const { senderId, conversation } = await requireSendAccess(ctx, peerId);
     const files = await prepareFiles(attachments);
-    if (files.some((file) => file.imageType !== null)) return fail("VALIDATION", "Refresh Freshpic to send photos.");
+    if (files.some((file) => file.imageType !== null)) return fail("VALIDATION", "Refresh Super Crush to send photos.");
     const content = prepareText(text, files.length > 0);
     await enforceRateLimit(ctx, "directMessage", senderId);
     if (files.length > 0) await enforceRateLimit(ctx, "directMessageFiles", senderId);

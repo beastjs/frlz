@@ -18,7 +18,7 @@ module
       switchPath: '/register',
     },
     signUp: {
-      intro: 'Join freshpic to share photos, follow creators and go live.',
+      intro: 'Join Super Crush to share photos, follow creators and go live.',
       google: 'Sign up with Google',
       submit: 'Create account',
       passwordAutoComplete: 'new-password',

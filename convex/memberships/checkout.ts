@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { action } from "../_generated/server";
 import { fail } from "../lib/errors";
-import { billingOrigin } from "./config";
+import { billingOrigin, readStripeCheckoutTracking, stripeCheckoutTracking } from "./config";
 import { CHECKOUT_LIFETIME_SECONDS } from "./rules";
 import { testStripe } from "./stripeClient";
 
@@ -18,7 +18,7 @@ export const begin = action({
     for (let retry = 0; retry < 2; retry += 1) {
       const attempt = await ctx.runMutation(internal.memberships.reserveCheckout, { creatorId });
       const { id, token, offer, origin, startedAt, sessionId } = attempt;
-      const metadata = { freshpicMembership: id, freshpicAttempt: token };
+      const { metadata, idempotencyKey } = stripeCheckoutTracking(id, token);
       const session = sessionId === null
         ? await stripe.checkout.sessions.create({
           mode: "subscription",
@@ -39,9 +39,12 @@ export const begin = action({
           expires_at: Math.floor(startedAt / 1000) + CHECKOUT_LIFETIME_SECONDS,
           success_url: `${origin}${MANAGE_PATH}?checkout=returned`,
           cancel_url: `${origin}${MANAGE_PATH}?checkout=cancelled`,
-        }, { idempotencyKey: `freshpic-membership-${token}` })
+        }, { idempotencyKey })
         : await stripe.checkout.sessions.retrieve(sessionId);
-      if (session.livemode || session.metadata?.freshpicAttempt !== token) throw new Error("Unexpected Stripe Checkout session.");
+      const tracking = readStripeCheckoutTracking(session.metadata);
+      if (session.livemode || tracking?.membershipId !== id || tracking?.token !== token) {
+        throw new Error("Unexpected Stripe Checkout session.");
+      }
       await ctx.runMutation(internal.memberships.checkoutUpdate, {
         membershipId: id, token, sessionId: session.id, expired: session.status === "expired",
       });

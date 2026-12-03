@@ -1,4 +1,4 @@
-# freshpic
+# Super Crush
 
 A [Beast](https://www.npmjs.com/package/beast-tsrx) project powered by
 [TSRX](https://tsrx.dev/) and [Octane](https://octanejs.dev/).

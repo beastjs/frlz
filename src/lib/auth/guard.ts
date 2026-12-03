@@ -13,7 +13,7 @@ export type SessionStatus = 'loading' | 'signedOut' | 'needsUsername' | 'ready' 
 const SIGN_IN_PAGES = new Set(['/login', '/register'])
 
 // Any origin works: `next` is resolved against it and must stay on it.
-const BASE = 'https://freshpic.invalid'
+const BASE = 'https://super-crush.invalid'
 
 export function isSignedIn(status: SessionStatus): boolean {
   return status === 'ready' || status === 'needsUsername'

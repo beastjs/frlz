@@ -7,7 +7,7 @@ import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { isBlockedEither } from "./lib/visibility";
-import { billingOrigin, testCheckoutReady } from "./memberships/config";
+import { billingOrigin, newCheckoutToken, testCheckoutReady } from "./memberships/config";
 import { membershipOfferFields, membershipOfferProblem, vMembershipOffer } from "./memberships/rules";
 import { profileForUser } from "./profiles/view";
 
@@ -151,7 +151,7 @@ export const reserveCheckout = internalMutation({
     await enforceRateLimit(ctx, "membershipCheckout", fan._id);
     const fields = {
       creatorId, fanId: fan._id, creatorName: available.profile.displayName, offer: available.offer,
-      attempt: crypto.randomUUID(), origin, startedAt: Date.now(), expired: false,
+      attempt: newCheckoutToken(), origin, startedAt: Date.now(), expired: false,
     };
     const id = existing?._id ?? await ctx.db.insert("memberships", fields);
     if (existing) await ctx.db.replace("memberships", id, fields);

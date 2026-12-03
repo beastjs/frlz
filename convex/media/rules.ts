@@ -45,7 +45,7 @@ export function validateVideoFile(file: { contentType: string; size: number }): 
 
 /**
  * The browser origins allowed to upload videos (Mux's `cors_origin`): APP_ORIGINS, a
- * comma-separated list such as "http://localhost:3000,https://freshpic.app". Each entry is
+ * comma-separated list such as "http://localhost:3000,https://super-crush.example". Each entry is
  * trimmed; empty entries are ignored.
  */
 export function parseAppOrigins(value: string | undefined): string[] {

@@ -1,6 +1,6 @@
 // Load before first paint so a saved theme is ready before the app mounts.
 (() => {
-  const key = 'freshpic:theme'
+  const key = 'super-crush:theme'
   const system = window.matchMedia('(prefers-color-scheme: dark)')
   const root = document.documentElement
   const colorScheme = document.querySelector('meta[name="color-scheme"]')
@@ -26,7 +26,7 @@
     changes.dispatchEvent(new Event('change'))
   }
 
-  window.freshpicTheme = {
+  window.superCrushTheme = {
     isDark: () => root.classList.contains('dark'),
     setDark(dark) {
       preference = dark ? 'dark' : 'light'

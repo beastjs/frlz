@@ -9,6 +9,7 @@ const TEST_SECRET = "whsec_membership_fixture";
 const PLAN = { name: "Studio membership", benefits: ["Monthly Q&A"], amount: 500, currency: "usd", enabled: true } as const;
 const plan = { ...PLAN, benefits: [...PLAN.benefits] };
 const paginationOpts = { numItems: 12, cursor: null };
+const legacyAttemptToken = "87ab3d87-d435-4b25-87de-1ab52d12accc";
 
 beforeEach(() => {
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_membership_fixture");
@@ -83,9 +84,18 @@ test("concurrent checkout retries share a price snapshot and expired attempts ge
   await expect(fan.as.query(api.memberships.myMemberships, { paginationOpts })).resolves.toMatchObject({ page: [{ state: "pending", canResume: true }] });
 });
 
-test("Stripe Checkout uses the creator's recurring price, approved origin, and stable retry key", async () => {
+test.each(["current", "legacy"] as const)("Stripe Checkout uses the creator's recurring price, approved origin, and stable %s retry key", async (version) => {
   const t = setup();
   const { fan, target } = await actors(t);
+  const attempt = await fan.as.mutation(internal.memberships.reserveCheckout, target);
+  if (version === "legacy") {
+    await t.run((ctx) => ctx.db.patch("memberships", attempt.id, { attempt: legacyAttemptToken }));
+  }
+  const metadata = version === "legacy"
+    ? { freshpicMembership: attempt.id, freshpicAttempt: legacyAttemptToken }
+    : { superCrushMembership: attempt.id, superCrushAttempt: attempt.token };
+  const idempotencyKey = version === "legacy" ? `freshpic-membership-${legacyAttemptToken}` : attempt.token;
+  if (version === "current") expect(idempotencyKey).toMatch(/^super-crush-membership-/);
   const url = "https://checkout.stripe.com/c/pay/cs_test_member";
   const create = vi.fn(async (params: Stripe.Checkout.SessionCreateParams) => ({
     id: "cs_test_member", status: "open", livemode: false, url, metadata: params.metadata,
@@ -98,23 +108,31 @@ test("Stripe Checkout uses the creator's recurring price, approved origin, and s
   expect(create).toHaveBeenCalledOnce();
   expect(create).toHaveBeenCalledWith(expect.objectContaining({
     mode: "subscription",
+    metadata,
+    subscription_data: { metadata },
     success_url: "http://localhost:3000/settings/subscriptions?checkout=returned",
     cancel_url: "http://localhost:3000/settings/subscriptions?checkout=cancelled",
     line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: 500, recurring: { interval: "month" }, product_data: { name: PLAN.name } } }],
-  }), { idempotencyKey: expect.stringMatching(/^freshpic-membership-/) });
+  }), { idempotencyKey });
 });
 
-test("only signed sandbox subscription events activate billing, and cancellation is reflected", async () => {
+test.each(["current", "legacy"] as const)("only signed sandbox subscription events with %s metadata activate billing, and cancellation is reflected", async (version) => {
   const t = setup();
   const { fan, other, target } = await actors(t);
   const attempt = await fan.as.mutation(internal.memberships.reserveCheckout, target);
+  if (version === "legacy") {
+    await t.run((ctx) => ctx.db.patch("memberships", attempt.id, { attempt: legacyAttemptToken }));
+  }
+  const metadata = version === "legacy"
+    ? { freshpicMembership: attempt.id, freshpicAttempt: legacyAttemptToken }
+    : { superCrushMembership: attempt.id, superCrushAttempt: attempt.token };
   const created = Math.floor(Date.now() / 1000);
   const envelope = (type: string, id: string, status: string, time: number, livemode = false) => ({
     object: "event", id, type, created: time, livemode,
     data: { object: {
       id: "sub_membership", object: "subscription", status, customer: "cus_member",
       items: { data: [{ price: { id: "price_member" }, quantity: 1, current_period_end: created + 3600 }] },
-      metadata: { freshpicMembership: attempt.id, freshpicAttempt: attempt.token },
+      metadata,
     } },
   });
   const pending = () => fan.as.query(api.memberships.myMemberships, { paginationOpts });

@@ -100,7 +100,7 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-12 pt-5')
                       p(className='flex items-center gap-2 text-sm font-semibold')
                         Icon(name='check' size={16} className='shrink-0 text-accent')
                         | OBS connected
-                      p(className={DETAIL}) Freshpic received your stream. Choose Finish test, then stop streaming in OBS.
+                      p(className={DETAIL}) Super Crush received your stream. Choose Finish test, then stop streaming in OBS.
                   elseif connection === 'disconnected'
                     fragment
                       p(className='text-sm font-semibold') OBS disconnected
@@ -110,7 +110,7 @@ div(className='mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-12 pt-5')
                   else
                     fragment
                       p(className='text-sm font-semibold') Waiting for OBS
-                      p(className={DETAIL}) Click Start Streaming in OBS. This page updates as soon as Freshpic receives your stream.
+                      p(className={DETAIL}) Click Start Streaming in OBS. This page updates as soon as Super Crush receives your stream.
                 Button(variant={connection === 'connected' ? 'primary' : 'secondary'} className={TOUCH} pending={pending === 'end'} onClick={finish}) #{connection === 'connected' ? 'Finish test' : 'End test'}
             elseif pending === 'end'
               p(role='status' className={DETAIL}) Closing the test broadcast…

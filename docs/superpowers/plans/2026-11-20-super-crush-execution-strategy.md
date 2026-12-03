@@ -1,4 +1,4 @@
-# Freshpic Execution Strategy
+# Super Crush Execution Strategy
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. The **Execution configuration** section below overrides that skill's defaults where they differ.
 
@@ -157,8 +157,8 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - `convex/lib/errors.ts` (`ErrorCode`, `fail`), `convex/lib/validators.ts` (`vReactionType`, `vLiveReactionType`, `vPostType`, `vVisibility`, `vLiveStatus` per Global Constraints), `convex/schema.ts` (empty `defineSchema({})` that later tasks extend by spreading `*Tables` objects from domain folders), `convex/test/helpers.testing.ts` (`setup` now; `signUp` in Task 3). `setup()` calls `convexTest(schema)` with **no** modules glob (convex-test finds `convex/` itself when inlined), and has a single place where later tasks register Convex components for tests (e.g. `register(t)` from `@convex-dev/<x>/test`). No file under `convex/` may contain `import.meta.glob`.
 
 **Frontend / ops**
-- `.env.example`: keep the generated Firebase block untouched; append a separate `# Freshpic` block with `PUBLIC_CONVEX_URL` and every other name in Conventions. `convex dev` writes `CONVEX_URL` to `.env.local`, but the browser only sees `PUBLIC_*`: document in `.env.example` that `PUBLIC_CONVEX_URL` must equal it.
-- Add `wrangler` as a pinned devDependency. `wrangler.jsonc`: static assets from `dist/`, `not_found_handling: "single-page-application"`, staging worker name `freshpic-staging`.
+- `.env.example`: keep the generated Firebase block untouched; append a separate `# Super Crush` block with `PUBLIC_CONVEX_URL` and every other name in Conventions. `convex dev` writes `CONVEX_URL` to `.env.local`, but the browser only sees `PUBLIC_*`: document in `.env.example` that `PUBLIC_CONVEX_URL` must equal it.
+- Add `wrangler` as a pinned devDependency. `wrangler.jsonc`: static assets from `dist/`, `not_found_handling: "single-page-application"`, staging worker name `supercrush-staging`.
 - `scripts/deploy-staging.sh` + `"deploy:staging"` script: `bun run check && bun run test && bunx wrangler deploy --env staging`. (CI workflow `.github/workflows/ci.yml` running check + test is added too; it activates once a GitHub remote exists.)
 
 **Tests**
@@ -197,16 +197,16 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 
 **Frontend**
 - `src/components/shell/BottomNav.btsx`: visible keyboard focus on every item — use the same `focus-visible:ring-2 focus-visible:ring-accent` treatment the other nav surfaces use (the current item is already `text-foreground`, so a colour change alone is invisible).
-- Route change: after navigation, move focus to the new page's main heading (`PageHeader` renders its `h1` with `tabIndex={-1}`; focus without scrolling jumps) and set `document.title` per route as `"<Page title> · freshpic"` (`"freshpic"` on Home). Route definitions in `src/routes.ts` carry the title. Do not steal focus on the initial page load.
+- Route change: after navigation, move focus to the new page's main heading (`PageHeader` renders its `h1` with `tabIndex={-1}`; focus without scrolling jumps) and set `document.title` per route as `"<Page title> · Super Crush"` (`"Super Crush"` on Home). Route definitions in `src/routes.ts` carry the title. Do not steal focus on the initial page load.
 - Touch targets ≥ 44×44 px without changing the visual size (padding or a pseudo-element hit area): mobile app-bar links (`AppShell.btsx`, currently 40 px), Dialog close button (32 px), Toast dismiss button (28 px).
 - `src/components/ui/Avatar.btsx`: the fallback exposes the person's name to assistive tech reliably (`role="img"` + `aria-label` on the avatar root, initials `aria-hidden`), and an avatar used purely decoratively next to a visible name can be marked decorative.
 
 **Tests**
-- `src/lib/routeTitle.vitest.ts` (or beside wherever the title logic lives as a pure function): `pageTitle(route)` → `"Explore · freshpic"` for Explore, `"freshpic"` for Home, `"Page not found · freshpic"` for the 404.
+- `src/lib/routeTitle.vitest.ts` (or beside wherever the title logic lives as a pure function): `pageTitle(route)` → `"Explore · Super Crush"` for Explore, `"Super Crush"` for Home, `"Page not found · Super Crush"` for the 404.
 
 **You can test**
 - Tab through the bottom nav at phone width: every item, including the current one, shows a clear focus ring.
-- Click Explore: the browser tab reads "Explore · freshpic", and a screen reader (VoiceOver, Cmd+F5) announces the Explore heading.
+- Click Explore: the browser tab reads "Explore · Super Crush", and a screen reader (VoiceOver, Cmd+F5) announces the Explore heading.
 - At phone width, the top-bar icons, dialog close and toast close are easy to tap.
 
 ### Task 3: Sign-in end to end
@@ -214,7 +214,7 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 **Goal:** sign in with Google or email, and the app knows who you are in Convex.
 
 **Backend**
-- `convex/auth.config.ts` with the Firebase provider, project ID read from `process.env.FIREBASE_PROJECT_ID` (set per Convex deployment: `freshpic-01` on dev; a separate project in production). Add `FIREBASE_PROJECT_ID` to `.env.example`'s Convex list.
+- `convex/auth.config.ts` with the Firebase provider, project ID read from `process.env.FIREBASE_PROJECT_ID` (set per Convex deployment: the configured dev project on dev and a separate project in production). Add `FIREBASE_PROJECT_ID` to `.env.example`'s Convex list.
 - `convex/users/schema.ts`: `users` — `tokenIdentifier`, `firebaseUid`, `email?`, `role: "user" | "moderator" | "admin"`, `status: "active" | "suspended" | "deleted"`, `verified: boolean`, `createdAt`; index `by_token`.
 - `convex/lib/auth.ts`: `getCurrentUser(ctx): Promise<Doc<"users"> | null>`, `requireUser(ctx): Promise<Doc<"users">>` (throws `UNAUTHENTICATED` when signed out or the row is `deleted`, `ACCOUNT_SUSPENDED` when suspended). Never parse `tokenIdentifier`; take `firebaseUid` from `identity.subject`. `requireRole(ctx, role: "moderator" | "admin"): Promise<Doc<"users">>` (admin satisfies moderator).
 - `users.me` query → `{ user: Doc<"users">; profile: null } | null` (profiles arrive in Task 4, which widens `profile`); `users.ensureCurrent` mutation → `Id<"users">`, refuses (`UNAUTHENTICATED`) to recreate or reactivate a `deleted` row.
@@ -299,7 +299,7 @@ Tasks run in order; each depends on all earlier tasks unless noted.
 - Session store: once in the `error` state, further `users.me` errors only log (no repeated toasts).
 - Tests: add "suspended account cannot claim a username" (the existing test name claims it but only covers `updateMe`).
 - Nav: the Profile item is active on `/u/<name>` regardless of letter case.
-- Accessibility: SessionError renders an `h1`; the profile page doesn't repeat the display name as both `h1` and `h2`; the tab title on a profile reads `"<Display name> (@username) · freshpic"`; profile tabs reset when moving from `/u/a` to `/u/b`.
+- Accessibility: SessionError renders an `h1`; the profile page doesn't repeat the display name as both `h1` and `h2`; the tab title on a profile reads `"<Display name> (@username) · Super Crush"`; profile tabs reset when moving from `/u/a` to `/u/b`.
 
 **Tests** (`convex/media/media.test.ts`)
 - `rejects non-image content type` → `VALIDATION`; `rejects files over 10 MB`; `confirm by non-owner is FORBIDDEN`.

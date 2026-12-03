@@ -20,7 +20,7 @@ async function unlessMuxMissing<T>(request: () => Promise<T>): Promise<T | undef
 }
 
 function firebaseAuth() {
-  const name = "freshpic-account-deletion";
+  const name = "super-crush-account-deletion";
   const existing = getApps().find((app) => app.name === name);
   if (existing !== undefined) return getAuth(existing);
   const raw = env.FIREBASE_SERVICE_ACCOUNT;

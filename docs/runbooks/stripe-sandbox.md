@@ -1,6 +1,6 @@
 # Creator subscriptions in Stripe test mode
 
-Use a Stripe sandbox with the Freshpic development Convex deployment. Create a secret test key and configure the sandbox’s Customer Portal to allow cancellation at the end of the billing period and payment method changes. Keep plan changes off in the portal so fans stay on the creator’s offer they selected.
+Use a Stripe sandbox with the Super Crush development Convex deployment. Create a secret test key and configure the sandbox’s Customer Portal to allow cancellation at the end of the billing period and payment method changes. Keep plan changes off in the portal so fans stay on the creator’s offer they selected.
 
 Set these environment variables on the target Convex deployment. Enter secrets through the Dashboard or use `bunx convex env set NAME` to enter them without putting them in shell history.
 

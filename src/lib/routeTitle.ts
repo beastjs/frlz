@@ -1,21 +1,25 @@
 // The browser tab's title for a route. App.btsx sets it on every route change.
 import type { RouteDef } from './router'
 
-const APP_NAME = 'freshpic'
+const APP_NAME = 'Super Crush'
 
-/** A profile's tab: `"<Display name> (@username) · freshpic"`. */
+export function appPageTitle(title: string): string {
+  return `${title} · ${APP_NAME}`
+}
+
+/** A profile's tab: `"<Display name> (@username) · Super Crush"`. */
 export function profileTitle(displayName: string, username: string): string {
-  return `${displayName} (@${username}) · ${APP_NAME}`
+  return appPageTitle(`${displayName} (@${username})`)
 }
 
-/** A post page's tab: `"Post by <Display name> (@username) · freshpic"`. */
+/** A post page's tab: `"Post by <Display name> (@username) · Super Crush"`. */
 export function postTitle(displayName: string, username: string): string {
-  return `Post by ${displayName} (@${username}) · ${APP_NAME}`
+  return appPageTitle(`Post by ${displayName} (@${username})`)
 }
 
-/** `"<title> · freshpic"`; just `"freshpic"` on Home; the 404 page when `route` is null. */
+/** `"<title> · Super Crush"`; just `"Super Crush"` on Home; the 404 page when `route` is null. */
 export function pageTitle(route: RouteDef | null): string {
-  if (route === null) return `Page not found · ${APP_NAME}`
+  if (route === null) return appPageTitle('Page not found')
   if (route.path === '/') return APP_NAME
-  return `${route.title} · ${APP_NAME}`
+  return appPageTitle(route.title)
 }

@@ -8,18 +8,18 @@ import worker from "./workers/production.mjs";
 
 const fixture = {
   CONVEX_DEPLOYMENT: "prod:release-fixture",
-  PRODUCTION_ORIGIN: "https://freshpic.example",
+  PRODUCTION_ORIGIN: "https://super-crush.example",
   PUBLIC_CONVEX_URL: "https://release-fixture.convex.cloud",
-  PUBLIC_FIREBASE_PROJECT_ID: "freshpic-release-fixture",
+  PUBLIC_FIREBASE_PROJECT_ID: "super-crush-release-fixture",
   PUBLIC_FIREBASE_API_KEY: "public-firebase-test-key",
   PUBLIC_FIREBASE_APP_ID: "1:123:web:abc",
   PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "123",
-  PUBLIC_FIREBASE_STORAGE_BUCKET: "freshpic-release-fixture.firebasestorage.app",
-  PRODUCTION_R2_ORIGIN: "https://freshpic-media.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+  PUBLIC_FIREBASE_STORAGE_BUCKET: "super-crush-release-fixture.firebasestorage.app",
+  PRODUCTION_R2_ORIGIN: "https://super-crush-media.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
 };
 
 test("production configuration requires deliberate, separate provider targets", () => {
-  assert.equal(productionConfig(fixture).publicValues.PUBLIC_FIREBASE_AUTH_DOMAIN, "freshpic.example");
+  assert.equal(productionConfig(fixture).publicValues.PUBLIC_FIREBASE_AUTH_DOMAIN, "super-crush.example");
   assert.throws(() => productionConfig({ ...fixture, CONVEX_DEPLOYMENT: "dev:release-fixture" }), /named prod:/);
   assert.throws(() => productionConfig(fixture, { PUBLIC_CONVEX_URL: fixture.PUBLIC_CONVEX_URL }), /separate from staging/);
   assert.throws(() => productionConfig(fixture, { PUBLIC_FIREBASE_PROJECT_ID: fixture.PUBLIC_FIREBASE_PROJECT_ID }), /separate from staging/);
@@ -33,12 +33,12 @@ test("CSP scopes the provider sources and keeps script evaluation restricted", (
   assert.match(headers, /Content-Security-Policy: default-src 'self'/);
   assert.match(headers, /frame-ancestors 'none'/);
   assert.match(headers, /connect-src [^;]*wss:\/\/release-fixture\.convex\.cloud/);
-  assert.match(headers, /img-src [^;]*freshpic-media\.0123456789abcdef0123456789abcdef\.r2\.cloudflarestorage\.com/);
+  assert.match(headers, /img-src [^;]*super-crush-media\.0123456789abcdef0123456789abcdef\.r2\.cloudflarestorage\.com/);
   assert.doesNotMatch(headers, /script-src [^;]*'unsafe-(?:eval|inline)'/);
 });
 
 test("asset check rejects server credential markers and old provider addresses", () => {
-  const directory = mkdtempSync(join(tmpdir(), "freshpic-bundle-fixture-"));
+  const directory = mkdtempSync(join(tmpdir(), "super-crush-bundle-fixture-"));
   try {
     const file = join(directory, "index.js");
     writeFileSync(file, '["https://release-fixture.convex.cloud","MUX_ERROR"]');
@@ -55,11 +55,11 @@ test("asset check rejects server credential markers and old provider addresses",
 });
 
 test("production proxies only Firebase helpers to the configured origin", async (t) => {
-  const request = new Request("https://freshpic.example/__/auth/handler?state=example", {
+  const request = new Request("https://super-crush.example/__/auth/handler?state=example", {
     headers: { Cookie: "app=private", Authorization: "Bearer private" },
   });
   const forward = t.mock.method(globalThis, "fetch", async (upstream, options) => {
-    assert.equal(upstream.url, "https://freshpic-release-fixture.firebaseapp.com/__/auth/handler?state=example");
+    assert.equal(upstream.url, "https://super-crush-release-fixture.firebaseapp.com/__/auth/handler?state=example");
     assert.equal(options.headers.has("Cookie"), false);
     assert.equal(options.headers.has("Authorization"), false);
     assert.equal(options.redirect, "manual");
@@ -69,10 +69,10 @@ test("production proxies only Firebase helpers to the configured origin", async 
     FIREBASE_PROJECT_ID: fixture.PUBLIC_FIREBASE_PROJECT_ID,
     ASSETS: { fetch: () => new Response("app") },
   };
-  assert.equal(await (await worker.fetch(new Request("https://freshpic.example/creator"), env)).text(), "app");
+  assert.equal(await (await worker.fetch(new Request("https://super-crush.example/creator"), env)).text(), "app");
   assert.equal((await worker.fetch(request, {})).status, 503);
   const proxied = await worker.fetch(request, env);
   assert.equal(forward.mock.callCount(), 1);
-  assert.equal(proxied.headers.get("Location"), "https://freshpic.example/__/auth/iframe");
+  assert.equal(proxied.headers.get("Location"), "https://super-crush.example/__/auth/iframe");
   assert.equal(proxied.headers.get("Cache-Control"), "no-store");
 });

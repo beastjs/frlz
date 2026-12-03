@@ -21,7 +21,7 @@ export interface RememberedAccount {
   lastUsedAt: number
 }
 
-const STORAGE_KEY = 'freshpic:accounts'
+const STORAGE_KEY = 'super-crush:accounts'
 const MAX_ACCOUNTS = 6
 
 const listeners = new Set<() => void>()

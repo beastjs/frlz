@@ -108,7 +108,7 @@ function fakeBrowser(start: string) {
   const scrolls: string[] = [];
   const location = { pathname: "", search: "", hash: "", href: "" };
   const sync = () => {
-    const url = new URL(entries[index], "https://freshpic.test");
+    const url = new URL(entries[index], "https://super-crush.test");
     Object.assign(location, { pathname: url.pathname, search: url.search, hash: url.hash, href: url.href });
   };
   sync();

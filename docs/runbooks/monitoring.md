@@ -1,8 +1,8 @@
-# Freshpic monitoring
+# Super Crush monitoring
 
 ## Convex logs
 
-1. Open the Freshpic deployment in the Convex dashboard. Use **Logs** for recent requests and **Health** for latency and limit trends.
+1. Open the Super Crush deployment in the Convex dashboard. Use **Logs** for recent requests and **Health** for latency and limit trends.
 2. For historical logs, open **Settings → Integrations** for that deployment and choose a log stream. Axiom requires a dataset and a token with ingest access. Use a dataset per environment and label records by deployment.
 3. Verify the stream by making a request against the selected deployment. Find its `function_execution` event and verify the deployment name, function path, status, duration, and request ID. Convex log streams require Pro. The dashboard and CLI can be used independently. [Convex log streams](https://docs.convex.dev/production/integrations/log-streams) · [Axiom integration setup](https://axiom.co/docs/send-data/convex)
 

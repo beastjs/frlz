@@ -12,7 +12,7 @@ export interface RouteDef {
   /** Pattern such as `/u/:username`. */
   path: string
   page: ComponentBody
-  /** The page's name: the browser tab reads "<title> · freshpic" (see routeTitle.ts). */
+  /** The page's name: the browser tab reads "<title> · Super Crush" (see routeTitle.ts). */
   title: string
   /** Task 3's sign-in guard reads this. */
   auth: RouteAuth

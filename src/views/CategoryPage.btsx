@@ -16,6 +16,7 @@ import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
 import { listView } from '@/lib/listView'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useRoute } from '@/lib/router'
+import { appPageTitle } from '@/lib/routeTitle'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 
 setup
@@ -32,7 +33,7 @@ setup
   const title = category?.name
 
   useEffect(() => {
-    setPageTitle(title === undefined ? null : `${title} · freshpic`)
+    setPageTitle(title === undefined ? null : appPageTitle(title))
     return () => setPageTitle(null)
   }, [title])
 

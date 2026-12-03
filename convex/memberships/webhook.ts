@@ -1,7 +1,7 @@
 import { registerRoutes } from "@convex-dev/stripe";
 import type { HttpRouter } from "convex/server";
 import { components, internal } from "../_generated/api";
-import { stripeTestKey } from "./config";
+import { readStripeCheckoutTracking, stripeTestKey } from "./config";
 
 export function registerMembershipWebhook(http: HttpRouter) {
   registerRoutes(http, components.stripe, {
@@ -18,20 +18,20 @@ export function registerMembershipWebhook(http: HttpRouter) {
         case "customer.subscription.updated":
         case "customer.subscription.deleted": {
           const subscription = event.data.object;
-          const { freshpicMembership, freshpicAttempt } = subscription.metadata;
-          if (freshpicMembership && freshpicAttempt) await ctx.runMutation(internal.memberships.checkoutUpdate, {
-            membershipId: freshpicMembership, token: freshpicAttempt, subscriptionId: subscription.id,
+          const tracking = readStripeCheckoutTracking(subscription.metadata);
+          if (tracking) await ctx.runMutation(internal.memberships.checkoutUpdate, {
+            ...tracking, subscriptionId: subscription.id,
           });
           break;
         }
         case "checkout.session.completed":
         case "checkout.session.expired": {
           const session = event.data.object;
-          const { freshpicMembership, freshpicAttempt } = session.metadata ?? {};
-          if (session.mode !== "subscription" || !freshpicMembership || !freshpicAttempt) break;
+          const tracking = readStripeCheckoutTracking(session.metadata);
+          if (session.mode !== "subscription" || !tracking) break;
           const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
           await ctx.runMutation(internal.memberships.checkoutUpdate, {
-            membershipId: freshpicMembership, token: freshpicAttempt, sessionId: session.id,
+            ...tracking, sessionId: session.id,
             ...(subscriptionId ? { subscriptionId } : {}), expired: event.type === "checkout.session.expired",
           });
           break;

@@ -23,7 +23,7 @@ Think of a blend of Instagram, X, Twitch, and TikTok Live, but built around a un
 
 Posts, images, video, likes, comments, reposts, bookmarks, following feed, algorithmic feed.
 
-![Live streaming](build-assets/freshpic-live.webp)
+![Live streaming](build-assets/super-crush-live.webp)
 
 **Live Streaming**
 

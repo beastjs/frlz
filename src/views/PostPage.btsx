@@ -59,7 +59,7 @@ elseif post === null
       Icon(name='image' size={22})
     p(className='mt-4 text-sm font-medium') This post isn't available
     p(className='mt-1 max-w-xs text-sm text-muted-foreground') It may have been deleted, or its author shares it with fewer people.
-    Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+    Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore Super Crush
 else
   fragment
     PostCard(post={post} expanded={true} onDeleted={handleDeleted} onComment={handleComment})

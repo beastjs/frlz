@@ -1,13 +1,13 @@
-# Freshpic production deployment
+# Super Crush production deployment
 
-Production provisioning, deploy commands, and rollback commands require the owner's explicit approval for the named targets. Record the Cloudflare account and Worker, Convex deployment name, Firebase project ID, and Mux environment before making changes. Staging uses `supercrush-staging`, Convex `cool-cobra-150`, and Firebase `freshpic-01`.
+Production provisioning, deploy commands, and rollback commands require the owner's explicit approval for the named targets. Record the Cloudflare account and Worker, Convex deployment name, Firebase project ID, and Mux environment before making changes. Staging uses `supercrush-staging`, Convex `cool-cobra-150`, and the Firebase project configured for staging.
 
 Wrangler's production environment targets the `supercrush-production` Worker in Cloudflare account `c23c4b0675fa2c6e7530e74e31bc17c5`.
 
 ## Provider setup
 
 1. Create or select the separate Firebase project and register its web app. Enable the application's Email/Password and Google providers. In Firebase Authentication, add the production app hostname as an authorized domain. On the Google OAuth client, authorize the production origin and `https://<production-host>/__/auth/handler` as a redirect URI. The production Worker serves Firebase's Auth helper on that same origin to support redirect sign-in. [Firebase project separation](https://firebase.google.com/docs/projects/multiprojects) · [Same-origin Auth helpers](https://firebase.google.com/docs/auth/web/redirect-best-practices#proxy-requests-to-firebaseappcom)
-2. In the Freshpic project's Convex dashboard, identify the deployment explicitly labeled **Production**. Record its exact name, cloud URL and site URL. If it has yet to be provisioned, get the owner's approval for the production target before creating it. [Convex production deployments](https://docs.convex.dev/production/overview)
+2. In the Super Crush project's Convex dashboard, identify the deployment explicitly labeled **Production**. Record its exact name, cloud URL and site URL. If it has yet to be provisioned, get the owner's approval for the production target before creating it. [Convex production deployments](https://docs.convex.dev/production/overview)
 3. Use a dedicated production Mux environment. Create its API credentials, signing key, and webhook to `https://<production-deployment>.convex.site/webhooks/mux`. Use the signing secret issued for that webhook. Scope the API credentials to the production environment. [Mux environment isolation](https://www.mux.com/docs/core/mux-fundamentals) · [Mux webhook setup](https://www.mux.com/docs/core/listen-for-webhooks)
 4. Select a production R2 bucket and restrict its credentials to that bucket. Use an R2 CORS rule for the exact production origin with browser PUTs and their signed headers. Record the HTTPS virtual-hosted R2 origin seen in signed image URLs for CSP. [R2 browser CORS](https://developers.cloudflare.com/r2/buckets/cors/)
 

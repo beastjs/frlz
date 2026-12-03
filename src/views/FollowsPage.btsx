@@ -59,7 +59,7 @@ if profile === null
         Icon(name='user' size={22})
       p(className='mt-4 text-sm font-medium') This account isn't available
       p(className='mt-1 max-w-xs text-sm text-muted-foreground') There's no #{`@${username}`} you can view. Check the spelling and try again.
-      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore freshpic
+      Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore Super Crush
 else
   fragment
     PageHeader(title={profile?.displayName ?? `@${username}`})

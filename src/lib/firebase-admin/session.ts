@@ -9,8 +9,8 @@ import { getSharedCookieDomain } from '@/lib/routing/console-host'
  * They are separate on purpose: a session minted for one console must not admit
  * the holder to another, even when the same person could sign in to both.
  */
-export const asgardSessionCookieName = 'freshpic-asgard-session'
-export const adminSessionCookieName = 'freshpic-admin-session'
+export const asgardSessionCookieName = 'super-crush-asgard-session'
+export const adminSessionCookieName = 'super-crush-admin-session'
 
 export const consoleSessionCookieNames = {
   asgard: asgardSessionCookieName,

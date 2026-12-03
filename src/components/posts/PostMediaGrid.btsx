@@ -3,38 +3,53 @@ module
 
   export interface PostMediaGridProps {
     media: PostMediaView[]
-    /** The post page: every image, a single one uncropped. A card shows up to four. */
-    expanded?: boolean
-    /** A card links its images to the post page. */
-    href?: string
   }
 
-import Link from '@/components/ui/Link.btsx'
-import { mediaGrid } from '@/lib/posts/mediaGrid'
-import { cn } from '@/lib/utils'
+  const CAROUSEL_CLASS = 'flex w-full min-w-0 snap-x snap-proximity items-start gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-safe:[&.lenis]:snap-none'
+  const TILE_CLASS = 'w-fit max-w-[min(100%,530px)] overflow-hidden rounded-md border border-border bg-sunken'
+  const TRIGGER_CLASS = 'relative block w-full cursor-zoom-in outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none'
+
+import { useLayoutEffect, useRef, useState } from 'octane'
+import { Dialog } from '@octanejs/base-ui/dialog'
+import ImageViewer from '@/components/ui/ImageViewer.btsx'
+import { attachElementSmoothScroll } from '@/lib/pageScroll'
 import PostImage from './PostImage.btsx'
 
-component Tiles
-  props { media, layout, single }: { media: PostMediaView[]; layout: ReturnType<typeof mediaGrid>; single: boolean }
-  div(className={cn('overflow-hidden rounded-md border border-border bg-sunken', layout.className)})
-    each tile in layout.tiles key media[tile.index].assetId
-      div(className={cn('relative min-h-0 overflow-hidden bg-black max-h-[34vh] w-full', tile.className)})
-        PostImage(url={media[tile.index].url} alt={`Image ${tile.index + 1} of ${media.length}`} fit={single ? 'contain' : 'cover'})
-        if tile.more > 0
-          fragment
-            div(aria-hidden={true} className='absolute inset-0 grid place-items-center bg-black/55 text-xl font-semibold text-white tabular-nums') #{`+${tile.more}`}
-            span(className='sr-only') #{`and ${tile.more} more`}
-
-props { media, expanded = false, href }: PostMediaGridProps
+props { media }: PostMediaGridProps
 
 setup
-  const layout = mediaGrid(media.length, expanded)
-  const single = expanded && media.length === 1
+  const multiple = media.length > 1
+  const carouselRef = useRef<HTMLDivElement | null>(null)
+  const [activeIndex, setActiveIndex, getActiveIndex] = useState(0)
+  const index = Math.min(activeIndex, media.length - 1)
+  const activeImage = media[index]
 
-if layout.tiles.length > 0
-  if href
-    Link(href={href} className='mt-3 block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label={media.length === 1 ? 'Open image' : `Open all ${media.length} images`})
-      Tiles(media={media} layout={layout} single={single})
-  else
-    div(className='mt-3')
-      Tiles(media={media} layout={layout} single={single})
+  useLayoutEffect(() => {
+    const carousel = carouselRef.current
+    if (multiple && carousel !== null) return attachElementSmoothScroll(carousel, 'horizontal')
+  }, [multiple])
+
+  const move = (offset: number) => {
+    const next = Math.min(getActiveIndex(), media.length - 1) + offset
+    if (media[next] !== undefined) setActiveIndex(next)
+  }
+
+if activeImage !== undefined
+  Dialog.Root
+    div(
+      ~ ref={carouselRef}
+      ~ role={multiple ? 'group' : undefined}
+      ~ aria-label={multiple ? 'Post photos' : undefined}
+      ~ tabIndex={multiple ? 0 : undefined}
+      ~ className={['mt-3', multiple && CAROUSEL_CLASS]}
+      ~ )
+      each image, position in media key image.assetId
+        div(className={[TILE_CLASS, multiple && 'shrink-0 snap-start']})
+          Dialog.Trigger(
+            ~ aria-label={`View image ${position + 1} of ${media.length}`}
+            ~ disabled={image.url === null}
+            ~ onClick={() => setActiveIndex(position)}
+            ~ className={TRIGGER_CLASS}
+            ~ )
+            PostImage(url={image.url} alt={`Image ${position + 1} of ${media.length}`})
+    ImageViewer(src={activeImage.url} alt={`Image ${index + 1}`} index={index} total={media.length} onMove={move})

@@ -1,5 +1,5 @@
 module
-  import type { PostView } from '../../../convex/posts/types'
+  import type { PostView } from '@@/convex/posts/types'
 
   export interface PostVideoProps {
     /** A video post (the card shown, so a repost's original). */

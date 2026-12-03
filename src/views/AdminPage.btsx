@@ -11,6 +11,7 @@ import { ADMIN_TABS, adminPath, adminTab, isStaff } from '@/lib/admin/console'
 import { useQuery } from '@/lib/convex/hooks'
 import { useRoute } from '@/lib/router'
 import { useSession } from '@/stores/session'
+import Carousel from "../components/posts/Carousel.btsx";
 
 setup
   const { me } = useSession()
@@ -65,3 +66,4 @@ else
             AdminConfiguration
           else
             p(className='text-sm text-muted-foreground') Administrator access is required to manage configuration.
+    Carousel

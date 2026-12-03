@@ -14,6 +14,61 @@ function stopSmoothing(scroll: Lenis): void {
   scroll.start()
 }
 
+/** Smooth wheel gestures along a scroll area's own axis. */
+export function attachElementSmoothScroll(wrapper: HTMLElement, orientation: 'horizontal' | 'vertical'): () => void {
+  let frame: number | undefined
+  const tick = (time: number) => {
+    if (scroll.prefersReducedMotion) stopSmoothing(scroll)
+    scroll.raf(time)
+    frame = scroll.isSmooth ? requestAnimationFrame(tick) : undefined
+  }
+
+  const scroll = new Lenis({
+    wrapper,
+    orientation,
+    gestureOrientation: orientation,
+    lerp: 0.18,
+    autoResize: false,
+    // Loading content can change the scroll range without resizing the wrapper.
+    naiveDimensions: true,
+    overscroll: false,
+    virtualScroll: (gesture) => {
+      const { event } = gesture
+      if (event.type !== 'wheel' || event.defaultPrevented || !event.cancelable || event.ctrlKey || scroll.prefersReducedMotion) return false
+      if (event.shiftKey && gesture.deltaX === 0) {
+        gesture.deltaX = gesture.deltaY
+        gesture.deltaY = 0
+      }
+      const horizontalGesture = Math.abs(gesture.deltaX) > Math.abs(gesture.deltaY)
+      if (horizontalGesture !== (orientation === 'horizontal') || scroll.limit <= 0) return false
+      if (frame === undefined) {
+        scroll.raf(performance.now())
+        frame = requestAnimationFrame(tick)
+      }
+      return true
+    },
+  })
+
+  const stop = () => stopSmoothing(scroll)
+  wrapper.addEventListener('pointerdown', stop)
+  wrapper.addEventListener('keydown', stop)
+
+  return () => {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    wrapper.removeEventListener('pointerdown', stop)
+    wrapper.removeEventListener('keydown', stop)
+    scroll.destroy()
+  }
+}
+
+/** Keep list anchoring and jumps instant, even if a wheel gesture was in progress. */
+export function jumpElementTo(element: HTMLElement, top: number): void {
+  const scroll = Lenis.get(element)
+  if (scroll) stopSmoothing(scroll)
+  element.scrollTop = top
+  scroll?.resize()
+}
+
 /** Drive wheel scroll on the document without changing the feed's scroll root. */
 export function usePageSmoothScroll(enabled = true): void {
   useLayoutEffect(() => {

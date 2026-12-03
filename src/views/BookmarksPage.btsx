@@ -14,6 +14,7 @@ import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { usePaginatedQuery } from '@/lib/convex/hooks'
 import { listView } from '@/lib/listView'
+import { usePageSmoothScroll } from '@/lib/pageScroll'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 
 // /bookmarks — posts you saved, newest saved first (`bookmarks.list`), loading more as you
@@ -21,6 +22,7 @@ import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 // can come back short or empty while more follow: the empty state waits for the last page.
 // Un-saving a post here takes it off the list.
 setup
+  usePageSmoothScroll()
   const posts = usePaginatedQuery(api.bookmarks.list, {}, { initialNumItems: PAGE_SIZE })
   const sentinelRef = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
   const view = listView(posts.status, posts.results.length)

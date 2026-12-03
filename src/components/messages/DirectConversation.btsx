@@ -28,6 +28,7 @@ import { useMutation, usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
 import {Icon} from '@/lib/icons'
 import { isAtBottom } from '@/lib/live/chat'
 import { MESSAGES_INBOX_PATH } from '@/lib/messages/paths'
+import { attachElementSmoothScroll, jumpElementTo } from '@/lib/pageScroll'
 import { profilePath } from '@/lib/profile/paths'
 
 props { peerFromUrl }: DirectConversationProps
@@ -55,6 +56,12 @@ setup
   const olderAnchor = useRef<{ element: HTMLElement; top: number } | null>(null)
   const unread = thread?.unread ?? false
   const threadLoaded = thread !== undefined
+  const hasThread = thread != null
+
+  useLayoutEffect(() => {
+    const list = log.current
+    if (hasThread && list !== null) return attachElementSmoothScroll(list, 'vertical')
+  }, [hasThread])
 
   useEffect(() => {
     if (threadLoaded) title.current?.focus({ preventScroll: true })
@@ -62,7 +69,7 @@ setup
 
   const scrollToLatest = () => {
     followingLatest.current = true
-    if (log.current !== null) log.current.scrollTop = log.current.scrollHeight
+    if (log.current !== null) jumpElementTo(log.current, log.current.scrollHeight)
     setShowLatest(false)
   }
 
@@ -79,9 +86,9 @@ setup
     const anchor = olderAnchor.current
     if (anchor !== null && oldest !== anchor.element.dataset.message) {
       olderAnchor.current = null
-      if (list.contains(anchor.element)) list.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
+      if (list.contains(anchor.element)) jumpElementTo(list, list.scrollTop + anchor.element.getBoundingClientRect().top - anchor.top)
     } else if (followingLatest.current) {
-      list.scrollTop = list.scrollHeight
+      jumpElementTo(list, list.scrollHeight)
     }
   }, [latest, oldest])
 

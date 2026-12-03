@@ -9,11 +9,11 @@ module
   const PHOTO_DOWNLOAD_CLASS = 'absolute right-2 bottom-2 grid size-6.5 place-items-center rounded-full bg-black/20 text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-white'
   const PHOTO_FALLBACK_CLASS = 'absolute inset-0 flex w-full min-w-0 items-center justify-center gap-2 bg-surface-2 px-2.5 py-1.5 text-start text-foreground outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
   const FILE_DOWNLOAD_CLASS = 'flex w-full min-w-0 items-center gap-2 rounded-xl border border-current/20 px-2.5 py-1.5 text-start outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
-  const VIEWER_BUTTON_CLASS = 'grid size-9 shrink-0 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-35'
 
 import { useCallback, useEffect, useId, useRef, useState } from 'octane'
 import { Dialog } from '@octanejs/base-ui/dialog'
 import { Icon } from '@/lib/icons'
+import ImageViewer, { IMAGE_VIEWER_BUTTON_CLASS } from '@/components/ui/ImageViewer.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import { downloadMessageFile, fetchMessageImage, formatMessageFileSize } from '@/lib/messages/attachments'
 import { mediaGrid } from '@/lib/posts/mediaGrid'
@@ -109,54 +109,6 @@ component PhotoTile
         if preview !== undefined
           AttachmentDownload(file={file} className={PHOTO_DOWNLOAD_CLASS} iconOnly={true})
 
-component ImageViewer
-  props { file, preview, index, total, onMove }: {
-    ~ file: MessageAttachment
-    ~ preview: string | null | undefined
-    ~ index: number
-    ~ total: number
-    ~ onMove: (offset: number) => void
-    ~ }
-
-  setup
-    const closeButton = useRef<HTMLButtonElement | null>(null)
-    const handleKey = (event: KeyboardEvent) => {
-      if (total < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-      event.preventDefault()
-      onMove(event.key === 'ArrowLeft' ? -1 : 1)
-    }
-
-  Dialog.Portal
-    Dialog.Backdrop(className='fixed inset-0 z-50 bg-black/85')
-    Dialog.Popup(
-      ~ initialFocus={closeButton}
-      ~ onKeyDown={handleKey}
-      ~ className='fixed inset-0 z-50 m-auto flex h-dvh w-full max-w-7xl flex-col overflow-hidden bg-neutral-950 text-white outline-none md:h-[min(90dvh,56rem)] md:w-[calc(100%-3rem)] md:rounded-xl md:border md:border-white/15'
-      ~ )
-      Dialog.Title(className='sr-only') Image viewer
-      div(className='flex shrink-0 items-center gap-2 border-b border-white/10 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4')
-        div(className='min-w-0 flex-1')
-          p(dir='auto' className='truncate text-xs font-medium' title={file.name}) #{file.size}
-          if total > 1
-            p(role='status' className='text-xs text-white/70') #{`${index + 1} of ${total}`}
-        AttachmentDownload(file={file} className={VIEWER_BUTTON_CLASS} iconOnly={true})
-        Dialog.Close(ref={closeButton} aria-label='Close image viewer' className={VIEWER_BUTTON_CLASS})
-          Icon(name='close' size={21})
-      div(className='relative grid min-h-0 flex-1 place-items-center mb-[env(safe-area-inset-bottom)]')
-        if preview === undefined
-          Spinner(label='Loading image' size={23} className='text-white/70')
-        elseif preview === null
-          p(role='status' className='px-14 text-center text-sm text-white/70') This image couldn’t load.
-        else
-          img(src={preview} alt={file.name} draggable={false} className='absolute inset-0 size-full object-contain')
-        if total > 1
-          fragment
-            button(type='button' aria-label='Previous image' aria-disabled={index === 0} onClick={() => onMove(-1)} className={`${VIEWER_BUTTON_CLASS} absolute left-2 sm:left-4`})
-              Icon(name='arrow-right' size={21} className='rotate-180')
-            button(type='button' aria-label='Next image' aria-disabled={index === total - 1} onClick={() => onMove(1)} className={`${VIEWER_BUTTON_CLASS} absolute right-2 sm:right-4`})
-              Icon(name='arrow-right' size={21})
-
 props { files, caption }: MessageAttachmentsProps
 
 setup
@@ -227,7 +179,15 @@ div(className={['flex min-w-0 max-w-full flex-col', multiplePhotos ? 'w-[min(21r
             ~ onLoad={loadPhoto}
             ~ onError={markPhotoFailed}
             ~ )
-      ImageViewer(file={activePhoto} preview={previews[activePhoto.url]} index={activeIndex} total={photos.length} onMove={(offset) => selectPhoto(getActiveIndex() + offset)})
+      ImageViewer(
+        ~ src={previews[activePhoto.url]}
+        ~ alt={activePhoto.name}
+        ~ details={activePhoto.size}
+        ~ index={activeIndex}
+        ~ total={photos.length}
+        ~ onMove={(offset) => selectPhoto(getActiveIndex() + offset)}
+        ~ )
+        AttachmentDownload(file={activePhoto} className={IMAGE_VIEWER_BUTTON_CLASS} iconOnly={true})
   if documents.length > 0 || caption
     div(className={['flex min-w-0 flex-col gap-2', photos.length > 0 && 'px-3.5 py-2']})
       if documents.length > 0

@@ -1,5 +1,5 @@
 module
-  import type { StreamType } from '../../../convex/live/types'
+  import type { StreamType } from '@@/convex/live/types'
   import type { MuxPlayerTokens } from '@/lib/live/muxPlayer'
 
   export interface MuxPlayerProps {

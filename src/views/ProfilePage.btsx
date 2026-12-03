@@ -14,6 +14,7 @@ import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { signInPath } from '@/lib/auth/guard'
 import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { usePageSmoothScroll } from '@/lib/pageScroll'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useRoute } from '@/lib/router'
 import { profileTitle } from '@/lib/routeTitle'
@@ -30,6 +31,7 @@ import { useSession } from '@/stores/session'
 // its header to everyone and its content to the owner and followers
 // (`canViewContent`).
 setup
+  usePageSmoothScroll()
   const { path, params } = useRoute()
   const username = params.username ?? ''
   const { status, me } = useSession()

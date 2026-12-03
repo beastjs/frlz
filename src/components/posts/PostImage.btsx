@@ -2,18 +2,16 @@ module
   export interface PostImageProps {
     url: string | null
     alt: string
-    /** `cover` fills its tile; `contain` shows the whole image (a single image on the post page). */
-    fit?: 'cover' | 'contain'
   }
 
   // Fades in once loaded (200 ms, ease-out) instead of popping in line by line.
   // Opacity only, so reduced motion keeps it.
-  const IMG_CLASS = 'opacity-0 transition-opacity duration-200 ease-out data-[loaded]:opacity-100'
+  const IMG_CLASS = 'block h-auto w-auto max-h-[60dvh] max-w-full aspect-auto object-contain opacity-0 transition-opacity duration-200 ease-out data-[loaded]:opacity-100'
 
 import { useState } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
 
-props { url, alt, fit = 'cover' }: PostImageProps
+props { url, alt }: PostImageProps
 
 setup
   const [loaded, setLoaded] = useState(false)
@@ -28,8 +26,8 @@ if url && !failed
     ~ onLoad={() => setLoaded(true)}
     ~ onError={() => setFailed(true)}
     ~ data-loaded={loaded || undefined}
-    ~ className={[IMG_CLASS, fit === 'cover' ? 'w-full h-fit object-cover aspect-auto' : 'mx-auto max-h-[80vh] w-full object-contain']}
+    ~ className={IMG_CLASS}
     ~ )
 else
-  div(role='img' aria-label={alt} className='grid w-full min-h-40 place-items-center text-muted-foreground')
+  span(role='img' aria-label={alt} className='grid min-h-40 w-40 max-w-full place-items-center text-muted-foreground')
     Icon(name='image' size={22})

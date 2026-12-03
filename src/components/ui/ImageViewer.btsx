@@ -1,0 +1,69 @@
+module
+  import type { OctaneNode } from 'octane'
+
+  export interface ImageViewerProps {
+    src: string | null | undefined
+    alt: string
+    details?: string | number
+    children?: OctaneNode
+    index: number
+    total: number
+    onMove: (offset: number) => void
+  }
+
+  export const IMAGE_VIEWER_BUTTON_CLASS = 'grid size-9 shrink-0 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-35'
+
+import { useRef, useState } from 'octane'
+import { Dialog } from '@octanejs/base-ui/dialog'
+import { Icon } from '@/lib/icons'
+import Spinner from './Spinner.btsx'
+
+component ViewerImage
+  props { src, alt }: Pick<ImageViewerProps, 'src' | 'alt'>
+
+  setup
+    const [failedSource, setFailedSource] = useState<string | null>(null)
+
+  if src === undefined
+    Spinner(label='Loading image' size={23} className='text-white/70')
+  elseif src === null || src === failedSource
+    p(role='status' className='px-14 text-center text-sm text-white/70') This image couldn’t load.
+  else
+    img(src={src} alt={alt} draggable={false} onError={() => setFailedSource(src)} className='absolute inset-0 size-full object-contain')
+
+props { src, alt, details, children, index, total, onMove }: ImageViewerProps
+
+setup
+  const closeButton = useRef<HTMLButtonElement | null>(null)
+  const handleKey = (event: KeyboardEvent) => {
+    if (total < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    onMove(event.key === 'ArrowLeft' ? -1 : 1)
+  }
+
+Dialog.Portal
+  Dialog.Backdrop(className='fixed inset-0 z-50 bg-black/85')
+  Dialog.Popup(
+    ~ initialFocus={closeButton}
+    ~ onKeyDown={handleKey}
+    ~ className='fixed inset-0 z-50 m-auto flex h-dvh w-full max-w-7xl flex-col overflow-hidden bg-neutral-950 text-white outline-none md:h-[min(90dvh,56rem)] md:w-[calc(100%-3rem)] md:rounded-xl md:border md:border-white/15'
+    ~ )
+    Dialog.Title(className='sr-only') Image viewer
+    div(className='flex shrink-0 items-center gap-2 border-b border-white/10 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4')
+      div(className='min-w-0 flex-1')
+        if details !== undefined
+          p(dir='auto' className='truncate text-xs font-medium' title={alt}) #{details}
+        if total > 1
+          p(role='status' className='text-xs text-white/70') #{`${index + 1} of ${total}`}
+      | #{children}
+      Dialog.Close(ref={closeButton} aria-label='Close image viewer' className={IMAGE_VIEWER_BUTTON_CLASS})
+        Icon(name='close' size={21})
+    div(className='relative grid min-h-0 flex-1 place-items-center mb-[env(safe-area-inset-bottom)]')
+      ViewerImage(src={src} alt={alt})
+      if total > 1
+        fragment
+          button(type='button' aria-label='Previous image' aria-disabled={index === 0} onClick={() => onMove(-1)} className={`${IMAGE_VIEWER_BUTTON_CLASS} absolute left-2 sm:left-4`})
+            Icon(name='arrow-right' size={21} className='rotate-180')
+          button(type='button' aria-label='Next image' aria-disabled={index === total - 1} onClick={() => onMove(1)} className={`${IMAGE_VIEWER_BUTTON_CLASS} absolute right-2 sm:right-4`})
+            Icon(name='arrow-right' size={21})

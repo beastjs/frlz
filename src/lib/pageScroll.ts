@@ -15,6 +15,12 @@ function stopSmoothing(scroll: Lenis): void {
   scroll.start()
 }
 
+/** Let an explicit scroll action take over from a wheel gesture. */
+export function stopElementSmoothScroll(element: HTMLElement): void {
+  const scroll = Lenis.get(element)
+  if (scroll) stopSmoothing(scroll)
+}
+
 /** Smooth wheel gestures along a scroll area's own axis. */
 export function attachElementSmoothScroll(wrapper: HTMLElement, orientation: 'horizontal' | 'vertical'): () => void {
   let frame: number | undefined

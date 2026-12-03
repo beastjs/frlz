@@ -7,18 +7,33 @@ module
   }
 
   const CAROUSEL_CLASS = 'group/post-photos flex w-full min-w-0 snap-x snap-proximity items-start gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-safe:[&.lenis]:snap-none data-[dragging]:snap-none data-[dragging]:cursor-grabbing data-[dragging]:select-none'
-  const TILE_CLASS = 'w-fit max-w-[min(100%,530px)] overflow-hidden rounded-md border border-border bg-sunken'
-  const SCROLL_TILE_CLASS = 'shrink-0 snap-start group-data-[centered]/post-photos:snap-center group-data-[centered]/post-photos:first:ms-(--post-photos-start) group-data-[centered]/post-photos:last:me-(--post-photos-end)'
+  const TILE_CLASS = 'w-fit overflow-hidden rounded-md border border-border bg-sunken'
+  const SINGLE_TILE_CLASS = 'max-w-[min(100%,530px)]'
+  // Leave 24 px on each side of a centered photo so its neighbor shows past the 4 px gap.
+  const SCROLL_TILE_CLASS = 'max-w-[min(530px,calc(100%_-_3rem))] shrink-0 snap-start last:me-[var(--post-photos-end,1rem)] group-data-[centered]/post-photos:snap-center group-data-[centered]/post-photos:first:ms-(--post-photos-start)'
   const TRIGGER_CLASS = 'relative block w-full cursor-zoom-in outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none'
+  const ARROW_CLASS = 'pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 opacity-0 pointer-fine:group-hover/photo-controls:pointer-events-auto pointer-fine:group-hover/photo-controls:opacity-100 group-has-[:focus-visible]/photo-controls:pointer-events-auto group-has-[:focus-visible]/photo-controls:opacity-100'
   const SWIPE_COMMIT_PX = 16
+  const SCROLL_EPSILON = 1
 
-  function snapAfterDrag(carousel: HTMLElement, distance: number, scrolled: number) {
-    const width = carousel.clientWidth
-    const center = carousel.getBoundingClientRect().left + carousel.clientLeft + width / 2
-    const photos = Array.from(carousel.children, (element) => {
+  function availableDirections(carousel: HTMLElement) {
+    const position = Math.abs(carousel.scrollLeft)
+    return {
+      previous: position > SCROLL_EPSILON,
+      next: carousel.scrollWidth - carousel.clientWidth - position > SCROLL_EPSILON,
+    }
+  }
+
+  function measurePhotos(carousel: HTMLElement) {
+    const center = carousel.getBoundingClientRect().left + carousel.clientLeft + carousel.clientWidth / 2
+    return Array.from(carousel.children, (element) => {
       const { left, width } = element.getBoundingClientRect()
       return { element, left, width, offset: left + width / 2 - center }
     })
+  }
+
+  function snapAfterDrag(carousel: HTMLElement, distance: number, scrolled: number) {
+    const photos = measurePhotos(carousel)
     const first = photos[0]
     const last = photos.at(-1)
     if (first === undefined || last === undefined) return
@@ -29,28 +44,36 @@ module
     const end = closest(0)
     const direction = Math.sign(distance) * Math.sign(last.offset - first.offset)
     // A short, deliberate swipe advances even when the starting photo is still closest.
-    const target = start === end && Math.abs(distance) >= SWIPE_COMMIT_PX
-      ? photos[start + direction] ?? photos[end]
-      : photos[end]
+    const index = start === end && Math.abs(distance) >= SWIPE_COMMIT_PX && photos[start + direction] !== undefined
+      ? start + direction
+      : end
+    centerPhoto(carousel, photos, index)
+  }
+
+  function centerPhoto(carousel: HTMLElement, photos: ReturnType<typeof measurePhotos>, index: number) {
+    const width = carousel.clientWidth
+    const target = photos[index]
 
     // Give the end photos enough track to reach the center. Compensate for the margin
-    // change before scrolling so the first snap starts from exactly where the drag ended.
-    const startSpace = Math.max(0, (width - first.width) / 2)
-    const endSpace = Math.max(0, (width - last.width) / 2)
+    // change before scrolling so the snap starts from the same visual position.
+    const startSpace = Math.max(0, (width - photos[0].width) / 2)
+    const endSpace = Math.max(0, (width - photos[photos.length - 1].width) / 2)
     carousel.style.setProperty('--post-photos-start', `${startSpace}px`)
     carousel.style.setProperty('--post-photos-end', `${endSpace}px`)
     carousel.setAttribute('data-centered', '')
     const shift = target.element.getBoundingClientRect().left - target.left
+    const left = carousel.scrollLeft + shift + target.offset
     if (shift !== 0) carousel.scrollBy({ left: shift, behavior: 'instant' })
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    carousel.scrollBy({ left: target.offset, behavior: reduceMotion ? 'instant' : 'smooth' })
+    carousel.scrollTo({ left, behavior: reduceMotion ? 'instant' : 'smooth' })
   }
 
 import { useLayoutEffect, useRef, useState } from 'octane'
 import { Dialog } from '@octanejs/base-ui/dialog'
-import ImageViewer from '@/components/ui/ImageViewer.btsx'
-import { attachElementSmoothScroll, attachMouseDragScroll } from '@/lib/pageScroll'
+import ImageViewer, { IMAGE_VIEWER_BUTTON_CLASS } from '@/components/ui/ImageViewer.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { attachElementSmoothScroll, attachMouseDragScroll, stopElementSmoothScroll } from '@/lib/pageScroll'
 import PostImage from './PostImage.btsx'
 
 props { media, prioritizeFirst = false }: PostMediaGridProps
@@ -58,6 +81,11 @@ props { media, prioritizeFirst = false }: PostMediaGridProps
 setup
   const multiple = media.length > 1
   const carouselRef = useRef<HTMLDivElement | null>(null)
+  const previousArrow = useRef<HTMLButtonElement | null>(null)
+  const nextArrow = useRef<HTMLButtonElement | null>(null)
+  const arrowTarget = useRef<Element | null>(null)
+  const [canPrevious, setCanPrevious] = useState(false)
+  const [canNext, setCanNext] = useState(false)
   const [activeIndex, setActiveIndex, getActiveIndex] = useState(0)
   const index = Math.min(activeIndex, media.length - 1)
   const activeImage = media[index]
@@ -70,11 +98,62 @@ setup
     return () => {
       detachMouseDrag()
       detachSmoothScroll()
+      arrowTarget.current = null
       carousel.removeAttribute('data-centered')
       carousel.style.removeProperty('--post-photos-start')
       carousel.style.removeProperty('--post-photos-end')
     }
   }, [multiple])
+
+  const syncArrows = () => {
+    const carousel = carouselRef.current
+    if (carousel === null) return
+    const { previous, next } = availableDirections(carousel)
+    const target = arrowTarget.current
+    if (target !== null) {
+      const { left, width } = target.getBoundingClientRect()
+      const center = carousel.getBoundingClientRect().left + carousel.clientLeft + carousel.clientWidth / 2
+      if (Math.abs(left + width / 2 - center) <= SCROLL_EPSILON) arrowTarget.current = null
+    }
+    if ((!previous && previousArrow.current?.matches(':focus')) || (!next && nextArrow.current?.matches(':focus'))) {
+      carousel.focus({ preventScroll: true })
+    }
+    setCanPrevious(previous)
+    setCanNext(next)
+  }
+
+  useLayoutEffect(() => {
+    const carousel = carouselRef.current
+    if (!multiple || carousel === null) return
+    syncArrows()
+    const sizes = new ResizeObserver(syncArrows)
+    sizes.observe(carousel)
+    for (const tile of carousel.children) sizes.observe(tile)
+    return () => sizes.disconnect()
+  }, [media, multiple])
+
+  const clearArrowTarget = () => { arrowTarget.current = null }
+  const scrollWithArrow = (direction: -1 | 1) => {
+    const carousel = carouselRef.current
+    if (carousel === null) return
+    stopElementSmoothScroll(carousel)
+    const photos = measurePhotos(carousel)
+    if (photos.length < 2) return
+    const order = Math.sign(photos[photos.length - 1].offset - photos[0].offset)
+    let active = photos.findIndex(({ element }) => element === arrowTarget.current)
+    const { previous, next } = availableDirections(carousel)
+    if (active === -1 && !previous) active = 0
+    if (active === -1 && !next) active = photos.length - 1
+    const index = active !== -1
+      ? active + direction
+      : direction === 1
+        ? photos.findIndex(({ offset }) => offset * order > SCROLL_EPSILON)
+        : photos.findLastIndex(({ offset }) => offset * order < -SCROLL_EPSILON)
+    const target = photos[index]
+    if (target === undefined) return
+    arrowTarget.current = target.element
+    centerPhoto(carousel, photos, index)
+  }
 
   const move = (offset: number) => {
     const next = Math.min(getActiveIndex(), media.length - 1) + offset
@@ -83,20 +162,31 @@ setup
 
 if activeImage !== undefined
   Dialog.Root
-    div(
-      ~ ref={carouselRef}
-      ~ role={multiple ? 'group' : undefined}
-      ~ aria-label={multiple ? 'Post photos' : undefined}
-      ~ tabIndex={multiple ? 0 : undefined}
-      ~ className={['mt-3', multiple && CAROUSEL_CLASS]}
-      ~ )
-      each image, position in media key image.assetId
-        div(className={[TILE_CLASS, multiple && SCROLL_TILE_CLASS]})
-          Dialog.Trigger(
-            ~ aria-label={`View image ${position + 1} of ${media.length}`}
-            ~ disabled={image.url === null}
-            ~ onClick={() => setActiveIndex(position)}
-            ~ className={[TRIGGER_CLASS, multiple && 'group-data-[dragging]/post-photos:cursor-grabbing']}
-            ~ )
-            PostImage(url={image.url} alt={`Image ${position + 1} of ${media.length}`} priority={prioritizeFirst && position === 0})
+    div(className={['mt-3', multiple && 'group/photo-controls relative']})
+      div(
+        ~ ref={carouselRef}
+        ~ role={multiple ? 'group' : undefined}
+        ~ aria-label={multiple ? 'Post photos' : undefined}
+        ~ tabIndex={multiple ? 0 : undefined}
+        ~ className={multiple ? CAROUSEL_CLASS : undefined}
+        ~ onScroll={multiple ? syncArrows : undefined}
+        ~ onPointerDown={multiple ? clearArrowTarget : undefined}
+        ~ onWheel={multiple ? clearArrowTarget : undefined}
+        ~ onKeyDown={multiple ? clearArrowTarget : undefined}
+        ~ )
+        each image, position in media key image.assetId
+          div(className={[TILE_CLASS, multiple ? SCROLL_TILE_CLASS : SINGLE_TILE_CLASS]})
+            Dialog.Trigger(
+              ~ aria-label={`View image ${position + 1} of ${media.length}`}
+              ~ disabled={image.url === null}
+              ~ onClick={() => setActiveIndex(position)}
+              ~ className={[TRIGGER_CLASS, multiple && 'group-data-[dragging]/post-photos:cursor-grabbing']}
+              ~ )
+              PostImage(url={image.url} alt={`Image ${position + 1} of ${media.length}`} priority={prioritizeFirst && position === 0})
+      if multiple && canPrevious
+        button(ref={previousArrow} type='button' aria-label='Previous photo' onClick={() => scrollWithArrow(-1)} className={[IMAGE_VIEWER_BUTTON_CLASS, ARROW_CLASS, 'start-2 sm:start-4']})
+          Icon(name='arrow-right' size={21} className='rotate-180 rtl:rotate-0')
+      if multiple && canNext
+        button(ref={nextArrow} type='button' aria-label='Next photo' onClick={() => scrollWithArrow(1)} className={[IMAGE_VIEWER_BUTTON_CLASS, ARROW_CLASS, 'end-2 sm:end-4']})
+          Icon(name='arrow-right' size={21} className='rtl:rotate-180')
     ImageViewer(src={activeImage.url} alt={`Image ${index + 1}`} index={index} total={media.length} onMove={move})

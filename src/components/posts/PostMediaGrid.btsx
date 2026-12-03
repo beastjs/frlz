@@ -1,19 +1,56 @@
 module
-  import type { PostMediaView } from '../../../convex/posts/types'
+  import type { PostMediaView } from '@@/convex/posts/types'
 
   export interface PostMediaGridProps {
     media: PostMediaView[]
     prioritizeFirst?: boolean
   }
 
-  const CAROUSEL_CLASS = 'flex w-full min-w-0 snap-x snap-proximity items-start gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-safe:[&.lenis]:snap-none'
+  const CAROUSEL_CLASS = 'group/post-photos flex w-full min-w-0 snap-x snap-proximity items-start gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-safe:[&.lenis]:snap-none data-[dragging]:snap-none data-[dragging]:cursor-grabbing data-[dragging]:select-none'
   const TILE_CLASS = 'w-fit max-w-[min(100%,530px)] overflow-hidden rounded-md border border-border bg-sunken'
+  const SCROLL_TILE_CLASS = 'shrink-0 snap-start group-data-[centered]/post-photos:snap-center group-data-[centered]/post-photos:first:ms-(--post-photos-start) group-data-[centered]/post-photos:last:me-(--post-photos-end)'
   const TRIGGER_CLASS = 'relative block w-full cursor-zoom-in outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none'
+  const SWIPE_COMMIT_PX = 16
+
+  function snapAfterDrag(carousel: HTMLElement, distance: number, scrolled: number) {
+    const width = carousel.clientWidth
+    const center = carousel.getBoundingClientRect().left + carousel.clientLeft + width / 2
+    const photos = Array.from(carousel.children, (element) => {
+      const { left, width } = element.getBoundingClientRect()
+      return { element, left, width, offset: left + width / 2 - center }
+    })
+    const first = photos[0]
+    const last = photos.at(-1)
+    if (first === undefined || last === undefined) return
+
+    const closest = (offset: number) => photos.reduce((best, photo, index) =>
+      Math.abs(photo.offset - offset) < Math.abs(photos[best].offset - offset) ? index : best, 0)
+    const start = closest(-scrolled)
+    const end = closest(0)
+    const direction = Math.sign(distance) * Math.sign(last.offset - first.offset)
+    // A short, deliberate swipe advances even when the starting photo is still closest.
+    const target = start === end && Math.abs(distance) >= SWIPE_COMMIT_PX
+      ? photos[start + direction] ?? photos[end]
+      : photos[end]
+
+    // Give the end photos enough track to reach the center. Compensate for the margin
+    // change before scrolling so the first snap starts from exactly where the drag ended.
+    const startSpace = Math.max(0, (width - first.width) / 2)
+    const endSpace = Math.max(0, (width - last.width) / 2)
+    carousel.style.setProperty('--post-photos-start', `${startSpace}px`)
+    carousel.style.setProperty('--post-photos-end', `${endSpace}px`)
+    carousel.setAttribute('data-centered', '')
+    const shift = target.element.getBoundingClientRect().left - target.left
+    if (shift !== 0) carousel.scrollBy({ left: shift, behavior: 'instant' })
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    carousel.scrollBy({ left: target.offset, behavior: reduceMotion ? 'instant' : 'smooth' })
+  }
 
 import { useLayoutEffect, useRef, useState } from 'octane'
 import { Dialog } from '@octanejs/base-ui/dialog'
 import ImageViewer from '@/components/ui/ImageViewer.btsx'
-import { attachElementSmoothScroll } from '@/lib/pageScroll'
+import { attachElementSmoothScroll, attachMouseDragScroll } from '@/lib/pageScroll'
 import PostImage from './PostImage.btsx'
 
 props { media, prioritizeFirst = false }: PostMediaGridProps
@@ -27,7 +64,16 @@ setup
 
   useLayoutEffect(() => {
     const carousel = carouselRef.current
-    if (multiple && carousel !== null) return attachElementSmoothScroll(carousel, 'horizontal')
+    if (!multiple || carousel === null) return
+    const detachSmoothScroll = attachElementSmoothScroll(carousel, 'horizontal')
+    const detachMouseDrag = attachMouseDragScroll(carousel, (distance, scrolled) => snapAfterDrag(carousel, distance, scrolled))
+    return () => {
+      detachMouseDrag()
+      detachSmoothScroll()
+      carousel.removeAttribute('data-centered')
+      carousel.style.removeProperty('--post-photos-start')
+      carousel.style.removeProperty('--post-photos-end')
+    }
   }, [multiple])
 
   const move = (offset: number) => {
@@ -45,12 +91,12 @@ if activeImage !== undefined
       ~ className={['mt-3', multiple && CAROUSEL_CLASS]}
       ~ )
       each image, position in media key image.assetId
-        div(className={[TILE_CLASS, multiple && 'shrink-0 snap-start']})
+        div(className={[TILE_CLASS, multiple && SCROLL_TILE_CLASS]})
           Dialog.Trigger(
             ~ aria-label={`View image ${position + 1} of ${media.length}`}
             ~ disabled={image.url === null}
             ~ onClick={() => setActiveIndex(position)}
-            ~ className={TRIGGER_CLASS}
+            ~ className={[TRIGGER_CLASS, multiple && 'group-data-[dragging]/post-photos:cursor-grabbing']}
             ~ )
             PostImage(url={image.url} alt={`Image ${position + 1} of ${media.length}`} priority={prioritizeFirst && position === 0})
     ImageViewer(src={activeImage.url} alt={`Image ${index + 1}`} index={index} total={media.length} onMove={move})

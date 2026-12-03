@@ -11,7 +11,7 @@ module
     onMove: (offset: number) => void
   }
 
-  export const IMAGE_VIEWER_BUTTON_CLASS = 'grid size-9 shrink-0 place-items-center rounded-full bg-black/65 text-white outline-none hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-35'
+  export const IMAGE_VIEWER_BUTTON_CLASS = 'grid size-9 shrink-0 place-items-center rounded-full bg-muted-narrow text-white outline-none hover:bg-narrow focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-35'
 
 import { useRef, useState } from 'octane'
 import { Dialog } from '@octanejs/base-ui/dialog'

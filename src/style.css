@@ -96,6 +96,8 @@
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-narrow: var(--narrow);
+  --color-muted-narrow: var(--muted-narrow);
 }
 
 :root {
@@ -139,6 +141,8 @@
   --sidebar-ring: oklch(0.708 0 0);
   --line: oklch(0.88 0 0);
   --accent: oklch(0.603 0.218 257.42);
+  --muted-narrow: oklch(0.1884 0.0128 248.51 / 75%);
+  --narrow: oklch(0.2898 0.0102 242.04 / 75%);
   /* The one accent: live states and primary actions share it. oklch(0.535 0.195 256.24)*/
   --live: var(--accent);
   --focus: oklch(0.839 0.12 73.67);
@@ -193,6 +197,8 @@
   --sidebar-ring: oklch(0.556 0 0);
   --line: oklch(0.3052 0 0);
   --accent: oklch(0.686 0.17 253.16);
+  --muted-narrow: oklch(0.1884 0.0128 248.51 / 75%);
+  --narrow: oklch(0.2898 0.0102 242.04 / 75%);
   /*oklch(0.7 0.16 256.24)*/
   --focus: oklch(0.856 0.16 133.26);
   --destructive-foreground: oklch(0.145 0 0);

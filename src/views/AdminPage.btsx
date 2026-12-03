@@ -34,7 +34,7 @@ if !allowed
     h2(className='font-semibold') Staff access required
     Link(href='/' className='mt-3 inline-block text-sm text-accent underline') Return to Home
 else
-  fragment
+  div(className='relative')
     nav(aria-label='Admin sections' className='flex flex-wrap border-b border-border px-2 sm:px-4')
       each item in ADMIN_TABS key item.id
         if item.id !== 'configuration' || admin
@@ -66,4 +66,3 @@ else
             AdminConfiguration
           else
             p(className='text-sm text-muted-foreground') Administrator access is required to manage configuration.
-    Carousel

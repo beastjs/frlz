@@ -3,6 +3,7 @@ import { useLayoutEffect } from 'octane'
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+const MOUSE_DRAG_THRESHOLD = 5
 
 function pageScroll(): Lenis | undefined {
   return Lenis.get(document.documentElement)
@@ -58,6 +59,84 @@ export function attachElementSmoothScroll(wrapper: HTMLElement, orientation: 'ho
     wrapper.removeEventListener('pointerdown', stop)
     wrapper.removeEventListener('keydown', stop)
     scroll.destroy()
+  }
+}
+
+/** Drag a horizontal scroller with the primary mouse button while keeping clicks on its contents. */
+export function attachMouseDragScroll(wrapper: HTMLElement, onDragEnd: (distance: number, scrolled: number) => void): () => void {
+  let endDrag: VoidFunction | undefined
+  let suppressClick = false
+
+  const start = (event: PointerEvent) => {
+    if (endDrag !== undefined) return
+    suppressClick = false
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.defaultPrevented) return
+    if (wrapper.scrollWidth <= wrapper.clientWidth) return
+    if (event.target === wrapper && event.offsetY >= wrapper.clientHeight) return
+
+    const { pointerId, clientX } = event
+    // A second drag takes over from the current position if a smooth snap is in progress.
+    wrapper.scrollTo({ left: wrapper.scrollLeft, behavior: 'instant' })
+    let startLeft: number | undefined
+    let distance = 0
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    const finish = (settle: boolean) => {
+      controller.abort()
+      endDrag = undefined
+      // Keep native snap points disabled while calculating and starting the settle.
+      if (settle && startLeft !== undefined) onDragEnd(distance, wrapper.scrollLeft - startLeft)
+      wrapper.removeAttribute('data-dragging')
+      if (wrapper.hasPointerCapture(pointerId)) wrapper.releasePointerCapture(pointerId)
+    }
+    const endPointer = (event: PointerEvent) => {
+      if (event.pointerId === pointerId) finish(true)
+    }
+    const move = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return
+      if ((event.buttons & 1) === 0) {
+        finish(true)
+        return
+      }
+      distance = clientX - event.clientX
+      if (startLeft === undefined) {
+        if (Math.abs(distance) < MOUSE_DRAG_THRESHOLD) return
+        startLeft = wrapper.scrollLeft
+        suppressClick = true
+        wrapper.setPointerCapture(pointerId)
+        wrapper.setAttribute('data-dragging', '')
+      }
+      event.preventDefault()
+      wrapper.scrollLeft = startLeft + distance
+    }
+
+    endDrag = () => finish(false)
+    window.addEventListener('pointermove', move, options)
+    window.addEventListener('pointerup', endPointer, options)
+    window.addEventListener('pointercancel', endPointer, options)
+    window.addEventListener('blur', () => finish(true), options)
+    wrapper.addEventListener('lostpointercapture', endPointer, options)
+  }
+
+  const preventImageDrag = (event: DragEvent) => {
+    if (endDrag !== undefined) event.preventDefault()
+  }
+  const click = (event: MouseEvent) => {
+    // Capture the trailing click before either the photo trigger or its enclosing post sees it.
+    if (!suppressClick || event.detail === 0) return
+    suppressClick = false
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  wrapper.addEventListener('pointerdown', start)
+  wrapper.addEventListener('dragstart', preventImageDrag)
+  wrapper.addEventListener('click', click, true)
+  return () => {
+    endDrag?.()
+    wrapper.removeEventListener('pointerdown', start)
+    wrapper.removeEventListener('dragstart', preventImageDrag)
+    wrapper.removeEventListener('click', click, true)
   }
 }
 

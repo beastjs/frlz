@@ -49,13 +49,13 @@ setup
     }
   }, [selectedPeer, inboxOnly, inbox])
 
-section(className='flex h-[calc(100dvh-3.5rem-var(--bottom-nav-height))] min-h-[20rem] flex-col md:h-dvh')
+section(className='flex min-h-0 flex-1 flex-col')
   PageHeader(title='Messages')
     Link(href={searchPath('', 'people')} className={buttonClass('ghost', 'sm', 'gap-2')})
       Icon(name='search' size={16})
       | Find people
   div(className='flex min-h-0 flex-1')
-    section(aria-label='Inbox' className={['min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:w-[300px] md:flex-none md:border-r md:border-border lg:w-[340px]', selectedPeer !== null && 'hidden md:block']})
+    section(aria-label='Inbox' className={['relative min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 md:w-[300px] md:flex-none md:border-r md:border-border lg:w-[340px]', selectedPeer !== null && 'hidden md:block']})
       if inbox.status === 'loading'
         div(className='grid min-h-32 place-items-center text-muted-foreground')
           Spinner(label='Loading conversations')

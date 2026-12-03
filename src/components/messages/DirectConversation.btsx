@@ -138,7 +138,8 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
   else
     fragment
       div(className='relative flex min-h-0 flex-1 flex-col')
-        div(ref={log} onScroll={trackScroll} tabIndex={0} aria-label='Message history' data-message-history='' className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-6')
+        // Position visually hidden labels inside this scroller so they stay within its bounds.
+        div(ref={log} onScroll={trackScroll} tabIndex={0} aria-label='Message history' data-message-history='' className='relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-6')
           if conversationId !== null && history.status === 'loading'
             div(className='grid min-h-28 place-items-center text-muted-foreground')
               Spinner(label='Loading messages')
@@ -180,7 +181,7 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
             Button(variant='secondary' size='sm' className='pointer-events-auto shadow' onClick={() => { scrollToLatest(); log.current?.focus({ preventScroll: true }) }})
               Icon(name='arrow-down' size={15})
               | #{unread ? 'Unread messages' : 'Latest messages'}
-      div(className='shrink-0 border-t border-border px-3 py-3 sm:px-4')
+      div(className='min-h-0 overflow-y-auto overscroll-contain border-t border-border px-3 py-3 sm:px-4')
         if thread.canSend
           DirectMessageComposer(peerId={thread.peer.userId} onSent={scrollToLatest})
         else

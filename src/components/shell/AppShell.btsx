@@ -4,6 +4,8 @@ module
   export interface AppShellProps {
     children?: OctaneNode
     wide?: boolean
+    /** Keep the shell within the viewport for pages with their own scroll panes. */
+    fitViewport?: boolean
   }
 
   // 40 px to the eye; the ::after hit area reaches 44 px (it meets its neighbour's in the 4 px gap).
@@ -24,15 +26,15 @@ import { HOME, TOP_BAR_ITEMS, isActive, scrollTopIfActive } from './nav'
 
 // Three columns from 1024 px (nav | main | discovery), two from 768 px (no discovery),
 // one below 768 px with an app bar on top and the bottom nav.
-props { children, wide = false }: AppShellProps
+props { children, wide = false, fitViewport = false }: AppShellProps
 
 setup
   const [composerOpen, setComposerOpen] = useState(false)
   const { path } = useRoute()
   const openComposer = () => setComposerOpen(true)
 
-div(className='min-h-dvh bg-background text-foreground')
-  header(className='grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-4 md:hidden')
+div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-col overflow-clip' : 'min-h-dvh']})
+  header(className='grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-4 md:hidden')
 
     div(className='justify-self-start')
       UserMenu(placement='bar')
@@ -44,9 +46,9 @@ div(className='min-h-dvh bg-background text-foreground')
         Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-current={isActive(item, path) ? 'page' : undefined})
           NavItemContent(item={item} size={20} labelClassName='sr-only')
       // Phones have no NavRail: the account menu (or Sign in) lives here.
-  div(className='flex w-full justify-center')
-    NavRail(onCreate={openComposer})
-    main(className={['min-w-0 flex-1 pb-(--bottom-nav-height) md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]']})
+  div(className={['flex w-full justify-center', fitViewport && 'min-h-0 flex-1']})
+    NavRail(onCreate={openComposer} scrollable={fitViewport})
+    main(className={['min-w-0 flex-1 pb-(--bottom-nav-height) md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]', fitViewport && 'flex min-h-0 flex-col']})
       | #{children}
     if !wide
       DiscoveryRail

@@ -181,8 +181,8 @@ setup
   }
 
 div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col gap-2'})
-  if shape !== 'avatar'
-    p(id={ids.label} className='text-sm font-medium') #{label}
+  // if shape !== 'avatar'
+  //   p(id={ids.label} className='text-sm font-medium') #{label}
   div(
     ~ ref={zoneRef}
     ~ aria-hidden={true}
@@ -210,8 +210,8 @@ div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col g
         div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${phase.progress})` }})
   div(className={['flex min-w-0 flex-col gap-1.5', shape !== 'avatar' ? 'mt-1' : '']})
     if shape === 'avatar'
-      p(id={ids.label} className='text-sm font-medium') #{label}
-    div(className='flex items-center gap-3')
+      // p(id={ids.label} className='text-sm font-medium') #{label}
+    div(className='flex items-center gap-5 space-y-4')
       Button(
         ~ variant='secondary'
         ~ size='sm'
@@ -219,7 +219,8 @@ div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col g
         ~ pending={uploading}
         ~ aria-describedby={phase.kind === 'error' ? `${ids.hint} ${ids.error}` : ids.hint}
         ~ )
-        | #{currentUrl || preview ? `Change ${noun}` : `Upload ${noun}`}
+        Icon(name='pencil' className='size-3.5')
+        span #{currentUrl || preview ? `edit ${noun}` : `upload ${noun}`}
       if uploading
         span(
           ~ role='progressbar'
@@ -230,7 +231,7 @@ div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col g
           ~ aria-valuetext={percent === 0 ? 'Preparing image' : undefined}
           ~ className='text-xs tabular-nums text-muted-foreground'
           ~ ) #{percent === 0 ? 'Preparing…' : `${percent}%`}
-    p(id={ids.hint} className='text-xs text-muted-foreground') JPG, PNG, WebP or GIF, up to 10 MB.
+    p(id={ids.hint} className='hidden text-xs text-muted-foreground') JPG, PNG, WebP or GIF, up to 10 MB.
     if phase.kind === 'error'
       p(id={ids.error} role='alert' className='text-xs text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{phase.message}
     input(

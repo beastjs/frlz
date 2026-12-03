@@ -23,6 +23,7 @@ setup
   const { status, me } = useSession()
   const username = me?.profile?.username ?? null
   const Page = route?.page ?? NotFoundPage
+  const showMessages = route?.path === MESSAGES_PATH
   const blocked = guardBlocksPage(route, status)
   const [routeFocus] = useState(() => createRouteFocus(path))
   const titleOverride = usePageTitleOverride()
@@ -51,7 +52,7 @@ setup
     if (target !== null) navigate(target, { replace: true })
   }, [path, route, status, username])
 
-AppShell(wide={route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH || route?.path === MESSAGES_PATH})
+AppShell(wide={showMessages || route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH} fitViewport={showMessages})
   if status === 'error'
     SessionError
   elseif blocked

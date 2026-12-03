@@ -1,6 +1,7 @@
 module
   export interface NavRailProps {
     onCreate: VoidFunction
+    scrollable?: boolean
   }
 
   // Icon-only from 768 px, labelled from 1280 px. Hover and active are colour-only
@@ -18,13 +19,13 @@ import { GO_LIVE, HOME, RAIL_ITEMS, isActive, scrollTopIfActive, useNavItems } f
 import UserMenu from './UserMenu.btsx'
 import Logo from "./Logo.btsx";
 
-props { onCreate }: NavRailProps
+props { onCreate, scrollable = false }: NavRailProps
 
 setup
   const { path } = useRoute()
   const railItems = useNavItems(RAIL_ITEMS)
 
-aside(className='sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col items-center px-3 py-4 md:flex xl:w-[248px] xl:items-stretch')
+aside(className={['sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col items-center px-3 py-4 md:flex xl:w-[248px] xl:items-stretch', scrollable && 'overflow-x-hidden overflow-y-auto overscroll-contain']})
   Logo(onClick={() => scrollTopIfActive(HOME, path)})
   nav(className='flex flex-col gap-1' aria-label='Primary')
     each item in railItems key item.path

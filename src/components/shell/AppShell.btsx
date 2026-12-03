@@ -1,37 +1,63 @@
 module
-  import type { OctaneNode } from 'octane'
+  import type { ComponentBody, OctaneNode } from 'octane'
+  import type { ComponentLoader } from '@/lib/componentLoader'
 
   export interface AppShellProps {
     children?: OctaneNode
     wide?: boolean
+    rightRail?: ComponentLoader<ComponentBody>
     /** Keep the shell within the viewport for pages with their own scroll panes. */
     fitViewport?: boolean
   }
 
   // 40 px to the eye; the ::after hit area reaches 44 px (it meets its neighbour's in the 4 px gap).
   const ICON_LINK_CLASS = 'relative grid size-10 place-items-center rounded-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:text-foreground after:absolute after:-inset-0.5'
+  const composer = componentLoader(() => import('@/components/posts/Composer.btsx'))
+  const discovery = componentLoader(() => import('./DiscoveryRail.btsx'))
 
-import { useState } from 'octane'
-import Composer from '@/components/posts/Composer.btsx'
+import { use, useState } from 'octane'
+import brandLogo from '@/assets/super-crush.svg'
+import RouteError from '@/components/app/RouteError.btsx'
 import ReportDialog from '@/components/moderation/ReportDialog.btsx'
 import NavItemContent from '@/components/notifications/NavItemContent.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Toaster from '@/components/ui/Toast.btsx'
+import { componentLoader } from '@/lib/componentLoader'
 import { useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
 import BottomNav from './BottomNav.btsx'
-import DiscoveryRail from './DiscoveryRail.btsx'
+import { useDesktopRail } from './desktopRail'
 import NavRail from './NavRail.btsx'
 import UserMenu from './UserMenu.btsx'
 import { HOME, TOP_BAR_ITEMS, isActive, scrollTopIfActive } from './nav'
 
+component RailContent
+  props { loader }: { loader: ComponentLoader<ComponentBody> }
+  setup const Rail = loader.loaded() ?? use(loader.load())
+  Rail
+
 // Three columns from 1024 px (nav | main | discovery), two from 768 px (no discovery),
 // one below 768 px with an app bar on top and the bottom nav.
-props { children, wide = false, fitViewport = false }: AppShellProps
+props { children, wide = false, fitViewport = false, rightRail }: AppShellProps
 
 setup
   const [composerOpen, setComposerOpen] = useState(false)
+  const [Composer, setComposer] = useState(composer.loaded)
   const { path } = useRoute()
-  const openComposer = () => setComposerOpen(true)
+  const desktopRail = useDesktopRail()
+  const openComposer = async () => {
+    if (Composer === undefined) {
+      try {
+        const component = await composer.load()
+        setComposer(() => component)
+      } catch {
+        composer.retry()
+        toast.failure("Couldn't open the composer", 'Try again.')
+        return
+      }
+    }
+    setComposerOpen(true)
+  }
 
 div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-col overflow-clip' : 'min-h-dvh']})
   header(className='grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-4 md:hidden')
@@ -39,7 +65,7 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
     div(className='justify-self-start')
       UserMenu(placement='bar')
     Link(href='/' onClick={() => scrollTopIfActive(HOME, path)} className='flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label='Super Crush home')
-      img(src='/super-crush.svg' className='h-12 dark:invert' aria-hidden={true})
+      img(src={brandLogo} className='h-12 dark:invert' alt='' loading='lazy' decoding='async')
     nav(className='flex items-center gap-1 justify-self-end' aria-label='Shortcuts')
       each item in TOP_BAR_ITEMS key item.path
         // The label is visually hidden; for Notifications it carries the unread count.
@@ -51,8 +77,24 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
     main(className={['min-w-0 flex-1 pb-(--bottom-nav-height) md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]', fitViewport && 'flex min-h-0 flex-col']})
       | #{children}
     if !wide
-      DiscoveryRail
+      if rightRail
+        aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col pl-4 pr-2 lg:flex')
+          try
+            RailContent(loader={rightRail})
+          pending
+            div(aria-busy={true})
+          catch error, reset
+            RouteError(error={error} reset={() => { rightRail.retry(); reset() }})
+      elseif desktopRail
+        try
+          RailContent(loader={discovery})
+        pending
+          div(className='w-[344px] shrink-0' aria-busy={true})
+        catch error, reset
+          aside(className='w-[344px] shrink-0')
+            RouteError(error={error} reset={() => { discovery.retry(); reset() }})
   BottomNav(onCreate={openComposer})
-  Composer(open={composerOpen} onOpenChange={setComposerOpen})
+  if Composer
+    Composer(open={composerOpen} onOpenChange={setComposerOpen})
   ReportDialog
   Toaster

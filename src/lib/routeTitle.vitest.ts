@@ -1,9 +1,10 @@
+import { componentLoader } from "./componentLoader";
 import { describe, expect, test } from "vitest";
 import type { RouteDef } from "./router";
 import { pageTitle, postTitle, profileTitle } from "./routeTitle";
 
 describe("pageTitle", () => {
-  const page = () => {};
+  const page = componentLoader(async () => ({ default: () => {} }));
   const home: RouteDef = { path: "/", page, auth: "required", title: "Home" };
   const explore: RouteDef = { path: "/explore", page, auth: "optional", title: "Explore" };
 

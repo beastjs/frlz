@@ -1,11 +1,19 @@
-import { useEffect, useState } from 'octane'
+module
+  import type { RouteDef } from './lib/router'
+  import type { RouteFocus } from './lib/routeFocus'
+
+  const inbox = componentLoader(() => import('./components/messages/MessageInbox.btsx'))
+
+import { use, useEffect, useState } from 'octane'
 import RouteError from './components/app/RouteError.btsx'
 import SessionError from './components/app/SessionError.btsx'
 import AppShell from './components/shell/AppShell.btsx'
+import { useDesktopRail } from './components/shell/desktopRail'
 import Spinner from './components/ui/Spinner.btsx'
 import NotFoundPage from './views/NotFoundPage.btsx'
 import { ADMIN_PATH } from './lib/admin/console'
 import { guardBlocksPage, guardRedirect } from './lib/auth/guard'
+import { componentLoader } from './lib/componentLoader'
 import { CREATOR_ANALYTICS_PATH } from './lib/live/creatorPaths'
 import { MESSAGES_PATH } from './lib/messages/paths'
 import { navigate, useRoute } from './lib/router'
@@ -13,6 +21,22 @@ import { createRouteFocus } from './lib/routeFocus'
 import { usePageTitleOverride } from './lib/pageTitle'
 import { pageTitle } from './lib/routeTitle'
 import { useSession } from './stores/session'
+
+component PageLoading
+  // Skip the spinner flash on a quick session check or chunk load.
+  div(className='grid min-h-[50dvh] place-items-center text-muted-foreground opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+    Spinner(size={20} label='Loading')
+
+component RouteContent
+  props { path, route, focus }: { path: string; route: RouteDef | null; focus: RouteFocus }
+  setup
+    const Page = route === null ? NotFoundPage : route.page.loaded() ?? use(route.page.load())
+
+    // The heading exists after the route chunk and its view have committed.
+    useEffect(() => {
+      if (focus.shown(path)) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+    }, [path, focus])
+  Page
 
 // The route outlet: whichever page matches the URL, or the 404 page, behind the sign-in
 // guard (each route's `auth` flag in src/routes.ts). A page that throws while rendering
@@ -22,9 +46,10 @@ setup
   const { path, route } = useRoute()
   const { status, me } = useSession()
   const username = me?.profile?.username ?? null
-  const Page = route?.page ?? NotFoundPage
   const showMessages = route?.path === MESSAGES_PATH
   const blocked = guardBlocksPage(route, status)
+  const desktopRail = useDesktopRail()
+  const rightRail = showMessages && desktopRail && !blocked && status !== 'error' ? inbox : undefined
   const [routeFocus] = useState(() => createRouteFocus(path))
   const titleOverride = usePageTitleOverride()
 
@@ -33,13 +58,6 @@ setup
   useEffect(() => {
     document.title = titleOverride ?? pageTitle(route)
   }, [route, titleOverride])
-
-  // After an in-app navigation (not the first load, nor a guard redirect during it),
-  // focus moves to the new page's h1 (PageHeader, tabIndex -1) so screen readers
-  // announce it. preventScroll keeps the position navigate() or back/forward just set.
-  useEffect(() => {
-    if (routeFocus.shown(path)) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
-  }, [path, route])
 
   // Signed out on a `required` route → /login?next=…; signed in on /login or /register →
   // `next`; no username yet → /onboarding; username claimed while on /onboarding → your
@@ -52,18 +70,18 @@ setup
     if (target !== null) navigate(target, { replace: true })
   }, [path, route, status, username])
 
-AppShell(wide={showMessages || route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH} fitViewport={showMessages})
+AppShell(wide={route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH} fitViewport={showMessages} rightRail={rightRail})
   if status === 'error'
     SessionError
   elseif blocked
-    // Fades in only after 300 ms, so a quick session check shows nothing at all.
-    div(className='grid min-h-[50dvh] place-items-center text-muted-foreground opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
-      Spinner(size={20} label='Loading')
+    PageLoading
   else
     fragment
       if me?.user.status === 'suspended'
         p(role='status' className='border-b border-border bg-surface px-4 py-3 text-sm text-muted-foreground') Your account is suspended. You can still browse.
       try
-        Page
+        RouteContent(key={route?.path ?? path} path={path} route={route} focus={routeFocus})
+      pending
+        PageLoading
       catch error, reset
-        RouteError(error={error} reset={reset})
+        RouteError(error={error} reset={() => { route?.page.retry(); reset() }})

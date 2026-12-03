@@ -1,8 +1,7 @@
 // Cloudflare R2 through the @convex-dev/r2 component. Credentials come from the
 // deployment's R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.
 // URLs are signed locally (no request to R2). Signed URLs expire, so queries never
-// return one: they return the stable /img/<assetId> route (media/serve.ts), which signs
-// a fresh read URL on every request.
+// return one: they return the stable /img/<assetId> route (media/serve.ts).
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { R2 } from "@convex-dev/r2";
@@ -43,11 +42,12 @@ export async function signImageUpload(key: string, contentType: ImageContentType
   );
 }
 
-/** A short-lived GET URL for `key`. */
-export async function signImageRead(key: string): Promise<string> {
+/** A short-lived GET URL for `key`. A fixed signing time lets the browser reuse the same URL. */
+export async function signImageRead(key: string, signingDate?: Date): Promise<string> {
   const { client, config } = r2();
   return await getSignedUrl(client, new GetObjectCommand({ Bucket: config.bucket, Key: key }), {
     expiresIn: READ_URL_TTL_S,
+    signingDate,
   });
 }
 

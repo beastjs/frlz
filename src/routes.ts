@@ -1,6 +1,7 @@
 // The route table. First match wins; an unmatched path renders NotFoundPage (see App.btsx).
 // `auth` is read by the sign-in guard (Task 3). `nav` gives a route a navigation item;
 // the shell decides where each item appears (src/components/shell/nav.ts).
+import { componentLoader } from '@/lib/componentLoader'
 import { ADMIN_PATH } from '@/lib/admin/console'
 import { EXPLORE_PATH } from '@/lib/discovery'
 import { FOLLOWERS_ROUTE, FOLLOWING_ROUTE, REQUESTS_PATH } from '@/lib/graph/follow'
@@ -19,38 +20,39 @@ import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
 import { ACCOUNT_SETTINGS_PATH } from '@/lib/settings/paths'
-import AccountSettingsPage from '@/views/AccountSettingsPage.btsx'
-import AdminPage from '@/views/AdminPage.btsx'
-import BlockedSettingsPage from '@/views/BlockedSettingsPage.btsx'
-import BookmarksPage from '@/views/BookmarksPage.btsx'
-import CategoryPage from '@/views/CategoryPage.btsx'
-import CreatorAnalyticsPage from '@/views/CreatorAnalyticsPage.btsx'
-import CreatorContentPage from '@/views/CreatorContentPage.btsx'
-import CreatorOnboardingPage from '@/views/CreatorOnboardingPage.btsx'
-import CreatorPage from '@/views/CreatorPage.btsx'
-import CreatorSubscriptionsPage from '@/views/CreatorSubscriptionsPage.btsx'
-import ExplorePage from '@/views/ExplorePage.btsx'
-import FollowRequestsPage from '@/views/FollowRequestsPage.btsx'
-import FollowsPage from '@/views/FollowsPage.btsx'
-import GoLivePage from '@/views/GoLivePage.btsx'
-import HashtagPage from '@/views/HashtagPage.btsx'
-import HomePage from '@/views/HomePage.btsx'
-import LivePage from '@/views/LivePage.btsx'
-import LiveViewerPage from '@/views/LiveViewerPage.btsx'
-import LoginPage from '@/views/LoginPage.btsx'
-import MembershipPage from '@/views/MembershipPage.btsx'
-import MessagesPage from '@/views/MessagesPage.btsx'
-import NotificationSettingsPage from '@/views/NotificationSettingsPage.btsx'
-import NotificationsPage from '@/views/NotificationsPage.btsx'
-import OnboardingPage from '@/views/OnboardingPage.btsx'
-import PostPage from '@/views/PostPage.btsx'
-import PrivacySettingsPage from '@/views/PrivacySettingsPage.btsx'
-import ProfilePage from '@/views/ProfilePage.btsx'
-import ProfileSettingsPage from '@/views/ProfileSettingsPage.btsx'
-import RegisterPage from '@/views/RegisterPage.btsx'
-import SearchPage from '@/views/SearchPage.btsx'
-import SettingsPage from '@/views/SettingsPage.btsx'
-import SubscriptionsPage from '@/views/SubscriptionsPage.btsx'
+
+const AccountSettingsPage = componentLoader(() => import('@/views/AccountSettingsPage.btsx'))
+const AdminPage = componentLoader(() => import('@/views/AdminPage.btsx'))
+const BlockedSettingsPage = componentLoader(() => import('@/views/BlockedSettingsPage.btsx'))
+const BookmarksPage = componentLoader(() => import('@/views/BookmarksPage.btsx'))
+const CategoryPage = componentLoader(() => import('@/views/CategoryPage.btsx'))
+const CreatorAnalyticsPage = componentLoader(() => import('@/views/CreatorAnalyticsPage.btsx'))
+const CreatorContentPage = componentLoader(() => import('@/views/CreatorContentPage.btsx'))
+const CreatorOnboardingPage = componentLoader(() => import('@/views/CreatorOnboardingPage.btsx'))
+const CreatorPage = componentLoader(() => import('@/views/CreatorPage.btsx'))
+const CreatorSubscriptionsPage = componentLoader(() => import('@/views/CreatorSubscriptionsPage.btsx'))
+const ExplorePage = componentLoader(() => import('@/views/ExplorePage.btsx'))
+const FollowRequestsPage = componentLoader(() => import('@/views/FollowRequestsPage.btsx'))
+const FollowsPage = componentLoader(() => import('@/views/FollowsPage.btsx'))
+const GoLivePage = componentLoader(() => import('@/views/GoLivePage.btsx'))
+const HashtagPage = componentLoader(() => import('@/views/HashtagPage.btsx'))
+const HomePage = componentLoader(() => import('@/views/HomePage.btsx'))
+const LivePage = componentLoader(() => import('@/views/LivePage.btsx'))
+const LiveViewerPage = componentLoader(() => import('@/views/LiveViewerPage.btsx'))
+const LoginPage = componentLoader(() => import('@/views/LoginPage.btsx'))
+const MembershipPage = componentLoader(() => import('@/views/MembershipPage.btsx'))
+const MessagesPage = componentLoader(() => import('@/views/MessagesPage.btsx'))
+const NotificationSettingsPage = componentLoader(() => import('@/views/NotificationSettingsPage.btsx'))
+const NotificationsPage = componentLoader(() => import('@/views/NotificationsPage.btsx'))
+const OnboardingPage = componentLoader(() => import('@/views/OnboardingPage.btsx'))
+const PostPage = componentLoader(() => import('@/views/PostPage.btsx'))
+const PrivacySettingsPage = componentLoader(() => import('@/views/PrivacySettingsPage.btsx'))
+const ProfilePage = componentLoader(() => import('@/views/ProfilePage.btsx'))
+const ProfileSettingsPage = componentLoader(() => import('@/views/ProfileSettingsPage.btsx'))
+const RegisterPage = componentLoader(() => import('@/views/RegisterPage.btsx'))
+const SearchPage = componentLoader(() => import('@/views/SearchPage.btsx'))
+const SettingsPage = componentLoader(() => import('@/views/SettingsPage.btsx'))
+const SubscriptionsPage = componentLoader(() => import('@/views/SubscriptionsPage.btsx'))
 
 export const routes: readonly RouteDef[] = [
   { path: '/', page: HomePage, title: 'Home', auth: 'required', nav: { label: 'Home', icon: 'home' } },

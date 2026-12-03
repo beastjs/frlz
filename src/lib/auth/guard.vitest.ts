@@ -1,8 +1,9 @@
+import { componentLoader } from '../componentLoader'
 import { describe, expect, test } from 'vitest'
 import type { RouteDef } from '../router'
 import { guardBlocksPage, guardRedirect, safeNext, signInPath } from './guard'
 
-const page = (() => null) as unknown as RouteDef['page']
+const page = componentLoader(async () => ({ default: () => {} }))
 const settings: RouteDef = { path: '/settings', page, title: 'Settings', auth: 'required' }
 const explore: RouteDef = { path: '/explore', page, title: 'Explore', auth: 'optional' }
 const login: RouteDef = { path: '/login', page, title: 'Sign in', auth: 'optional' }

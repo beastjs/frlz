@@ -5,6 +5,8 @@ module
     post: PostView
     /** The post page: larger text, every image, and the full date below. */
     expanded?: boolean
+    /** Position in a feed's initial batch. The first four get a staggered entrance. */
+    initialPosition?: number
     /** After the author deletes it (the post page leaves for the profile). */
     onDeleted?: () => void
     /** The post page's comment button: moves to the comment box. */
@@ -18,6 +20,8 @@ module
   // The "Ana reposted" line: its icon sits in the avatar's column, so the name lines up
   // with the card's text below.
   const REPOST_LINE_CLASS = 'flex items-center gap-1.5 px-4 pt-2.5 text-[13px] leading-5 text-muted-foreground hover:text-foreground/80'
+  const ENTRY_DELAYS = ['delay-0', 'delay-50', 'delay-90', 'delay-120'] as const
+  const ENTRY_CLASS = 'transition-[opacity,translate] duration-160 ease-out starting:opacity-80 motion-safe:starting:translate-y-1 focus-within:transition-none'
 
 import { useState } from 'octane'
 import { Menu } from '@octanejs/base-ui/menu'
@@ -27,7 +31,7 @@ import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
 import Link from '@/components/ui/Link.btsx'
-import { LEAVING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
+import { FOLDING_ROW_CLASS, LEAVING_ROW_CLASS, MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
 import { useNow } from '@/lib/clock'
 import { useMutation } from '@/lib/convex/hooks'
 import { postPath } from '@/lib/posts/paths'
@@ -58,10 +62,11 @@ import ReactionBar from './ReactionBar.btsx'
 // the original. When the original can no longer be shown (deleted, no longer public, a
 // block: the server never says which) it reads "Post unavailable"; your own such repost
 // can be removed from there.
-props { post, expanded = false, onDeleted, onComment }: PostCardProps
+props { post, expanded = false, initialPosition, onDeleted, onComment }: PostCardProps
 
 setup
   const now = useNow()
+  const entryDelay = initialPosition === undefined ? undefined : ENTRY_DELAYS[initialPosition]
   const { me } = useSession()
   const [editing, setEditing] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -126,8 +131,8 @@ setup
     }
   }
 
-div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
-  div(className='min-h-0 overflow-hidden')
+div(className={initialPosition === undefined ? LEAVING_ROW_CLASS : FOLDING_ROW_CLASS} data-leaving={leaving || undefined})
+  div(className={['min-h-0 overflow-hidden', entryDelay && ENTRY_CLASS, entryDelay]})
     div(className={expanded ? undefined : 'border-b border-border'})
       if isRepost
         p(className={REPOST_LINE_CLASS})
@@ -191,7 +196,7 @@ div(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
               PostVideo(post={card} onDelete={() => setConfirmingDelete(true)})
             elseif card.media.length > 0
               div(className={card.media.length > 1 ? '-me-4' : undefined})
-                PostMediaGrid(media={card.media})
+                PostMediaGrid(media={card.media} prioritizeFirst={expanded})
             if expanded
               p(className='mt-3 text-sm text-muted-foreground')
                 time(dateTime={datetime}) #{fullTime}

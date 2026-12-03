@@ -1,16 +1,4 @@
-module
-  // Match the rail's Tailwind lg breakpoint so hidden rails have no subscription.
-  const QUERY = '(min-width: 64rem)'
-  const visible = () => window.matchMedia(QUERY).matches
-  const hidden = () => false
-
-  function subscribeVisibility(onChange: () => void) {
-    const media = window.matchMedia(QUERY)
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }
-
-import { useState, useSyncExternalStore } from 'octane'
+import { useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
 import ViewerCount from '@/components/live/ViewerCount.btsx'
 import PersonResult from '@/components/search/PersonResult.btsx'
@@ -24,12 +12,13 @@ import { watchPath } from '@/lib/live/status'
 import { hashtagPath } from '@/lib/posts/paths'
 import { navigate, useRoute } from '@/lib/router'
 import { SEARCH_PATH, searchPath } from '@/lib/search/search'
+import { useDesktopRail } from './desktopRail'
 
 // Right-hand column, 1024 px and up. The search box opens /search on Enter.
 setup
   const { path } = useRoute()
   const [draft, setDraft] = useState('')
-  const showRail = useSyncExternalStore(subscribeVisibility, visible, hidden)
+  const showRail = useDesktopRail()
   const { value: trending, error: trendingError } = useQueryState(api.hashtags.trending, showRail ? {} : 'skip')
   const { value: live, error: liveError } = useQueryState(api.discovery.trendingLive, showRail ? {} : 'skip')
   const { value: creators, error: creatorsError } = useQueryState(api.discovery.recommendedCreators, showRail ? {} : 'skip')

@@ -29,12 +29,13 @@ test("production configuration requires deliberate, separate provider targets", 
 });
 
 test("CSP scopes the provider sources and keeps script evaluation restricted", () => {
-  const headers = productionHeaders(productionConfig(fixture));
+  const headers = productionHeaders(productionConfig(fixture), "// theme script");
   assert.match(headers, /Content-Security-Policy: default-src 'self'/);
   assert.match(headers, /frame-ancestors 'none'/);
   assert.match(headers, /connect-src [^;]*wss:\/\/release-fixture\.convex\.cloud/);
   assert.match(headers, /img-src [^;]*super-crush-media\.0123456789abcdef0123456789abcdef\.r2\.cloudflarestorage\.com/);
   assert.doesNotMatch(headers, /script-src [^;]*'unsafe-(?:eval|inline)'/);
+  assert.match(headers, /script-src [^;]*'sha256-[A-Za-z0-9+/]{43}='/);
 });
 
 test("asset check rejects server credential markers and old provider addresses", () => {

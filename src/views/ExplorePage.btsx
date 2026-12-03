@@ -6,7 +6,7 @@ module
 import { api } from '@@/convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
-import PostCard from '@/components/posts/PostCard.btsx'
+import PostFeedList from '@/components/posts/PostFeedList.btsx'
 import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
 import PersonResult from '@/components/search/PersonResult.btsx'
 import Link from '@/components/ui/Link.btsx'
@@ -47,10 +47,7 @@ switch tab
       elseif postView === 'empty'
         p(className={EMPTY_CLASS}) There are no recent public posts to show.
       else
-        ul
-          each post in posts.results key post.postId
-            li
-              PostCard(post={post})
+        PostFeedList(posts={posts.results} label='For you posts')
       div(ref={sentinel} className='flex min-h-16 items-center justify-center text-muted-foreground')
         if posts.status === 'loadingMore' && posts.results.length > 0
           Spinner(label='Loading more posts')

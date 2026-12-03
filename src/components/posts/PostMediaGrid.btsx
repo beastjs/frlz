@@ -3,6 +3,7 @@ module
 
   export interface PostMediaGridProps {
     media: PostMediaView[]
+    prioritizeFirst?: boolean
   }
 
   const CAROUSEL_CLASS = 'flex w-full min-w-0 snap-x snap-proximity items-start gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent motion-safe:[&.lenis]:snap-none'
@@ -15,7 +16,7 @@ import ImageViewer from '@/components/ui/ImageViewer.btsx'
 import { attachElementSmoothScroll } from '@/lib/pageScroll'
 import PostImage from './PostImage.btsx'
 
-props { media }: PostMediaGridProps
+props { media, prioritizeFirst = false }: PostMediaGridProps
 
 setup
   const multiple = media.length > 1
@@ -51,5 +52,5 @@ if activeImage !== undefined
             ~ onClick={() => setActiveIndex(position)}
             ~ className={TRIGGER_CLASS}
             ~ )
-            PostImage(url={image.url} alt={`Image ${position + 1} of ${media.length}`})
+            PostImage(url={image.url} alt={`Image ${position + 1} of ${media.length}`} priority={prioritizeFirst && position === 0})
     ImageViewer(src={activeImage.url} alt={`Image ${index + 1}`} index={index} total={media.length} onMove={move})

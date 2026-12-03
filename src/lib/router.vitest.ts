@@ -1,3 +1,4 @@
+import { componentLoader } from "./componentLoader";
 import { describe, expect, test } from "vitest";
 import { buildPath, createHistory, matchRoute, parseQuery, resolveLocation, resolveRoute, type BrowserLike, type RouteDef } from "./router";
 
@@ -46,7 +47,7 @@ describe("buildPath", () => {
 });
 
 describe("resolveRoute", () => {
-  const page = () => {};
+  const page = componentLoader(async () => ({ default: () => {} }));
   const routes: RouteDef[] = [
     { path: "/", page, title: "Home", auth: "required" },
     { path: "/u/:username", page, title: "Profile", auth: "optional" },
@@ -88,7 +89,7 @@ describe("parseQuery", () => {
 });
 
 describe("resolveLocation", () => {
-  const page = () => {};
+  const page = componentLoader(async () => ({ default: () => {} }));
   const routes: RouteDef[] = [{ path: "/search", page, title: "Search", auth: "optional" }];
 
   test("matches the path and reads the query string", () => {

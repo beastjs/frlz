@@ -1,0 +1,33 @@
+module
+  import type { PostView } from '@@/convex/posts/types'
+
+  interface PostFeedListProps {
+    posts: readonly PostView[]
+    label: string
+    /** The Following feed reads and focuses rows to preserve scroll position. */
+    listRef?: { current: HTMLUListElement | null }
+  }
+
+  const ROW_FOCUS_CLASS = 'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
+  const LIVE_ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
+
+import { useInitialValue } from 'octane'
+import PostCard from './PostCard.btsx'
+
+props { posts, label, listRef }: PostFeedListProps
+
+setup
+  // Capture the first rendered batch once. Live reordering and pagination leave those positions intact.
+  const initialPositions = useInitialValue(() => new Map(posts.map((post, index) => [post.postId, index])))
+  const anchored = listRef !== undefined
+
+ul(ref={listRef} tabIndex={anchored ? -1 : undefined} aria-label={label} className={anchored ? 'outline-none' : undefined})
+  each post in posts key post.postId
+    scope
+      setup const initialPosition = initialPositions.get(post.postId)
+      li(
+        ~ data-feed-row={anchored ? post.postId : undefined}
+        ~ tabIndex={anchored ? -1 : undefined}
+        ~ className={[anchored && ROW_FOCUS_CLASS, anchored && initialPosition === undefined && LIVE_ROW_CLASS]}
+        ~ )
+        PostCard(post={post} initialPosition={initialPosition})

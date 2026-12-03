@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
@@ -87,14 +88,15 @@ export function productionConfig(config, development = {}) {
   };
 }
 
-export function productionHeaders({ convexOrigin, convexSite, firebaseOrigin, r2Origin }) {
+export function productionHeaders({ convexOrigin, convexSite, firebaseOrigin, r2Origin }, themeScript) {
+  const themeHash = createHash("sha256").update(themeScript).digest("base64");
   const source = {
     "default-src": "'self'",
     "base-uri": "'self'",
     "object-src": "'none'",
     "frame-ancestors": "'none'",
     "form-action": "'self'",
-    "script-src": "'self' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+    "script-src": `'self' 'sha256-${themeHash}' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/`,
     // Mux Player injects shadow styles and app components use inline styles.
     "style-src": "'self' 'unsafe-inline'",
     "connect-src": [
@@ -163,7 +165,11 @@ function build() {
     });
     if (result.status !== 0) throw new Error("The production frontend build failed.");
     assertPublicBundle(output, development);
-    writeFileSync(join(output, "_headers"), productionHeaders(config));
+    const html = readFileSync(join(output, "index.html"), "utf8");
+    const themeScript = html.match(/<script id="theme-init">([\s\S]*?)<\/script>/)?.[1];
+    if (!themeScript) throw new Error("The production HTML is missing its inline theme script.");
+    const headerPath = join(output, "_headers");
+    writeFileSync(headerPath, productionHeaders(config, themeScript) + "\n" + readFileSync(headerPath, "utf8"));
     if (deploy || dryRun) {
       const worker = spawnSync(join(root, "node_modules/.bin/wrangler"), [
         "deploy", "--env", "production", "--assets", output,

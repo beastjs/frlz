@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'octane'
 
 declare global {
   interface Window {
-    // Initialized in the document head by public/theme.js.
+    // Initialized in the document head by theme-init.js.
     superCrushTheme: {
       isDark: () => boolean
       setDark: (dark: boolean) => void

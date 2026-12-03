@@ -3,6 +3,7 @@
 // helpers (matchRoute, buildPath, resolveRoute) run under any test environment.
 import { useMemo, useSyncExternalStore } from 'octane'
 import type { ComponentBody } from 'octane'
+import type { ComponentLoader } from './componentLoader'
 import type { IconName } from './icons/icons'
 import { jumpPageTo } from './pageScroll'
 
@@ -11,7 +12,7 @@ export type RouteAuth = 'required' | 'optional'
 export interface RouteDef {
   /** Pattern such as `/u/:username`. */
   path: string
-  page: ComponentBody
+  page: ComponentLoader<ComponentBody>
   /** The page's name: the browser tab reads "<title> · Super Crush" (see routeTitle.ts). */
   title: string
   /** Task 3's sign-in guard reads this. */
@@ -103,6 +104,16 @@ let routeTable: readonly RouteDef[] = []
 /** Called once at startup with the table from src/routes.ts. */
 export function registerRoutes(routes: readonly RouteDef[]): void {
   routeTable = routes
+}
+
+/** Load the page linked by this URL without mounting it or starting its queries. */
+export function prefetchRoute(href: string): void {
+  if (!href.startsWith('/') || href.startsWith('//')) return
+  const [pathname] = href.split(/[?#]/, 1)
+  if (pathname === window.location.pathname) return
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+  if (connection?.saveData || connection?.effectiveType?.endsWith('2g')) return
+  resolveRoute(routeTable, pathname).route?.page.preload()
 }
 
 /** The parts of `window` the history store uses (tests pass a stand-in). */

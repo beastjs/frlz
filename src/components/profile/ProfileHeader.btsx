@@ -48,7 +48,7 @@ setup
 section(aria-label='Profile')
   div(className='relative h-32 overflow-hidden bg-gradient-to-br from-surface-2 via-surface to-background sm:h-44')
     if profile.coverUrl
-      img(src={profile.coverUrl} alt='' className='size-full object-cover')
+      img(src={profile.coverUrl} alt='' decoding='async' fetchpriority='high' className='size-full object-cover')
   div(className='px-4')
     div(className='-mt-10 flex items-end justify-between gap-3 sm:-mt-12')
       if liveNow

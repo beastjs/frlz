@@ -236,6 +236,25 @@ describe('GET /img/<assetId>', () => {
     expect(location.searchParams.get('X-Amz-Expires')).toBe('3600')
   })
 
+  test('reuses the signed URL after the redirect cache expires, until the signing window rolls over', async () => {
+    const t = setup()
+    const { as } = await signUp(t, 'ana')
+    const assetId = await uploadImage(as)
+    const location = async () => (await t.fetch(`/img/${assetId}`)).headers.get('Location')
+    const now = vi.spyOn(Date, 'now')
+    try {
+      now.mockReturnValue(Date.parse('2026-12-03T00:01:00Z'))
+      const first = await location()
+      expect(first).not.toBeNull()
+      now.mockReturnValue(Date.parse('2026-12-03T00:07:00Z'))
+      expect(await location()).toBe(first)
+      now.mockReturnValue(Date.parse('2026-12-03T00:15:00Z'))
+      expect(await location()).not.toBe(first)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
   test('is 404 for a missing, pending or video asset, or a bad id', async () => {
     const t = setup()
     const { as, userId } = await signUp(t, 'ana')
@@ -256,6 +275,7 @@ describe('GET /img/<assetId>', () => {
       const response = await t.fetch(path, { method: 'GET' })
       expect(response.status, path).toBe(404)
       expect(response.headers.get('Location'), path).toBeNull()
+      expect(response.headers.get('Cache-Control'), path).toBe('no-store')
     }
   })
 })

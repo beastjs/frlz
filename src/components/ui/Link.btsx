@@ -16,11 +16,23 @@ module
 
   const isInAppPath = (href: string) => href.startsWith('/') && !href.startsWith('//')
 
-import { navigate } from '@/lib/router'
+import { navigate, prefetchRoute } from '@/lib/router'
 
 props { href, replace = false, className, title, onClick, 'aria-label': ariaLabel, 'aria-current': ariaCurrent, children }: LinkProps
 
 setup
+  const pointerEnter = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' || !isInAppPath(href)) return
+    const anchor = event.currentTarget as HTMLAnchorElement
+    window.setTimeout(() => {
+      if (anchor.getAttribute('href') === href && anchor.matches(':hover')) prefetchRoute(href)
+    }, 100)
+  }
+
+  const focus = (event: FocusEvent) => {
+    if ((event.currentTarget as HTMLAnchorElement).matches(':focus-visible')) prefetchRoute(href)
+  }
+
   // Plain left clicks navigate in place; modified clicks (new tab, new window,
   // download) and clicks a caller already handled keep the browser's behaviour.
   const handleClick = (event: MouseEvent) => {
@@ -32,5 +44,5 @@ setup
     navigate(href, { replace })
   }
 
-a(href={href} className={className} title={title} onClick={handleClick} aria-label={ariaLabel} aria-current={ariaCurrent})
+a(href={href} className={className} title={title} onClick={handleClick} onPointerEnter={pointerEnter} onFocus={focus} aria-label={ariaLabel} aria-current={ariaCurrent})
   | #{children}

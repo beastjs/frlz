@@ -182,7 +182,7 @@ elseif state === 'failed'
     if onDelete
       Button(variant='ghost' size='sm' onClick={onDelete}) Delete
 else
-  div(ref={boxRef} className={BOX_CLASS} style={{ aspectRatio: String(ratio) }})
+  div(ref={boxRef} className={BOX_CLASS} style={{ aspectRatio: ratio <= 0.8 ? String(ratio-0.235) : String(ratio) }})
     if tokens.value
       fragment
         div(className={['absolute inset-0', FADE_IN_CLASS]})

@@ -1,6 +1,9 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 import { vVisibility } from "../lib/validators";
+import { newsCategoryValidator } from "../news/categories";
+import { featuredEditionValidator } from "../news/feeds";
+import { featuredStoryValidator, headlineValidator } from "../news/headlines";
 
 export const discoveryTables = {
   categories: defineTable({
@@ -17,6 +20,23 @@ export const discoveryTables = {
     categoryId: v.optional(v.id("categories")),
     visibility: vVisibility,
   }).index("by_key", ["key"]),
+
+  news_settings: defineTable({
+    key: v.literal("news"),
+    categories: v.array(newsCategoryValidator),
+  }).index("by_key", ["key"]),
+
+  news_feeds: defineTable({
+    category: newsCategoryValidator,
+    refreshedAt: v.number(),
+    headlines: v.array(headlineValidator),
+  }).index("by_category", ["category"]),
+
+  news_featured: defineTable({
+    edition: featuredEditionValidator,
+    refreshedAt: v.number(),
+    stories: v.array(featuredStoryValidator),
+  }).index("by_edition", ["edition"]),
 
   // Periodic writes let rolling windows expire even during quiet periods.
   discovery_clock: defineTable({

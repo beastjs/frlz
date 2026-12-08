@@ -10,5 +10,7 @@ crons.interval("snapshot viewer counts", { seconds: 10 }, internal.live.presence
 crons.interval("advance trending hashtag window", { minutes: 1 }, internal.hashtags.advanceTrendingWindow, {});
 crons.interval("refresh discovery post scores", { minutes: 5 }, internal.discovery.scores.refreshPosts, {});
 crons.interval("refresh discovery creator scores", { minutes: 5 }, internal.discovery.scores.refreshCreators, {});
+crons.interval("refresh news headlines", { hours: 3 }, internal.news.refresh.refresh, {});
+crons.interval("refresh featured news", { hours: 3 }, internal.news.refresh.refreshFeatured, {});
 
 export default crons;

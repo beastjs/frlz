@@ -1,5 +1,6 @@
 import { useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
+import { NEWS_CATEGORIES } from '@@/convex/news/categories'
 import ViewerCount from '@/components/live/ViewerCount.btsx'
 import PersonResult from '@/components/search/PersonResult.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
@@ -20,7 +21,9 @@ setup
   const [draft, setDraft] = useState('')
   const showRail = useDesktopRail()
   const { value: trending, error: trendingError } = useQueryState(api.hashtags.trending, showRail ? {} : 'skip')
+  const { value: featured, error: featuredError } = useQueryState(api.news.featured, showRail ? {} : 'skip')
   const { value: live, error: liveError } = useQueryState(api.discovery.trendingLive, showRail ? {} : 'skip')
+  const { value: news, error: newsError } = useQueryState(api.news.headlines, showRail ? {} : 'skip')
   const { value: creators, error: creatorsError } = useQueryState(api.discovery.recommendedCreators, showRail ? {} : 'skip')
 
   const submit = (event: SubmitEvent) => {
@@ -36,7 +39,7 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
       SearchBox(value={draft} onValueChange={setDraft})
   Card
     div(className='flex min-h-11 items-center justify-between gap-2 px-4')
-      h2(className='text-[16px] font-[800] tracking-tighter opacity-80 dark:opacity-96') Streaming
+      h2(className='pb-2 pt-3 text-[16px] font-[800] tracking-tighter opacity-80 dark:opacity-96 font-ark') Live
       Link(href={explorePath('live')} aria-label='See all trending live streams' className='rounded-sm py-1 font-[450] text-xs text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent') See all
     if live && live.length > 0
       ul(className='pb-2')
@@ -57,7 +60,7 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
     else
       p(className='px-4 pb-4 text-sm text-muted-foreground') Nobody is live right now.
   Card
-    h2(className='px-4 pb-2 pt-3 text-[16px] font-[800] tracking-tighter opacity-80 dark:opacity-96') What's happening
+    h2(className='px-4 pb-2 pt-3 text-[16px] font-[800] tracking-tighter opacity-80 dark:opacity-96 font-ark') Now
     if trending && trending.length > 0
       ul(className='pb-2')
         each item in trending key item.tag
@@ -69,8 +72,36 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
       p(className='px-4 pb-4 text-sm text-muted-foreground') Trending hashtags are unavailable.
     elseif trending === undefined
       p(role='status' className='px-4 pb-4 text-sm text-muted-foreground') Loading hashtags…
+
+    if featured && featured.length > 0
+      ul(aria-label='Featured news' className='border-t border-border pb-2 pt-1')
+        each story in featured key story.url
+          li
+            a(href={story.url} className='block px-4 py-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
+              span(className='block font-[400] text-2xs text-foreground/80 tracking-wider font-ark') #{story.source} · #{story.section}
+              span(className='mt-0.5 block font-[600] text-[14px] text-balance tracking-tight') #{story.title}
+    elseif featuredError
+      p(className='px-4 pb-4 text-sm text-muted-foreground') Featured stories are unavailable.
+    elseif featured === undefined
+      p(role='status' className='px-4 pb-4 text-sm text-muted-foreground') Loading featured stories…
     else
-      p(className='px-4 pb-4 text-sm text-muted-foreground') No hashtags are trending today.
+      p(className='px-4 pb-4 text-sm text-muted-foreground') No featured stories are available.
+  Card
+    h2(className='px-4 pb-2 pt-3 text-[18px] font-[800] tracking-tighter opacity-80 dark:opacity-96 font-ark') Today
+    if news && news.length > 0
+      ul(className='pb-2')
+        each headline in news key headline.url
+          li
+            a(href={headline.url} className='block px-4 py-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
+              span(className='block font-[400] text-2xs text-foreground/80 tracking-wider font-ark') #{NEWS_CATEGORIES.find(({ id }: {id: string}) => id === headline.category)?.label}
+              // · #{headline.source}
+              span(className='mt-0.5 block text-[14px] font-[600] text-balance tracking-tight') #{headline.title}
+    elseif newsError
+      p(className='px-4 pb-4 text-sm text-muted-foreground') News headlines are unavailable.
+    elseif news === undefined
+      p(role='status' className='px-4 pb-4 text-sm text-muted-foreground') Loading headlines…
+    else
+      p(className='px-4 pb-4 text-sm text-muted-foreground') No recent headlines are available.
   Card
     div(className='flex min-h-11 items-center justify-between gap-2 px-4')
       h2(className='text-[16px] opacity-80 font-[800] tracking-tighter dark:opacity-96') Creators to follow

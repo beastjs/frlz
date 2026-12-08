@@ -4,6 +4,8 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Rename the trending sidebar to Right Fucking Now and add two stories per publisher from Semafor and Philstar.com.
+- Show three news headlines in the discovery sidebar, refreshed every three hours. World headlines come from Semafor and Philippine headlines come from Philstar.com. Administrators can choose the news categories.
 - Report posts, comments, profiles, broadcasts, and chat messages. Staff can review reports, manage accounts, and monitor broadcasts from Admin.
 - Explore ranked public posts, trending live streams, and suggested creators. The desktop rail now shows live streams and creator suggestions alongside trending hashtags.
 - Search people, public posts, live streams, and hashtags from one page, with a tab for each result type.

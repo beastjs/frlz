@@ -10,6 +10,7 @@ import { useForm, useSelector } from '@octanejs/tanstack-form'
 import { useId, useState } from 'octane'
 import { api } from '../../../convex/_generated/api'
 import { CATEGORY_NAME_MAX, CATEGORY_SLUG_MAX, categoryNameProblem, categorySlugProblem } from '../../../convex/discovery/categoryRules'
+import { NEWS_CATEGORIES, type NewsCategory } from '../../../convex/news/categories'
 import Button from '@/components/ui/Button.btsx'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
 import Dialog from '@/components/ui/Dialog.btsx'
@@ -113,9 +114,47 @@ component DefaultsForm
     div
       Button(type='submit' className='min-h-11' pending={submitting}) Save defaults
 
+component NewsCategoriesForm
+  props { categories }: { categories: NewsCategory[] }
+  setup
+    const save = useMutation(api.news.setCategories)
+    const [problem, setProblem] = useState<string | null>(null)
+    const form = useForm({
+      defaultValues: { categories },
+      onSubmit: async ({ value, formApi }) => {
+        setProblem(null)
+        try {
+          await save(value)
+          formApi.reset(value)
+          toast.success('News categories saved')
+        } catch (failure) {
+          setProblem(validationMessage(failure) ?? errorMessage(errorCodeOf(failure)))
+        }
+      },
+    })
+    const selected = useSelector(form.store, (state) => state.values.categories)
+    const submitting = useSelector(form.store, (state) => state.isSubmitting)
+    const dirty = useSelector(form.store, (state) => state.isDirty)
+    const selectCategory = (id: NewsCategory, checked: boolean) => {
+      form.setFieldValue('categories', (current) => checked ? [...current, id] : current.filter((category) => category !== id))
+    }
+
+  form(onSubmit={(event: SubmitEvent) => { event.preventDefault(); void form.handleSubmit() }} className='grid gap-3')
+    fieldset(disabled={submitting} className='grid gap-x-4 sm:grid-cols-2' aria-describedby='admin-news-help')
+      legend(className='sr-only') News categories
+      each category in NEWS_CATEGORIES key category.id
+        label(className='flex min-h-11 items-center gap-2 text-sm')
+          input(type='checkbox' checked={selected.includes(category.id)} onChange={(event) => selectCategory(category.id, event.currentTarget.checked)} className='size-4 accent-accent')
+          | #{category.label}
+    if problem
+      p(role='alert' className='text-sm text-destructive') #{problem}
+    div
+      Button(type='submit' className='min-h-11' disabled={!dirty || selected.length === 0} pending={submitting}) Save news categories
+
 setup
   const categories = useQuery(api.categories.adminList, {})
   const defaults = useQuery(api.configuration.liveDefaults, {})
+  const newsCategories = useQuery(api.news.adminCategories, {})
   const move = useMutation(api.categories.move)
   const setArchived = useMutation(api.categories.setArchived)
   const [editor, setEditor] = useState<Category | 'new' | null>(null)
@@ -151,6 +190,13 @@ else
       h2#admin-broadcast-defaults(className='text-base font-semibold') Broadcast defaults
       p(className={NOTE}) Apply when a creator prepares a new broadcast or starts in an encoder without a prepared broadcast.
       DefaultsForm(defaults={defaults} categories={categories})
+    section(aria-labelledby='admin-news' className={PANEL})
+      h2#admin-news(className='text-base font-semibold') Today's News
+      p#admin-news-help(className={NOTE}) Choose at least one category for the three headlines in the discovery sidebar.
+      if newsCategories === undefined
+        Spinner(label='Loading news categories')
+      else
+        NewsCategoriesForm(categories={newsCategories})
     section(aria-labelledby='admin-categories' className={PANEL})
       div(className='flex flex-wrap items-center justify-between gap-3')
         h2#admin-categories(className='text-base font-semibold') Live categories

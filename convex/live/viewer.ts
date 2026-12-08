@@ -126,7 +126,12 @@ export async function replayCardOf(ctx: QueryCtx, session: Doc<"live_stream_sess
  */
 export const playbackTarget = internalQuery({
   args: { sessionId: v.id("live_stream_sessions") },
-  returns: v.object({ playbackId: v.string(), expiresInSeconds: v.number() }),
+  returns: v.object({
+    playbackId: v.string(),
+    expiresInSeconds: v.number(),
+    assetId: v.union(v.string(), v.null()),
+    title: v.string(),
+  }),
   handler: async (ctx, args) => {
     const viewer = await getCurrentUser(ctx);
     const session = await ctx.db.get("live_stream_sessions", args.sessionId);
@@ -136,6 +141,11 @@ export const playbackTarget = internalQuery({
     if (access.kind === "denied") return access.reason === "banned" ? fail("BANNED") : fail("FORBIDDEN");
     const { playbackId, streamType } = await playableOf(ctx, session);
     if (playbackId === null) return fail("VALIDATION", "There's nothing to play yet.");
-    return { playbackId, expiresInSeconds: playbackTokenSeconds(streamType, session.replayDurationSeconds) };
+    return {
+      playbackId,
+      expiresInSeconds: playbackTokenSeconds(streamType, session.replayDurationSeconds),
+      assetId: streamType === "on-demand" ? (session.muxAssetId ?? null) : null,
+      title: session.title,
+    };
   },
 });

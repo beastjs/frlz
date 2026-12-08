@@ -369,6 +369,9 @@ async function sessionForAsset(ctx: MutationCtx, assetId: string, data: Record<s
  * `errored` fails the replay for good. Other asset events only update the mirror.
  */
 async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, data: Record<string, unknown>): Promise<Outcome> {
+  // Download preparation is polled through Mux. These payloads describe a rendition,
+  // whose ID and status must never be applied to its parent video asset.
+  if (row.type.startsWith("video.asset.static_rendition.")) return "no_change";
   if (stringField(data, "live_stream_id") === undefined) {
     // An uploaded video's asset (Task 16), when its passthrough (or upload) is ours.
     const video = await videoForAssetEvent(ctx, data);

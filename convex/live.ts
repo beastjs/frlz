@@ -24,8 +24,8 @@ import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
 import { isFinal, isListed, isOnAir } from "./live/status";
 import { isTabToken, viewerKeyOf, viewerPresence } from "./live/presence";
 import { thumbnailImageProblem } from "./live/thumbnails";
-import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, ViewerResult } from "./live/types";
-import { vLiveCard } from "./live/types";
+import type { BroadcastConfig, LiveCard, LiveNow, PlaybackTokens, ReplayCard, VideoDownload, ViewerResult } from "./live/types";
+import { vLiveCard, vVideoDownload } from "./live/types";
 import { liveCardFor, liveNowView, replayCardOf, viewerResult } from "./live/viewer";
 import { requireOwnReadyImage } from "./media/assets";
 import { isChannelBanned } from "./moderation/bans";
@@ -313,6 +313,18 @@ export const getPlaybackToken = action({
     const expiresAt = Date.now() + expiresInSeconds * 1000;
     const tokens = await ctx.runAction(internal.live.providers.mux.client.createPlaybackTokens, { playbackId, expiresInSeconds });
     return { playbackId, tokens, expiresAt };
+  },
+});
+
+export const getReplayDownload = action({
+  args: { sessionId: v.id("live_stream_sessions") },
+  returns: vVideoDownload,
+  handler: async (ctx, args): Promise<VideoDownload> => {
+    const { playbackId, assetId, expiresInSeconds, title } = await ctx.runQuery(internal.live.viewer.playbackTarget, args);
+    if (assetId === null) return fail("VALIDATION", "This replay isn't available to download.");
+    return await ctx.runAction(internal.live.providers.mux.client.getVideoDownload, {
+      playbackId, assetId, expiresInSeconds, title,
+    });
   },
 });
 

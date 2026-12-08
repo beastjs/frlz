@@ -7,6 +7,12 @@ import type { ReplayStatus } from "./schema";
 
 export type ChatMode = "open" | "followers" | "disabled";
 
+export const vVideoDownload = v.union(
+  v.object({ status: v.literal("preparing") }),
+  v.object({ status: v.literal("ready"), url: v.string() }),
+);
+export type VideoDownload = Infer<typeof vVideoDownload>;
+
 /** A broadcast as its creator sees it on the Go Live page. */
 export interface SessionView {
   sessionId: Id<"live_stream_sessions">;

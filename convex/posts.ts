@@ -17,7 +17,7 @@ import { vPostType, vVisibility } from "./lib/validators";
 import { authorAccess, authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
 import { requireMuxSigning } from "./live/providers/mux/config";
 import { isSessionThumbnail } from "./live/thumbnails";
-import type { PlaybackTokens } from "./live/types";
+import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/types";
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { postContentProblem, postTextProblem } from "./posts/rules";
@@ -315,5 +315,17 @@ export const getVideoPlayback = action({
     const expiresAt = Date.now() + expiresInSeconds * 1000;
     const tokens = await ctx.runAction(internal.live.providers.mux.client.createPlaybackTokens, { playbackId, expiresInSeconds });
     return { playbackId, tokens, expiresAt };
+  },
+});
+
+export const getVideoDownload = action({
+  args: { postId: v.id("posts") },
+  returns: vVideoDownload,
+  handler: async (ctx, args): Promise<VideoDownload> => {
+    const { playbackId, assetId, expiresInSeconds } = await ctx.runQuery(internal.posts.video.videoPlaybackTarget, args);
+    if (assetId === null) return fail("VALIDATION", "This video isn't available to download.");
+    return await ctx.runAction(internal.live.providers.mux.client.getVideoDownload, {
+      playbackId, assetId, expiresInSeconds, title: "super-crush-video",
+    });
   },
 });

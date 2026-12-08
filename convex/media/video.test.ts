@@ -26,12 +26,12 @@ const SIGNING_KEY = Buffer.from(privateKey.export({ type: "pkcs1", format: "pem"
 
 type Call = { method: string; path: string; body: unknown };
 
-/** A fake Mux API for direct uploads: create (a URL that is a capability) and cancel. */
+/** A fake Mux API for direct uploads and downloadable renditions. */
 function fakeMux() {
   const calls: Call[] = [];
   let next = 0;
   const uploads = new Map<string, Record<string, unknown>>();
-  const state = { failCreate: false, failCancel: false };
+  const state = { failCreate: false, failCancel: false, renditionStatus: undefined as "preparing" | "ready" | undefined };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -62,6 +62,20 @@ function fakeMux() {
       if (upload === undefined) return json({ error: { type: "not_found" } }, 404);
       upload.status = "cancelled";
       return json({ data: upload });
+    }
+    if (url.pathname === `/video/v1/assets/${MUX_ASSET}` && method === "GET") {
+      const files = state.renditionStatus === undefined ? [] : [
+        { resolution: "highest", name: "highest.mp4", status: state.renditionStatus },
+      ];
+      return json({ data: {
+        id: MUX_ASSET,
+        playback_ids: [{ id: PLAYBACK_ID, policy: "signed" }],
+        static_renditions: { files },
+      } });
+    }
+    if (url.pathname === `/video/v1/assets/${MUX_ASSET}/static-renditions` && method === "POST") {
+      state.renditionStatus = "preparing";
+      return json({ data: { resolution: "highest", status: "preparing" } }, 201);
     }
     return json({ error: { type: "not_found" } }, 404);
   };
@@ -618,6 +632,35 @@ describe("counts and fan-out", () => {
 });
 
 describe("playback", () => {
+  test("video download re-checks access and signs the MP4 after preparation", async () => {
+    const t = setup();
+    const { ana, ben, cat } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as, { visibility: "followers" });
+    await muxFinishes(t, assetId, uploadId);
+    mux.calls.length = 0;
+
+    expect(await errorCode(cat.as.action(api.posts.getVideoDownload, { postId }))).toBe("NOT_FOUND");
+    expect(mux.calls).toHaveLength(0);
+    expect(await ben.as.action(api.posts.getVideoDownload, { postId })).toEqual({ status: "preparing" });
+    expect(await ben.as.action(api.posts.getVideoDownload, { postId })).toEqual({ status: "preparing" });
+    expect(mux.calls.filter(({ method }) => method === "POST")).toEqual([
+      { method: "POST", path: `/video/v1/assets/${MUX_ASSET}/static-renditions`, body: { resolution: "highest" } },
+    ]);
+
+    mux.state.renditionStatus = "ready";
+    const result = await ben.as.action(api.posts.getVideoDownload, { postId });
+    if (result.status !== "ready") throw new Error("Expected a signed download URL");
+    const url = new URL(result.url);
+    expect(url.origin + url.pathname).toBe(`https://stream.mux.com/${PLAYBACK_ID}/highest.mp4`);
+    expect([...url.searchParams.keys()]).toEqual(["token"]);
+    expect(decode(url.searchParams.get("token")!)).toMatchObject({
+      valid: true, payload: { sub: PLAYBACK_ID, aud: "v", download: "super-crush-video" },
+    });
+
+    await ben.as.mutation(api.follows.unfollow, { userId: ana.userId });
+    expect(await errorCode(ben.as.action(api.posts.getVideoDownload, { postId }))).toBe("NOT_FOUND");
+  });
+
   test("no query returns a video playback ID", async () => {
     const t = setup();
     const { ana, ben, cat } = await people(t);

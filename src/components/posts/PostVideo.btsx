@@ -18,10 +18,12 @@ module
   const SOUND_CLASS = 'absolute left-3 top-3 z-10 flex h-8 items-center gap-1.5 rounded-full bg-black/65 px-3 text-[13px] font-medium text-white outline-none [transition:opacity_150ms_cubic-bezier(0.23,1,0.32,1),transform_150ms_cubic-bezier(0.23,1,0.32,1),background-color_150ms_ease] after:absolute after:-inset-1.5 hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white active:scale-[0.97] motion-reduce:active:scale-100 data-[hidden]:pointer-events-none data-[hidden]:opacity-0'
 
 import { useEffect, useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import MuxPlayer from '@/components/live/MuxPlayer.btsx'
+import { useAction } from '@/lib/convex/hooks'
 import { useVideoPlaybackTokens } from '@/lib/live/usePlaybackTokens'
 import { AUTOPLAY_VISIBLE_SHARE, PLAYER_KEEP_MARGIN, TOKEN_ROOT_MARGIN, autoplayPrefs, canAutoplay, cardAspectRatio, inlineVideoPlayback, videoCardState } from '@/lib/posts/inlineVideo'
 
@@ -56,6 +58,7 @@ setup
   // The current player's own pause (not the person's), for the visibility effect.
   const pauseItself = useRef<(() => void) | null>(null)
   const tokens = useVideoPlaybackTokens(post.postId, state === 'playable' && mounted)
+  const download = useAction(api.posts.getVideoDownload)
 
   // Mount near the viewport (TOKEN_ROOT_MARGIN), unmount beyond PLAYER_KEEP_MARGIN. The gap
   // between the two keeps a card at the edge from flickering in and out.
@@ -194,6 +197,7 @@ else
             ~ loop={true}
             ~ preload={seen ? 'auto' : 'none'}
             ~ onPlayer={setPlayer}
+            ~ onDownload={() => download({ postId: post.postId })}
             ~ )
         button(type='button' onClick={turnSoundOn} data-hidden={!(playing && muted) || undefined} aria-hidden={!(playing && muted) || undefined} tabIndex={playing && muted ? 0 : -1} className={SOUND_CLASS})
           Icon(name='volume-x' size={15})

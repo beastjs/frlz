@@ -1,6 +1,7 @@
 import { ICON_VIEWBOX, icons } from '../icons/icons'
 
 export const PLAYER_THEME_ID = 'super-crush-player-theme'
+export const DOWNLOAD_PLAYER_THEME_ID = 'super-crush-download-player-theme'
 
 function icon(slot: string, paths: string) {
   return `<svg slot="${slot}" viewBox="${ICON_VIEWBOX}" aria-hidden="true" focusable="false">${paths}</svg>`
@@ -18,7 +19,7 @@ const captions =
 
 // Mux's Media Chrome theme takes static, repository-owned markup. Its own components
 // handle playback state, keyboard controls, the settings menu, and fullscreen.
-const markup = `
+const markup = (download: boolean) => `
   <style>
     media-controller {
       container-type: size;
@@ -52,7 +53,7 @@ const markup = `
 
     .control-row > .spacer { flex: 1 1 auto; }
 
-    .control-row :is(media-play-button, media-captions-button, media-mute-button,
+    .control-row :is(media-play-button, .seek-button, media-captions-button, media-mute-button,
       media-settings-menu-button, media-pip-button, media-fullscreen-button) {
       --media-button-icon-width: var(--player-icon-size);
       --media-button-icon-height: var(--player-icon-size);
@@ -74,6 +75,8 @@ const markup = `
       font-variant-numeric: tabular-nums;
       font-feature-settings: "tnum" 1;
       text-shadow: 0 1px 2px rgb(0 0 0 / .8);
+      -webkit-user-select: none;
+      user-select: none;
     }
 
     .time media-time-display { --media-text-color: white; }
@@ -82,16 +85,30 @@ const markup = `
     .timeline {
       display: flex;
       width: auto;
-      height: 16px;
-      margin-inline: 10px;
+      height: 14px;
+      border-radius: 8px;
+      padding-inline: 7.25px;
+      margin-inline: 4px;
       --media-range-track-height: 3px;
       --media-range-thumb-width: 9px;
       --media-range-thumb-height: 9px;
       --media-preview-box-display: none;
     }
 
+    .controls:has(.volume:is(:hover, :focus-within)):not(:has(.volume-slider [mediavolumeunavailable])) .timeline {
+      visibility: hidden;
+    }
+
+    .seek-button { display: none; }
+
+    @media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+      @container (width >= 440px) {
+        .seek-button { display: inline-flex; }
+      }
+    }
+
     media-controller[mediastreamtype="live"] .time,
-    media-controller[mediastreamtype="live"]:is(:not([mediatargetlivewindow]), [mediatargetlivewindow="0"]) .timeline,
+    media-controller[mediastreamtype="live"]:is(:not([mediatargetlivewindow]), [mediatargetlivewindow="0"]) :is(.timeline, .seek-button),
     media-controller:not([mediastreamtype="live"]) media-live-button {
       display: none;
     }
@@ -176,6 +193,12 @@ const markup = `
           ${icon('play', '<path d="M7 4.5v15l12-7.5z"/>')}
           ${icon('pause', '<rect x="6" y="4" width="4" height="16" rx=".65"/><rect x="14" y="4" width="4" height="16" rx=".65"/>')}
         </media-play-button>
+        <media-seek-backward-button class="seek-button" seekoffset="5" disabled="{{disabled}}">
+          ${icon('icon', icons['rotate-ccw'])}
+        </media-seek-backward-button>
+        <media-seek-forward-button class="seek-button" seekoffset="5" disabled="{{disabled}}">
+          ${icon('icon', `<g transform="translate(24) scale(-1 1)">${icons['rotate-ccw']}</g>`)}
+        </media-seek-forward-button>
         <span class="spacer" aria-hidden="true"></span>
         <div class="time">
           <media-time-display notoggle></media-time-display>
@@ -234,15 +257,24 @@ const markup = `
         Audio track
         <media-audio-track-menu slot="submenu" hidden><div slot="title">Audio track</div></media-audio-track-menu>
       </media-settings-menu-item>
+      ${
+        download
+          ? `<media-settings-menu-item data-download-video>
+        Download video
+      </media-settings-menu-item>`
+          : ''
+      }
     </media-settings-menu>
     <slot></slot>
   </media-controller>
 `
 
 export function registerPlayerTheme(): void {
-  if (document.getElementById(PLAYER_THEME_ID)) return
-  const template = document.createElement('template')
-  template.id = PLAYER_THEME_ID
-  template.innerHTML = markup
-  document.head.append(template)
+  for (const id of [PLAYER_THEME_ID, DOWNLOAD_PLAYER_THEME_ID]) {
+    if (document.getElementById(id)) continue
+    const template = document.createElement('template')
+    template.id = id
+    template.innerHTML = markup(id === DOWNLOAD_PLAYER_THEME_ID)
+    document.head.append(template)
+  }
 }

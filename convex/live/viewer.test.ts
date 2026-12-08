@@ -425,6 +425,37 @@ describe("playbackTokenSeconds", () => {
 });
 
 describe("replays", () => {
+  test("only viewers with access to a ready replay can download it", async () => {
+    const t = setup();
+    const c = await creator(t);
+    const muxAssetId = "replay-mux-asset";
+    const sessionId = await seedSession(t, c, {
+      status: "ended",
+      visibility: "followers",
+      replayStatus: "ready",
+      replaySignedPlaybackId: REPLAY_SIGNED,
+      muxAssetId,
+    });
+    const liveId = await seedSession(t, c, { muxAssetId });
+    expect(await errorCode(t.action(api.live.getReplayDownload, { sessionId }))).toBe("FORBIDDEN");
+    expect(await errorCode(c.as.action(api.live.getReplayDownload, { sessionId: liveId }))).toBe("VALIDATION");
+
+    vi.stubGlobal("fetch", async (input: Request | string) => {
+      expect(String(input instanceof Request ? input.url : input)).toBe(`https://api.mux.com/video/v1/assets/${muxAssetId}`);
+      return Response.json({ data: {
+        playback_ids: [{ id: REPLAY_SIGNED, policy: "signed" }],
+        static_renditions: { status: "ready", files: [{ name: "high.mp4", ext: "mp4" }] },
+      } });
+    });
+    const result = await c.as.action(api.live.getReplayDownload, { sessionId });
+    if (result.status !== "ready") throw new Error("Expected a replay download URL");
+    const url = new URL(result.url);
+    expect(url.pathname).toBe(`/${REPLAY_SIGNED}/high.mp4`);
+    expect(decode(url.searchParams.get("token")!)).toMatchObject({
+      valid: true, payload: { sub: REPLAY_SIGNED, aud: "v", download: "Trading-live-session" },
+    });
+  });
+
   test("ended session returns replay playback", async () => {
     const t = setup();
     const c = await creator(t);

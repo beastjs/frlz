@@ -90,7 +90,11 @@ export async function videoViewOf(ctx: QueryCtx, postId: Id<"posts">): Promise<P
  */
 export const videoPlaybackTarget = internalQuery({
   args: { postId: v.id("posts") },
-  returns: v.object({ playbackId: v.string(), expiresInSeconds: v.number() }),
+  returns: v.object({
+    playbackId: v.string(),
+    expiresInSeconds: v.number(),
+    assetId: v.union(v.string(), v.null()),
+  }),
   handler: async (ctx, args) => {
     const post = await ctx.db.get("posts", args.postId);
     const viewer = await getCurrentUser(ctx);
@@ -100,6 +104,10 @@ export const videoPlaybackTarget = internalQuery({
     if (post.status !== "published" || asset === null || asset.status !== "ready" || asset.muxPlaybackId === undefined) {
       return fail("VALIDATION", "This video isn't ready yet.");
     }
-    return { playbackId: asset.muxPlaybackId, expiresInSeconds: playbackTokenSeconds("on-demand", asset.durationSeconds) };
+    return {
+      playbackId: asset.muxPlaybackId,
+      expiresInSeconds: playbackTokenSeconds("on-demand", asset.durationSeconds),
+      assetId: asset.muxAssetId ?? null,
+    };
   },
 });

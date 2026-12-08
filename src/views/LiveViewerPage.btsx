@@ -31,7 +31,7 @@ import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import Icon from '@/lib/icons/Icon.btsx'
 import { useNow } from '@/lib/clock'
-import { useQueryState } from '@/lib/convex/hooks'
+import { useAction, useQueryState } from '@/lib/convex/hooks'
 import { usePlaybackTokens } from '@/lib/live/usePlaybackTokens'
 import { useViewerHeartbeat } from '@/lib/live/useViewerHeartbeat'
 import { deniedCopy, phaseNotice, sessionMeta, viewerTitle } from '@/lib/live/viewer'
@@ -55,6 +55,7 @@ import { useSession } from '@/stores/session'
 setup
   const { params } = useRoute()
   const sessionId = (params.sessionId ?? '') as Id<'live_stream_sessions'>
+  const download = useAction(api.live.getReplayDownload)
   const { me } = useSession()
   const signedIn = me !== null
   const query = useQueryState(api.live.getForViewer, { sessionId })
@@ -139,6 +140,7 @@ fragment
               ~ streamType={playback.streamType}
               ~ title={result.session.title}
               ~ tokens={tokens.value.tokens}
+              ~ onDownload={result.phase === 'replay' ? () => download({ sessionId }) : undefined}
               ~ )
         elseif playback !== null && tokens.error !== null
           div(className='grid size-full place-items-center p-6 text-center')

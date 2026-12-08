@@ -8,6 +8,8 @@ import { v } from "convex/values";
 import { internal } from "../../../_generated/api";
 import type { Id } from "../../../_generated/dataModel";
 import { internalAction } from "../../../_generated/server";
+import { fail } from "../../../lib/errors";
+import { type VideoDownload, vVideoDownload } from "../../types";
 import type { StreamingProvider, StreamResult } from "../types";
 import { requireMuxApi, requireMuxSigning } from "./config";
 import { createMuxProvider } from "./service";
@@ -148,6 +150,56 @@ export const createPlaybackTokens = internalAction({
       provider.createPlaybackToken(args.playbackId, { type, expiresInSeconds: args.expiresInSeconds });
     const [playback, thumbnail, storyboard] = await Promise.all([sign("video"), sign("thumbnail"), sign("storyboard")]);
     return { playback, thumbnail, storyboard };
+  },
+});
+
+function videoRenditions(asset: Mux.Video.Asset) {
+  return (asset.static_renditions?.files ?? [])
+    .filter((file) => file.ext === "mp4" || file.name?.endsWith(".mp4") || file.resolution === "highest")
+    .map((file) => ({ ...file, status: file.status ?? asset.static_renditions?.status }));
+}
+
+/** Reuse the asset's MP4, or request one on the first authorized download. */
+export const getVideoDownload = internalAction({
+  args: { assetId: v.string(), playbackId: v.string(), expiresInSeconds: v.number(), title: v.string() },
+  returns: vVideoDownload,
+  handler: async (_ctx, { assetId, playbackId, expiresInSeconds, title }): Promise<VideoDownload> => {
+    requireMuxSigning();
+    const mux = createMuxClient();
+    const asset = await mux.video.assets.retrieve(assetId);
+    if (!asset.playback_ids?.some(({ id, policy }) => id === playbackId && policy === "signed")) {
+      return fail("VALIDATION", "This video isn't available to download.");
+    }
+    const files = videoRenditions(asset);
+    const file = files
+      .filter((rendition) => rendition.status === "ready" && rendition.name?.endsWith(".mp4"))
+      .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+    if (file?.name !== undefined) {
+      const name = title.normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 80).replace(/^-+|-+$/g, "");
+      const token = await mux.jwt.signPlaybackId(playbackId, {
+        type: "video",
+        expiration: `${expiresInSeconds}s`,
+        params: { download: name || "video" },
+      });
+      const url = new URL(`https://stream.mux.com/${encodeURIComponent(playbackId)}/${encodeURIComponent(file.name)}`);
+      url.searchParams.set("token", token);
+      return { status: "ready", url: url.href };
+    }
+    if (files.some((rendition) => rendition.status === "preparing") || asset.static_renditions?.status === "preparing") {
+      return { status: "preparing" };
+    }
+    if (files.some((rendition) => rendition.resolution === "highest") || asset.static_renditions?.status === "errored") {
+      return fail("VALIDATION", "This video couldn't be prepared for download.");
+    }
+    try {
+      await mux.video.assets.createStaticRendition(assetId, { resolution: "highest" }, { maxRetries: 0 });
+    } catch (error) {
+      // Another request can create the rendition between our read and this POST.
+      if (!(error instanceof Mux.APIError) || (error.status !== 400 && error.status !== 409)) throw error;
+      const updated = await mux.video.assets.retrieve(assetId);
+      if (!videoRenditions(updated).some((rendition) => rendition.resolution === "highest")) throw error;
+    }
+    return { status: "preparing" };
   },
 });
 

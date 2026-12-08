@@ -32,6 +32,9 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly FIREBASE_SERVICE_ACCOUNT: string | undefined;
   readonly STRIPE_BILLING_ORIGIN: string | undefined;
+  readonly STRIPE_PREMIUM_PRICE_ID: string | undefined;
+  readonly STRIPE_PREMIUM_SECRET_KEY: string | undefined;
+  readonly STRIPE_PREMIUM_WEBHOOK_SECRET: string | undefined;
   readonly STRIPE_SECRET_KEY: string | undefined;
   readonly STRIPE_WEBHOOK_SECRET: string | undefined;
 };

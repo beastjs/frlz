@@ -10,7 +10,8 @@ import { beastPageBuilder } from "@beastjs/page-builder/rsbuild";
 const cacheBuildAssets: RsbuildPlugin = {
   name: "cache-build-assets",
   setup(api) {
-    api.onAfterBuild(({ environments }) => {
+    api.onAfterBuild(({ environments, stats }) => {
+      if (stats?.hasErrors()) return;
       const { distPath } = environments.web;
       const files = readdirSync(join(distPath, "static"), { encoding: "utf8", recursive: true })
         .filter((name) => /\.[a-f0-9]{10}\.[a-z0-9]+$/i.test(name))
@@ -26,6 +27,8 @@ const cacheBuildAssets: RsbuildPlugin = {
 
 export default defineConfig({
   source: { entry: { index: "./src/main.ts" } },
+  // On-demand compilation can reload the dev page on the first interaction with a lazy route or dialog.
+  dev: { lazyCompilation: false },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

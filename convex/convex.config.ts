@@ -16,10 +16,14 @@ const app = defineApp({
     STRIPE_SECRET_KEY: v.optional(v.string()),
     STRIPE_WEBHOOK_SECRET: v.optional(v.string()),
     STRIPE_BILLING_ORIGIN: v.optional(v.string()),
+    STRIPE_PREMIUM_SECRET_KEY: v.optional(v.string()),
+    STRIPE_PREMIUM_WEBHOOK_SECRET: v.optional(v.string()),
+    STRIPE_PREMIUM_PRICE_ID: v.optional(v.string()),
   },
 });
 app.use(r2);
 app.use(stripe);
+app.use(stripe, { name: "premiumStripe" });
 app.use(shardedCounter);
 // Feed fan-out and cleanup jobs (convex/feed/pool.ts).
 app.use(workpool, { name: "feedPool" });

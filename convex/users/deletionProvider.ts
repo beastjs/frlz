@@ -8,7 +8,9 @@ import { components, internal } from "../_generated/api";
 import { env, internalAction } from "../_generated/server";
 import { createMuxClient } from "../live/providers/mux/client";
 import { deleteImageObject } from "../media/r2";
-import { closeTestMembership } from "../memberships/stripeCleanup";
+import { closeStripeSubscription, closeTestMembership } from "../memberships/stripeCleanup";
+import { premiumMode } from "../premium/config";
+import { premiumStripe } from "../premium/stripeClient";
 import { deletionArgs, type DeletionResource } from "./deletionTargets";
 
 async function unlessMuxMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
@@ -54,6 +56,10 @@ export const deletionServices = {
   },
   image: deleteImageObject,
   membership: closeTestMembership,
+  async premium(live: boolean, sessionId?: string, subscriptionId?: string): Promise<void> {
+    if (premiumMode() !== live) throw new Error("The Stripe mode for this Premium subscription is unavailable.");
+    await closeStripeSubscription(premiumStripe(), sessionId, subscriptionId);
+  },
   async stream(streamId: string): Promise<void> {
     const mux = createMuxClient();
     const initial = await unlessMuxMissing(() => mux.video.liveStreams.retrieve(streamId));
@@ -87,7 +93,9 @@ export const remove = internalAction({
   handler: async (ctx, args): Promise<null> => {
     const resource: DeletionResource | null = await ctx.runQuery(internal.users.deletion.resource, args);
     if (resource === null) {
-      if (args.target.kind === "membership") await ctx.runMutation(internal.users.deletion.resourceRemoved, args);
+      if (args.target.kind === "membership" || args.target.kind === "premium") {
+        await ctx.runMutation(internal.users.deletion.resourceRemoved, args);
+      }
       return null;
     }
     switch (resource.kind) {
@@ -113,6 +121,9 @@ export const remove = internalAction({
         break;
       case "membership":
         await deletionServices.membership(resource.sessionId, resource.subscriptionId);
+        break;
+      case "premium":
+        await deletionServices.premium(resource.live, resource.sessionId, resource.subscriptionId);
         break;
       case "firebase":
         await deletionServices.firebase(resource.uid);

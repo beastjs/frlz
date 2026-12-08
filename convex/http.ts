@@ -4,6 +4,7 @@ import { IMAGE_PATH_PREFIX, serveImage } from "./media/serve";
 import { registerMembershipWebhook } from "./memberships/webhook";
 import { MESSAGE_ATTACHMENT_PATH } from "./messages/attachmentRules";
 import { attachmentPreflight, serveAttachment } from "./messages/serveAttachment";
+import { registerPremiumWebhook } from "./premium/webhook";
 
 const http = httpRouter();
 
@@ -14,5 +15,6 @@ http.route({ path: MESSAGE_ATTACHMENT_PATH, method: "OPTIONS", handler: attachme
 // /mux/webhook route is not registered.
 http.route({ path: "/webhooks/mux", method: "POST", handler: muxWebhook });
 registerMembershipWebhook(http);
+registerPremiumWebhook(http);
 
 export default http;

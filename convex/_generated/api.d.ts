@@ -116,6 +116,11 @@ import type * as posts_types from "../posts/types.js";
 import type * as posts_video from "../posts/video.js";
 import type * as posts_view from "../posts/view.js";
 import type * as posts_write from "../posts/write.js";
+import type * as premium from "../premium.js";
+import type * as premium_checkout from "../premium/checkout.js";
+import type * as premium_config from "../premium/config.js";
+import type * as premium_stripeClient from "../premium/stripeClient.js";
+import type * as premium_webhook from "../premium/webhook.js";
 import type * as profiles from "../profiles.js";
 import type * as profiles_fields from "../profiles/fields.js";
 import type * as profiles_migrations from "../profiles/migrations.js";
@@ -260,6 +265,11 @@ declare const fullApi: ApiFromModules<{
   "posts/video": typeof posts_video;
   "posts/view": typeof posts_view;
   "posts/write": typeof posts_write;
+  premium: typeof premium;
+  "premium/checkout": typeof premium_checkout;
+  "premium/config": typeof premium_config;
+  "premium/stripeClient": typeof premium_stripeClient;
+  "premium/webhook": typeof premium_webhook;
   profiles: typeof profiles;
   "profiles/fields": typeof profiles_fields;
   "profiles/migrations": typeof profiles_migrations;
@@ -319,6 +329,7 @@ export declare const internal: FilterApi<
 export declare const components: {
   r2: import("@convex-dev/r2/_generated/component.js").ComponentApi<"r2">;
   stripe: import("@convex-dev/stripe/_generated/component.js").ComponentApi<"stripe">;
+  premiumStripe: import("@convex-dev/stripe/_generated/component.js").ComponentApi<"premiumStripe">;
   shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   feedPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"feedPool">;
   notifyPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"notifyPool">;

@@ -46,6 +46,7 @@ const NotificationSettingsPage = componentLoader(() => import('@/views/Notificat
 const NotificationsPage = componentLoader(() => import('@/views/NotificationsPage.btsx'))
 const OnboardingPage = componentLoader(() => import('@/views/OnboardingPage.btsx'))
 const PostPage = componentLoader(() => import('@/views/PostPage.btsx'))
+const PremiumPage = componentLoader(() => import('@/views/PremiumPage.btsx'))
 const PrivacySettingsPage = componentLoader(() => import('@/views/PrivacySettingsPage.btsx'))
 const ProfilePage = componentLoader(() => import('@/views/ProfilePage.btsx'))
 const ProfileSettingsPage = componentLoader(() => import('@/views/ProfileSettingsPage.btsx'))
@@ -88,6 +89,7 @@ export const routes: readonly RouteDef[] = [
     auth: 'required',
     nav: { label: 'History', icon: 'bookmark' }
   },
+  { path: '/premium', page: PremiumPage, title: 'Premium', auth: 'required', nav: { label: 'Premium', icon: 'shimmer' } },
   { path: ADMIN_PATH, page: AdminPage, title: 'Admin', auth: 'required' },
   {
     path: '/u/:username',

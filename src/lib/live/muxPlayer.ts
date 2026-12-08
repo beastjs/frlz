@@ -3,18 +3,17 @@
 // main bundle.
 // Loading registers the <mux-player> custom element.
 
+import { PLAYER_THEME_ID, registerPlayerTheme } from './playerTheme'
+
 let loading: Promise<void> | null = null
 
 /** Loads and registers <mux-player> once. A failed load can be retried. */
 export function loadMuxPlayer(): Promise<void> {
   if (loading === null) {
-    loading = import('@mux/mux-player').then(
-      () => undefined,
-      (error: unknown) => {
-        loading = null
-        throw error
-      },
-    )
+    loading = import('@mux/mux-player').then(registerPlayerTheme).catch((error: unknown) => {
+      loading = null
+      throw error
+    })
   }
   return loading
 }
@@ -41,6 +40,8 @@ export function playerAttributes(opts: {
   preload?: 'none' | 'metadata' | 'auto'
 }): Record<string, string | null> {
   return {
+    theme: PLAYER_THEME_ID,
+    'no-tooltips': '',
     'stream-type': opts.streamType,
     'metadata-video-title': opts.title,
     'accent-color': opts.accentColor,

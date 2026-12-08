@@ -17,6 +17,7 @@ const limits = {
   liveReaction: { kind: "token bucket", rate: 5, period: SECOND, capacity: 5 },
   uploadUrl: { kind: "fixed window", rate: 30, period: HOUR },
   membershipCheckout: { kind: "fixed window", rate: 15, period: HOUR },
+  premiumCheckout: { kind: "fixed window", rate: 15, period: HOUR },
 } as const;
 
 const rateLimiter = new RateLimiter(components.rateLimiter);

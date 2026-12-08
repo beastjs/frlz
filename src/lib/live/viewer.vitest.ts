@@ -125,7 +125,7 @@ describe('viewerTitle', () => {
 })
 
 describe('playerAttributes', () => {
-  test('signed playback carries all three tokens, set before the playback ID', async () => {
+  test('signed playback sets the player theme and all three tokens before the playback ID', async () => {
     const { playerAttributes } = await import('./muxPlayer')
     const attrs = playerAttributes({
       playbackId: 'pb',
@@ -134,14 +134,20 @@ describe('playerAttributes', () => {
       accentColor: null,
       tokens: { playback: 'p', thumbnail: 't', storyboard: 's' },
     })
-    expect(attrs).toMatchObject({ 'playback-token': 'p', 'thumbnail-token': 't', 'storyboard-token': 's', 'stream-type': 'live', autoplay: 'any' })
+    expect(attrs).toMatchObject({
+      theme: 'super-crush-player-theme', 'no-tooltips': '',
+      'playback-token': 'p', 'thumbnail-token': 't', 'storyboard-token': 's', 'stream-type': 'live', autoplay: 'any',
+    })
     expect(Object.keys(attrs).at(-1)).toBe('playback-id')
   })
 
   test('public playback and replays carry no tokens; a replay does not autoplay', async () => {
     const { playerAttributes } = await import('./muxPlayer')
     const attrs = playerAttributes({ playbackId: 'pb', streamType: 'on-demand', title: 'T', accentColor: '#f00', tokens: null })
-    expect(attrs).toMatchObject({ 'playback-token': null, 'thumbnail-token': null, 'storyboard-token': null, autoplay: null, 'accent-color': '#f00' })
+    expect(attrs).toMatchObject({
+      theme: 'super-crush-player-theme',
+      'playback-token': null, 'thumbnail-token': null, 'storyboard-token': null, autoplay: null, 'accent-color': '#f00',
+    })
   })
 })
 

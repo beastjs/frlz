@@ -1,0 +1,95 @@
+module
+  const NOTE = 'text-sm leading-6 text-muted-foreground'
+  const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+  const CREATOR_PAGE_SIZE = 12
+
+import { useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import PageHeader from '@/components/shell/PageHeader.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useAction, usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
+import { errorCodeOf, errorMessage } from '@/lib/errors'
+import { validationMessage } from '@/lib/live/goLive'
+import { profilePath } from '@/lib/profile/paths'
+import { useRoute } from '@/lib/router'
+import { toast } from '@/lib/toast'
+
+component CreatorDirectory
+  setup const creators = usePaginatedQuery(api.premium.listCreators, {}, { initialNumItems: CREATOR_PAGE_SIZE })
+
+  section(aria-labelledby='premium-creators' className='grid gap-3')
+    h2(id='premium-creators' className='text-lg font-semibold tracking-tight') Premium creators
+    if creators.status === 'loading'
+      p(role='status' className={NOTE}) Loading creators…
+    elseif creators.results.length > 0
+      ul(className='grid grid-cols-3 gap-2 sm:gap-3')
+        each creator in creators.results key creator.userId
+          li(className='min-w-0')
+            Link(href={profilePath(creator.username)} className='grid h-full min-w-0 justify-items-center gap-2 rounded-md border border-border bg-surface px-2 py-4 text-center outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent sm:px-4 sm:py-5')
+              Avatar(src={creator.avatarUrl} name={creator.displayName} decorative={true} className='sm:size-16 sm:text-lg')
+              div(className='w-full min-w-0')
+                p(title={creator.displayName} className='truncate text-sm font-semibold') #{creator.displayName}
+                p(className='truncate text-xs text-muted-foreground') #{`@${creator.username}`}
+    elseif creators.status === 'exhausted'
+      p(className={NOTE}) No Premium creators to show yet.
+    if creators.status === 'canLoadMore' || creators.status === 'loadingMore'
+      Button(variant='secondary' pending={creators.status === 'loadingMore'} className='justify-self-start' onClick={() => creators.loadMore(CREATOR_PAGE_SIZE)}) Show more creators
+
+setup
+  const subscription = useQuery(api.premium.status, {})
+  const checkout = useAction(api.premium.checkout.begin)
+  const portal = useAction(api.premium.checkout.openPortal)
+  const { query } = useRoute()
+  const [pending, setPending, getPending] = useState(false)
+  const openBilling = async (manage: boolean) => {
+    if (getPending()) return
+    setPending(true)
+    try {
+      const url = await (manage ? portal({}) : checkout({}))
+      window.location.assign(url)
+    } catch (error) {
+      toast.failure(validationMessage(error) ?? errorMessage(errorCodeOf(error)))
+      setPending(false)
+    }
+  }
+
+PageHeader(title='Premium')
+section(className='mx-auto grid w-full max-w-xl gap-4 px-4 py-6')
+  if subscription === undefined
+    p(role='status' className={NOTE}) Checking your Premium access…
+  elseif subscription.state === 'active' && subscription.accessUntil !== null
+    fragment
+      div(className='flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface px-4 py-3')
+        div
+          p(className='text-sm font-semibold') #{subscription.testMode ? 'Premium membership active in test mode' : 'Premium membership active'}
+          p(className={NOTE}) #{`${subscription.cancelAtPeriodEnd ? 'Access ends' : 'Paid through'} ${DATE.format(subscription.accessUntil)}.`}
+        if subscription.canManage
+          Button(variant='secondary' pending={pending} onClick={() => openBilling(true)} className='min-h-11') Manage subscription
+      CreatorDirectory
+  else
+    article(className='grid gap-4 rounded-md border border-border bg-surface p-5 sm:p-6')
+      div(className='grid size-11 place-items-center rounded-md bg-accent/10 text-accent')
+        Icon(name='shimmer' size={26})
+      div
+        h2(className='text-xl font-bold tracking-tight') Super Crush Premium
+        p(className={['mt-2', NOTE]}) Browse Premium creators with a monthly subscription. Review the price in Stripe before paying.
+      if query.checkout === 'returned' && subscription.state !== 'payment_attention'
+        p(role='status' className={NOTE}) Your access will update here when Stripe confirms payment.
+      elseif query.checkout === 'cancelled'
+        p(role='status' className={NOTE}) You left Stripe Checkout. You can continue when you’re ready.
+      if subscription.state === 'payment_attention'
+        p(role='status' className={NOTE}) Check your billing to restore Premium access.
+      elseif subscription.state === 'pending' && !subscription.checkoutReady && query.checkout !== 'returned'
+        p(role='status' className={NOTE}) Waiting for Stripe to confirm your payment.
+      if subscription.testMode
+        p(className={NOTE}) Stripe test mode. Use test payment details.
+      if subscription.canManage
+        Button(variant='secondary' pending={pending} onClick={() => openBilling(true)} className='min-h-11 justify-self-start') Manage subscription
+      elseif subscription.checkoutReady
+        Button(pending={pending} onClick={() => openBilling(false)} className='min-h-11 justify-self-start')
+          | #{subscription.state === 'pending' ? 'Continue checkout' : 'Review price and subscribe'}
+      elseif subscription.state === 'available'
+        p(className={NOTE}) Premium checkout is currently unavailable.

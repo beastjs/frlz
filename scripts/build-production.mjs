@@ -117,7 +117,7 @@ export function productionHeaders({ convexOrigin, convexSite, firebaseOrigin, r2
 }
 
 // MUX_ERROR is a client-side Mux Player event name.
-const secretMarkers = /\b(?:MUX_(?!ERROR\b)[A-Z_]+|FIREBASE_PRIVATE_KEY(?:_ID)?|FIREBASE_SERVICE_ACCOUNT(?:_KEY)?|R2_(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY|TOKEN)|CONVEX_DEPLOY_KEY|IMAGE_URL_SECRET|STRIPE_(?:SECRET_KEY|WEBHOOK_SECRET)|VAPID_PRIVATE_KEY)\b|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/;
+const secretMarkers = /\b(?:MUX_(?!ERROR\b)[A-Z_]+|FIREBASE_PRIVATE_KEY(?:_ID)?|FIREBASE_SERVICE_ACCOUNT(?:_KEY)?|R2_(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY|TOKEN)|CONVEX_DEPLOY_KEY|IMAGE_URL_SECRET|STRIPE_(?:PREMIUM_)?(?:SECRET_KEY|WEBHOOK_SECRET)|VAPID_PRIVATE_KEY)\b|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/;
 
 export function assertPublicBundle(directory, development = {}) {
   for (const file of readdirSync(directory, { recursive: true, withFileTypes: true })) {

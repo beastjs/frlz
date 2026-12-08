@@ -13,7 +13,10 @@ async function unlessMissing<T>(request: () => Promise<T>): Promise<T | null> {
 }
 
 export async function closeTestMembership(sessionId?: string, subscriptionId?: string): Promise<void> {
-  const stripe = testStripe();
+  await closeStripeSubscription(testStripe(), sessionId, subscriptionId);
+}
+
+export async function closeStripeSubscription(stripe: Stripe, sessionId?: string, subscriptionId?: string): Promise<void> {
   const ids = new Set(subscriptionId ? [subscriptionId] : []);
   if (sessionId) {
     let checkout = await unlessMissing(() => stripe.checkout.sessions.retrieve(sessionId));

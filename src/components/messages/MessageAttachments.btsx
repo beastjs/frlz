@@ -6,6 +6,16 @@ module
     caption: string
   }
 
+  interface PhotoTileProps {
+    file: MessageAttachment
+    triggerId: string
+    tileClassName: string
+    cover: boolean
+    preview: string | null | undefined
+    onLoad: (url: string) => void
+    onError: (url: string) => void
+  }
+
   const PHOTO_DOWNLOAD_CLASS = 'absolute right-2 bottom-2 grid size-6.5 place-items-center rounded-full bg-black/20 text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-white'
   const PHOTO_FALLBACK_CLASS = 'absolute inset-0 flex w-full min-w-0 items-center justify-center gap-2 bg-surface-2 px-2.5 py-1.5 text-start text-foreground outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
   const FILE_DOWNLOAD_CLASS = 'flex w-full min-w-0 items-center gap-2 rounded-xl border border-current/20 px-2.5 py-1.5 text-start outline-none hover:border-current focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent'
@@ -55,15 +65,7 @@ component AttachmentDownload
         span(className='block text-xs opacity-70') #{downloading ? 'Downloading…' : formatMessageFileSize(file.size)}
 
 component PhotoTile
-  props { file, triggerId, tileClassName, cover, preview, onLoad, onError }: {
-    ~ file: MessageAttachment
-    ~ triggerId: string
-    ~ tileClassName: string
-    ~ cover: boolean
-    ~ preview: string | null | undefined
-    ~ onLoad: (url: string) => void
-    ~ onError: (url: string) => void
-    ~ }
+  props { file, triggerId, tileClassName, cover, preview, onLoad, onError }: PhotoTileProps
 
   setup
     const target = useRef<HTMLLIElement | null>(null)

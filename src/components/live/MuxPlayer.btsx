@@ -22,7 +22,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
 import { loadMuxPlayer, playerAttributes, resumeAfterTokenSwap } from '@/lib/live/muxPlayer'
 
-// <mux-player> (adaptive playback, PiP, fullscreen, the quality menu), loaded on demand
+// <mux-player> (adaptive playback, fullscreen, and playback settings), loaded on demand
 // as its own chunk. The element is made here rather than in the template: it exists only
 // once its script has loaded, and its attributes are set in order (tokens before the
 // playback ID). A new playback ID or stream type makes a fresh player; fresh tokens are

@@ -7,7 +7,9 @@ export const membershipTables = {
     creatorId: v.id("users"),
     ...membershipOfferFields,
     enabled: v.boolean(),
-  }).index("by_creator", ["creatorId"]),
+  })
+    .index("by_creator", ["creatorId"])
+    .index("by_enabled", ["enabled"]),
 
   memberships: defineTable({
     creatorId: v.id("users"),

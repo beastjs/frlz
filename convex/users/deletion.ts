@@ -7,6 +7,7 @@ import { resetUserRateLimits } from "../lib/rateLimits";
 import { viewerPresence } from "../live/presence";
 import { IMAGE_UPLOAD_TTL_MS } from "../media/r2";
 import { CHECKOUT_LIFETIME_SECONDS } from "../memberships/rules";
+import { premiumAccount } from "../premium";
 import { profileForUser } from "../profiles/view";
 import { liveReactionCounter, liveReactionKey } from "../reactions/liveCounters";
 import { LIVE_REACTION_TYPES } from "../reactions/liveRules";
@@ -73,6 +74,16 @@ export const purge = internalMutation({
     if (stream !== null) return deleteResource(ctx, userId, { kind: "stream", id: stream._id });
     const session = await ctx.db.query("live_stream_sessions").withIndex("by_creator_and_status", (q) => q.eq("creatorId", userId)).first();
     if (session !== null) return purgeSession(ctx, session);
+
+    const premium = await premiumAccount(ctx, userId);
+    if (premium) {
+      if (premium.stripeSessionId || premium.stripeSubscriptionId) {
+        return deleteResource(ctx, userId, { kind: "premium", id: premium._id });
+      }
+      const remaining = premium.expiresAt - Date.now();
+      if (remaining > 0) return next(ctx, userId, remaining);
+      await ctx.db.delete("premium_accounts", premium._id);
+    }
 
     const membership = await ctx.db.query("memberships").withIndex("by_fan_and_creator", (q) => q.eq("fanId", userId)).first()
       ?? await ctx.db.query("memberships").withIndex("by_creator", (q) => q.eq("creatorId", userId)).first();
@@ -146,6 +157,12 @@ export const resource = internalQuery({
           kind: "membership", sessionId: row.stripeSessionId, subscriptionId: row.stripeSubscriptionId,
         } : null;
       }
+      case "premium": {
+        const row = await ctx.db.get("premium_accounts", target.id);
+        return row?.userId === userId ? {
+          kind: "premium", live: row.live, sessionId: row.stripeSessionId, subscriptionId: row.stripeSubscriptionId,
+        } : null;
+      }
       case "firebase":
         return { kind: "firebase", uid: user.firebaseUid };
     }
@@ -177,6 +194,13 @@ export const resourceRemoved = internalMutation({
         if (!row) break; // The other party's deletion may already have removed the row.
         if (row.creatorId !== userId && row.fanId !== userId) return null;
         await ctx.db.delete("memberships", target.id);
+        break;
+      }
+      case "premium": {
+        const row = await ctx.db.get("premium_accounts", target.id);
+        if (!row) break;
+        if (row.userId !== userId) return null;
+        await ctx.db.delete("premium_accounts", target.id);
         break;
       }
       case "firebase":

@@ -33,6 +33,7 @@ function registerComponents(t: Test): void {
   r2Test.register(t);
   shardedCounterTest.register(t);
   stripeTest.register(t);
+  stripeTest.register(t, "premiumStripe");
   workpoolTest.register(t, "feedPool");
   workpoolTest.register(t, "notifyPool");
   workpoolTest.register(t, "deletionPool");

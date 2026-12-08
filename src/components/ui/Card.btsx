@@ -9,5 +9,5 @@ module
 // A raised surface: one step above the page, hairline border, 12 px radius.
 props { className, children }: CardProps
 
-div(className={['rounded-md border border-border bg-surface', className]})
+div(className={['rounded-md bg-surface/50', className]})
   | #{children}

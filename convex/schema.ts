@@ -13,6 +13,7 @@ import { membershipTables } from "./memberships/schema";
 import { moderationTables } from "./moderation/schema";
 import { notificationsTables } from "./notifications/schema";
 import { postsTables } from "./posts/schema";
+import { premiumTables } from "./premium/schema";
 import { profilesTables } from "./profiles/schema";
 import { reactionsTables } from "./reactions/schema";
 import { usersTables } from "./users/schema";
@@ -23,6 +24,7 @@ export default defineSchema({
   ...profilesTables,
   ...mediaTables,
   ...membershipTables,
+  ...premiumTables,
   ...graphTables,
   ...postsTables,
   ...feedTables,

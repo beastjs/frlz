@@ -148,7 +148,8 @@ setup
       ? active + direction
       : direction === 1
         ? photos.findIndex(({ offset }) => offset * order > SCROLL_EPSILON)
-        : photos.findLastIndex(({ offset }) => offset * order < -SCROLL_EPSILON)
+        : photos.reduce((lastMatch, { offset }, candidate) =>
+          offset * order < -SCROLL_EPSILON ? candidate : lastMatch, -1)
     const target = photos[index]
     if (target === undefined) return
     arrowTarget.current = target.element

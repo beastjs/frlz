@@ -70,7 +70,7 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
       each item in TOP_BAR_ITEMS key item.path
         // The label is visually hidden; for Notifications it carries the unread count.
         Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-current={isActive(item, path) ? 'page' : undefined})
-          NavItemContent(item={item} size={20} labelClassName='sr-only')
+          NavItemContent(item={item} size={28} labelClassName='sr-only')
       // Phones have no NavRail: the account menu (or Sign in) lives here.
   div(className={['flex w-full justify-center', fitViewport && 'min-h-0 flex-1']})
     NavRail(onCreate={openComposer} scrollable={fitViewport})

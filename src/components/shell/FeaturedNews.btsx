@@ -1,0 +1,84 @@
+module
+  import type { FunctionReturnType } from 'convex/server'
+  import type { api } from '@@/convex/_generated/api'
+
+  type FeaturedStory = FunctionReturnType<typeof api.news.featured>[number]
+  type FeaturedList = HTMLUListElement & { startViewTransition?: (update: () => void) => ViewTransition }
+  const ROTATION_INTERVAL_MS = 20_000
+  const HOVER_POINTER = '(hover: hover) and (pointer: fine)'
+  const SCOPED_VIEW_TRANSITIONS = typeof Element !== 'undefined' && 'startViewTransition' in Element.prototype
+  const HEADLINE_CLASS = 'block font-[600] text-[14px] text-balance tracking-tight'
+
+import { flushSync, useEffect, useRef, useState } from 'octane'
+import './featuredNews.css'
+
+props { stories }: { stories: FeaturedStory[] }
+
+setup
+  const [rotation, setRotation] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const list = useRef<FeaturedList | null>(null)
+  const sources = Array.from(new Set(stories.map((story) => story.source)), (source) => ({
+    source,
+    headlines: stories.filter((story) => story.source === source),
+  }))
+  const canRotate = sources.some(({ headlines }) => headlines.length > 1)
+
+  const advance = () => setRotation((current) => current + 1)
+
+  useEffect(() => {
+    if (!canRotate || paused || hovered || focused) return
+    const rotate = () => {
+      const element = list.current
+      if (typeof element?.startViewTransition !== 'function') {
+        advance()
+        return
+      }
+
+      // Commit the new titles before the browser takes its second snapshot.
+      const transition = element.startViewTransition(() => { flushSync(advance) })
+      // The browser can skip the animation if it loses visibility mid-capture.
+      void transition.ready.catch(() => {})
+    }
+    let timer: number | undefined
+    const syncTimer = () => {
+      window.clearInterval(timer)
+      if (!document.hidden) {
+        timer = window.setInterval(rotate, ROTATION_INTERVAL_MS)
+      }
+    }
+    syncTimer()
+    document.addEventListener('visibilitychange', syncTimer)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', syncTimer)
+    }
+  }, [canRotate, paused, hovered, focused])
+
+  const pauseOnHover = (event: PointerEvent) => {
+    if (event.pointerType !== 'touch' && window.matchMedia(HOVER_POINTER).matches) setHovered(true)
+  }
+
+div(className='border-t border-border pb-2 pt-1')
+  ul(ref={list} className='fp-featured-news' aria-label='Featured news' onPointerEnter={pauseOnHover} onPointerLeave={() => setHovered(false)} onFocus={() => setFocused(true)} onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget as Node | null))})
+    each group in sources key group.source
+      li
+        scope
+          setup const story = group.headlines[rotation % group.headlines.length]!
+          a(href={story.url} className='block px-4 py-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
+            span(className='block font-[400] text-2xs text-foreground/80 tracking-wider font-ark') #{story.source} · #{story.section}
+            span(className='mt-0.5 grid overflow-clip')
+              // Reserve the largest title height without exposing the hidden stories as links.
+              each headline in group.headlines key headline.url
+                span(aria-hidden={true} className={[HEADLINE_CLASS, 'invisible col-start-1 row-start-1']}) #{headline.title}
+              span(className={[HEADLINE_CLASS, 'fp-featured-title col-start-1 row-start-1']})
+                if SCOPED_VIEW_TRANSITIONS || rotation === 0
+                  | #{story.title}
+                else
+                  each current in [story] key current.url
+                    span(className='fp-featured-enter-fallback block') #{current.title}
+  if canRotate
+    div(className='flex justify-end px-2')
+      button(type='button' onClick={() => setPaused((current) => !current)} className='min-h-8 rounded-sm px-2 text-xs text-muted-foreground outline-none hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent') #{paused ? 'Resume rotation' : 'Pause rotation'}

@@ -4,6 +4,7 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Rotate the two publisher stories in Now every 15 seconds with a scoped View Transition and a pause control.
 - Rename the trending sidebar to Right Fucking Now and add two stories per publisher from Semafor and Philstar.com.
 - Show three news headlines in the discovery sidebar, refreshed every three hours. World headlines come from Semafor and Philippine headlines come from Philstar.com. Administrators can choose the news categories.
 - Report posts, comments, profiles, broadcasts, and chat messages. Staff can review reports, manage accounts, and monitor broadcasts from Admin.

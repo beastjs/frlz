@@ -14,6 +14,7 @@ import { hashtagPath } from '@/lib/posts/paths'
 import { navigate, useRoute } from '@/lib/router'
 import { SEARCH_PATH, searchPath } from '@/lib/search/search'
 import { useDesktopRail } from './desktopRail'
+import FeaturedNews from './FeaturedNews.btsx'
 
 // Right-hand column, 1024 px and up. The search box opens /search on Enter.
 setup
@@ -74,12 +75,7 @@ aside(className='sticky top-0 hidden h-dvh w-[344px] shrink-0 flex-col gap-4 ove
       p(role='status' className='px-4 pb-4 text-sm text-muted-foreground') Loading hashtags…
 
     if featured && featured.length > 0
-      ul(aria-label='Featured news' className='border-t border-border pb-2 pt-1')
-        each story in featured key story.url
-          li
-            a(href={story.url} className='block px-4 py-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent')
-              span(className='block font-[400] text-2xs text-foreground/80 tracking-wider font-ark') #{story.source} · #{story.section}
-              span(className='mt-0.5 block font-[600] text-[14px] text-balance tracking-tight') #{story.title}
+      FeaturedNews(stories={featured})
     elseif featuredError
       p(className='px-4 pb-4 text-sm text-muted-foreground') Featured stories are unavailable.
     elseif featured === undefined

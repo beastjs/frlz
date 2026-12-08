@@ -1,0 +1,92 @@
+/* Only the title snapshots move. The list and publisher labels stay live. */
+.fp-featured-news {
+  view-transition-scope: all;
+  --featured-enter-delay: 80ms;
+  --featured-stagger: 60ms;
+  --featured-second-enter-ease: cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.fp-featured-title {
+  view-transition-name: match-element;
+  view-transition-class: featured-swap;
+}
+
+.fp-featured-news li + li .fp-featured-title {
+  view-transition-class: featured-swap featured-stagger;
+}
+
+.fp-featured-news::view-transition-group(root),
+.fp-featured-news::view-transition-new(root) {
+  animation: none;
+}
+
+.fp-featured-news::view-transition-old(root) {
+  display: none;
+}
+
+.fp-featured-news::view-transition-group(*.featured-swap) {
+  animation: none;
+  overflow: clip;
+}
+
+.fp-featured-news::view-transition-old(*.featured-swap) {
+  animation: featured-slide-out 240ms var(--ease-out) both;
+}
+
+.fp-featured-news::view-transition-old(*.featured-swap.featured-stagger) {
+  animation-delay: var(--featured-stagger);
+}
+
+.fp-featured-news::view-transition-new(*.featured-swap) {
+  animation: featured-slide-in 220ms var(--ease-out) var(--featured-enter-delay) both;
+}
+
+.fp-featured-news::view-transition-new(*.featured-swap.featured-stagger) {
+  animation-delay: calc(var(--featured-enter-delay) + var(--featured-stagger));
+  animation-timing-function: var(--featured-second-enter-ease);
+}
+
+.fp-featured-enter-fallback {
+  animation: featured-slide-in 200ms var(--ease-out) both;
+}
+
+.fp-featured-news li + li .fp-featured-enter-fallback {
+  animation-delay: var(--featured-stagger);
+  animation-timing-function: var(--featured-second-enter-ease);
+}
+
+@keyframes featured-slide-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes featured-slide-out {
+  to {
+    transform: translateY(-90%);
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-featured-news::view-transition-old(*.featured-swap) {
+    animation-name: featured-fade-out;
+  }
+
+  .fp-featured-news::view-transition-new(*.featured-swap),
+  .fp-featured-enter-fallback {
+    animation-name: featured-fade-in;
+  }
+}
+
+@keyframes featured-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes featured-fade-out {
+  to {
+    opacity: 0;
+  }
+}

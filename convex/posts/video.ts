@@ -15,6 +15,7 @@ import { fail } from "../lib/errors";
 import { canReadPost } from "./access";
 import { playbackTokenSeconds } from "../live/rules";
 import { postCounter, postsKey } from "./counters";
+import { scheduleLinkPreview } from "./linkPreviews";
 import type { PostVideoView } from "./types";
 import { syncHashtags, syncMentions } from "./write";
 
@@ -48,6 +49,7 @@ export async function onPublished(ctx: MutationCtx, post: Doc<"posts">): Promise
   await syncMentions(ctx, post, post.text ?? "");
   await postCounter.inc(ctx, postsKey(post.authorId, post.visibility));
   await enqueueFanOut(ctx, post._id);
+  await scheduleLinkPreview(ctx, post);
 }
 
 /**

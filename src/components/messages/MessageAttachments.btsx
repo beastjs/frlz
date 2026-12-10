@@ -23,6 +23,7 @@ module
 import { useCallback, useEffect, useId, useRef, useState } from 'octane'
 import { Dialog } from '@octanejs/base-ui/dialog'
 import { Icon } from '@/lib/icons'
+import InlineLinks from '@/components/links/InlineLinks.btsx'
 import ImageViewer, { IMAGE_VIEWER_BUTTON_CLASS } from '@/components/ui/ImageViewer.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import { downloadMessageFile, fetchMessageImage, formatMessageFileSize } from '@/lib/messages/attachments'
@@ -198,4 +199,5 @@ div(className={['flex min-w-0 max-w-full flex-col', multiplePhotos ? 'w-[min(21r
             li(className='min-w-0')
               AttachmentDownload(file={file} className={FILE_DOWNLOAD_CLASS})
       if caption
-        p(dir='auto' className='whitespace-pre-wrap [overflow-wrap:anywhere]') #{caption}
+        p(dir='auto' className='whitespace-pre-wrap [overflow-wrap:anywhere]')
+          InlineLinks(text={caption})

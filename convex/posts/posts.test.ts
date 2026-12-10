@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
 import { hashtagCount } from "./counters";
@@ -282,6 +282,25 @@ describe("post images", () => {
     expect(response.status).toBe(404);
   });
 
+  test("a share image is available only while the post and account are public", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const { postId, assetId } = await imagePost(ana.as, "public");
+    const path = `/img/${assetId}?share=1`;
+    expect(await t.query(api.posts.getShareMetadata, { postId })).toMatchObject({ image: SITE + path });
+    const image = await t.fetch(path, { method: "GET" });
+    expect(image.status).toBe(302);
+    expect(image.headers.get("Cache-Control")).toBe("no-store");
+
+    await ana.as.mutation(api.settings.update, { isPrivate: true });
+    expect(await ana.as.query(api.posts.getShareMetadata, { postId })).toBeNull();
+    expect((await t.fetch(path, { method: "GET" })).status).toBe(404);
+    await ana.as.mutation(api.settings.update, { isPrivate: false });
+    await ana.as.mutation(api.posts.update, { postId, visibility: "followers" });
+    expect(await ana.as.query(api.posts.getShareMetadata, { postId })).toBeNull();
+    expect((await t.fetch(path, { method: "GET" })).status).toBe(404);
+  });
+
   test("a stranger never gets a followers-only post's image URL", async () => {
     const t = setup();
     const ana = await signUp(t, "ana");
@@ -322,6 +341,33 @@ describe("post images", () => {
     expect((await t.fetch(url.slice(SITE.length), { method: "GET" })).status).toBe(404);
     expect((await t.fetch(`/img/${assetId}`, { method: "GET" })).status).toBe(404);
   });
+});
+
+test("link preview results follow the post's current link and audience", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const href = "https://example.com/story";
+    const postId = await textPost(ana.as, `Read this ${href}`);
+    const shouldFetch = () => t.query(internal.posts.linkPreviews.shouldFetch, { postId, href });
+    const preview = { href, title: "Example story", description: "A preview" };
+    expect(await shouldFetch()).toBe(true);
+    await t.mutation(internal.posts.linkPreviews.save, { postId, preview });
+    expect((await t.query(api.posts.get, { postId }))?.linkPreview).toEqual({ ...preview, imageUrl: null });
+    expect(await shouldFetch()).toBe(false);
+
+    await ana.as.mutation(api.posts.update, { postId, text: "Here is https://example.org/next" });
+    await t.mutation(internal.posts.linkPreviews.save, { postId, preview });
+    expect((await t.query(api.posts.get, { postId }))?.linkPreview).toBeUndefined();
+    const next = { postId, href: "https://example.org/next" };
+    expect(await t.query(internal.posts.linkPreviews.shouldFetch, next)).toBe(true);
+    await ana.as.mutation(api.posts.update, { postId, visibility: "private" });
+    expect(await t.query(internal.posts.linkPreviews.shouldFetch, next)).toBe(false);
+    expect(await t.query(api.posts.getShareMetadata, { postId })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe("posts.update", () => {

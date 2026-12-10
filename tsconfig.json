@@ -20,7 +20,7 @@
       }
     ]
   },
-  "include": ["src", "rsbuild.config.ts", "vitest.config.ts"],
+  "include": ["src", "e2e", "playwright.config.ts", "rsbuild.config.ts", "vitest.config.ts"],
   "exclude": ["src/lib/consoles/route-trees.ts"],
   "tsrx": {
     "compiler": "octane"

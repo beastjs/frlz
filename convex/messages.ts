@@ -6,6 +6,8 @@ import { action, env, internalMutation, internalQuery, mutation, query, type Mut
 import { CHAT_MESSAGE_MAX, chatContentProblem, cleanChatContent, hasVisibleText } from "./chat/rules";
 import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { vLinkPreview } from "./lib/linkPreviews";
+import { messageLinkPreview, scheduleMessagePreview } from "./lib/messageLinkPreviews";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { isBlockedEither, isFollowing } from "./lib/visibility";
@@ -35,6 +37,7 @@ const vPeer = v.object({
 const vMessage = v.object({
   messageId: v.id("messages"),
   text: v.string(),
+  linkPreview: v.optional(vLinkPreview),
   sentAt: v.number(),
   isMine: v.boolean(),
   attachments: v.array(v.object({ name: v.string(), size: v.number(), url: v.string(), isImage: v.boolean() })),
@@ -100,6 +103,9 @@ function messageView(message: Doc<"messages">, viewerId: Id<"users">) {
   return {
     messageId: message._id,
     text: message.text,
+    ...(message.linkPreview === undefined ? {} : {
+      linkPreview: messageLinkPreview({ kind: "direct", messageId: message._id }, message.linkPreview),
+    }),
     sentAt: message._creationTime,
     isMine: message.senderId === viewerId,
     attachments: (message.attachments ?? []).map(({ name, size, isImage }, index) => ({
@@ -270,6 +276,7 @@ async function publishMessage(
       await ctx.db.patch("conversation_members", membership._id, { lastMessageAt, unread });
     }
   }
+  await scheduleMessagePreview(ctx, { kind: "direct", messageId }, senderId, text);
   return messageId;
 }
 
@@ -383,21 +390,31 @@ export const sendWithImages = action({
   },
 });
 
+async function readableMessage(ctx: QueryCtx, messageFromUrl: string): Promise<Doc<"messages"> | null> {
+  const viewer = await getCurrentUser(ctx);
+  const messageId = ctx.db.normalizeId("messages", messageFromUrl);
+  if (viewer === null || messageId === null) return null;
+  const message = await ctx.db.get("messages", messageId);
+  if (message === null) return null;
+  const conversation = await ctx.db.get("conversations", message.conversationId);
+  const peerId = conversation === null ? null : peerIdOf(conversation, viewer._id);
+  return peerId !== null && await availablePeer(ctx, viewer._id, peerId) ? message : null;
+}
+
 export const attachmentLocation = internalQuery({
   args: { messageFromUrl: v.string(), file: v.number() },
   returns: v.union(vStoredMessageFile, v.null()),
   handler: async (ctx, { messageFromUrl, file }) => {
-    const viewer = await getCurrentUser(ctx);
-    const messageId = ctx.db.normalizeId("messages", messageFromUrl);
-    if (viewer === null || messageId === null || !Number.isInteger(file) || file < 0) return null;
-    const message = await ctx.db.get("messages", messageId);
-    const attachment = message?.attachments?.[file];
-    if (!message || !attachment) return null;
-    const conversation = await ctx.db.get("conversations", message.conversationId);
-    const peerId = conversation === null ? null : peerIdOf(conversation, viewer._id);
-    if (peerId === null || !await availablePeer(ctx, viewer._id, peerId)) return null;
-    return attachment;
+    if (!Number.isInteger(file) || file < 0) return null;
+    return (await readableMessage(ctx, messageFromUrl))?.attachments?.[file] ?? null;
   },
+});
+
+export const linkPreviewImage = internalQuery({
+  args: { messageFromUrl: v.string() },
+  returns: v.union(v.id("_storage"), v.null()),
+  handler: async (ctx, { messageFromUrl }) =>
+    (await readableMessage(ctx, messageFromUrl))?.linkPreview?.imageId ?? null,
 });
 
 export const markRead = mutation({

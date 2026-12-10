@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { vStoredLinkPreview } from "../lib/linkPreviews";
 
 export const chatTables = {
   // Live chat (Task 17, PLAN §11). One row per message in a broadcast. The author's
@@ -14,6 +15,7 @@ export const chatTables = {
     avatarAssetId: v.optional(v.id("media_assets")),
     /** Cleaned (chat/rules.ts `cleanChatContent`): 1 to CHAT_MESSAGE_MAX characters. */
     content: v.string(),
+    linkPreview: v.optional(vStoredLinkPreview),
     deletedAt: v.optional(v.number()),
     deletedBy: v.optional(v.id("users")),
     createdAt: v.number(),

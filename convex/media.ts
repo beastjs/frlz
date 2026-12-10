@@ -5,6 +5,7 @@ import { action, internalQuery, mutation } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { enforceRateLimit } from "./lib/rateLimits";
+import { canViewPost } from "./lib/visibility";
 import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
 import { isPublicImage } from "./media/publicImage";
@@ -67,11 +68,11 @@ export type ServableImage = { key: string; cache: "public" | "private" };
  * For the /img/<assetId> route: the image it may serve, or null (a 404). An avatar or
  * cover (an image on no post) is public, and so is a public broadcast's thumbnail; a
  * restricted broadcast's thumbnail needs its token `t`. An image attached to a post needs the post's
- * token `t` (media/tokens.ts), and stops serving once the post is deleted or removed.
+ * token `t` (media/tokens.ts), or a public post's share URL with current anonymous access.
  * Takes any strings because they come from the URL.
  */
 export const servableImage = internalQuery({
-  args: { assetId: v.string(), token: v.union(v.string(), v.null()) },
+  args: { assetId: v.string(), token: v.union(v.string(), v.null()), share: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<ServableImage | null> => {
     const assetId = ctx.db.normalizeId("media_assets", args.assetId);
     if (assetId === null) return null;
@@ -94,6 +95,7 @@ export const servableImage = internalQuery({
     }
     const post = await ctx.db.get("posts", attachment.postId);
     if (post === null || post.deletedAt !== undefined || post.status === "removed") return null;
+    if (args.share) return await canViewPost(ctx, null, post) ? { key, cache: "private" } : null;
     if (!(await isPostImageToken(assetId, args.token))) return null;
     return { key, cache: "private" };
   },

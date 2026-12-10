@@ -1,4 +1,4 @@
-import { authenticatedFetch } from '@/lib/firebase'
+import { authenticatedFetch, getCurrentUser } from '@/lib/firebase'
 import { optimizeForUpload } from '@/lib/images/optimize-for-upload'
 import { isImageContentType } from '@@/convex/media/rules'
 import { MESSAGE_FILE_CHUNK_BYTES, messageImageType } from '@@/convex/messages/attachmentRules'
@@ -32,10 +32,11 @@ export async function draftMessageImage(file: File): Promise<Blob | null> {
   return contentType === null ? null : file.slice(0, file.size, contentType)
 }
 
-export async function fetchMessageImage(url: string, signal: AbortSignal): Promise<Blob> {
+export async function fetchMessageImage(url: string, signal: AbortSignal, allowAnonymous = false): Promise<Blob> {
   const preview = new URL(url)
   preview.searchParams.set('preview', '1')
-  const response = await authenticatedFetch(preview, { cache: 'no-store', signal })
+  const request = allowAnonymous && getCurrentUser() === null ? fetch : authenticatedFetch
+  const response = await request(preview, { cache: 'no-store', signal })
   if (!response.ok || !isImageContentType(response.headers.get('Content-Type') ?? '')) {
     throw new Error('This image preview is unavailable.')
   }

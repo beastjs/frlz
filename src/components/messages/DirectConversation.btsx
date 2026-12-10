@@ -17,8 +17,10 @@ module
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
+import InlineLinks from '@/components/links/InlineLinks.btsx'
 import DirectMessageComposer from './DirectMessageComposer.btsx'
 import MessageAttachments from './MessageAttachments.btsx'
+import MessageLinkPreview from './MessageLinkPreview.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Link from '@/components/ui/Link.btsx'
@@ -51,6 +53,7 @@ setup
   const markRead = useMutation(api.messages.markRead)
   const [showLatest, setShowLatest] = useState(false)
   const log = useRef<HTMLDivElement | null>(null)
+  const rows = useRef<HTMLOListElement | null>(null)
   const title = useRef<HTMLHeadingElement | null>(null)
   const followingLatest = useRef(true)
   const olderAnchor = useRef<{ element: HTMLElement; top: number } | null>(null)
@@ -91,6 +94,19 @@ setup
       jumpElementTo(list, list.scrollHeight)
     }
   }, [latest, oldest])
+
+  // A link preview can grow a row after the message appears.
+  const hasRows = messages.length > 0
+  useLayoutEffect(() => {
+    const list = log.current
+    const content = rows.current
+    if (!hasRows || list === null || content === null) return
+    const observer = new ResizeObserver(() => {
+      if (followingLatest.current) jumpElementTo(list, list.scrollHeight)
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [hasRows, conversationId])
 
   useEffect(() => {
     const list = log.current
@@ -151,7 +167,7 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
               if history.status === 'canLoadMore' || history.status === 'loadingMore'
                 div(className='mb-4 flex justify-center')
                   Button(variant='ghost' size='sm' pending={history.status === 'loadingMore'} onClick={loadOlder}) Older messages
-              ol(className='flex flex-col')
+              ol(ref={rows} className='flex flex-col')
                 each row in messages key row.message.messageId
                   li.message-row(
                     ~ data-message={row.message.messageId}
@@ -168,7 +184,11 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
                       if row.message.attachments.length > 0
                         MessageAttachments(files={row.message.attachments} caption={row.message.text})
                       else
-                        p(dir='auto' className='whitespace-pre-wrap [overflow-wrap:anywhere]') #{row.message.text}
+                        p(dir='auto' className='whitespace-pre-wrap [overflow-wrap:anywhere]')
+                          InlineLinks(text={row.message.text})
+                      if row.message.linkPreview
+                        div(className={row.hasImages ? 'px-3.5 pb-2' : '-mt-2'})
+                          MessageLinkPreview(preview={row.message.linkPreview})
                     time.message-timestamp(
                       ~ dateTime={new Date(row.message.sentAt).toISOString()}
                       ~ className={['shrink-0 whitespace-nowrap text-[11px] leading-tight text-muted-foreground', row.message.isMine ? 'text-right' : 'text-left']}

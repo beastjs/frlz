@@ -1,0 +1,117 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ context, baseURL }) => {
+  // These scenarios exercise the signed-out UI. Keep all provider traffic local to the test.
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
+    ? route.continue()
+    : route.abort());
+  await context.routeWebSocket("wss://freshpic-browser-test.invalid/**", () => {});
+});
+
+for (const target of [
+  "/messages?peer=friend#thread",
+  "/notifications",
+  "/premium",
+  "/creator/go-live",
+  "/settings/account",
+  "/admin?tab=reports",
+]) {
+  test(`signed-out visitors are sent to sign-in from ${target}`, async ({ page }) => {
+    await page.goto(target);
+    await expect(page).toHaveURL(`/login?next=${encodeURIComponent(target)}`);
+    await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  });
+}
+
+test("account creation keeps the destination of a signed-out deep link", async ({ page }) => {
+  const next = encodeURIComponent("/settings/subscriptions?checkout=returned#billing");
+  const main = page.getByRole("main");
+  await page.goto(`/login?next=${next}`);
+  await main.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(`/register?next=${next}`);
+  await expect(page.getByRole("heading", { name: "Create account", exact: true })).toBeVisible();
+  await main.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(`/login?next=${next}`);
+});
+
+test("registration gives invalid fields focus and an accessible error", async ({ page }) => {
+  await page.goto("/register");
+  const form = page.getByRole("main");
+  const submit = form.getByRole("button", { name: "Create account", exact: true });
+  const email = form.getByLabel("Email", { exact: true });
+  const password = form.getByLabel("Password", { exact: true });
+  const error = form.getByRole("alert");
+
+  await submit.click();
+  await expect(email).toBeFocused();
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(error).toHaveText("Enter your email.");
+
+  await email.fill("reader@example.test");
+  await password.fill("short");
+  await submit.click();
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAttribute("aria-invalid", "true");
+  await expect(password).toHaveAccessibleDescription(/Use at least 8 characters/);
+  await expect(page).toHaveURL("/register");
+});
+
+test("search restores the query and selected tab through browser history", async ({ page }) => {
+  await page.goto("/search");
+  const field = page.getByRole("searchbox", { name: "Search" });
+  await field.fill("ridge walk");
+  await expect(page).toHaveURL("/search?q=ridge%20walk");
+
+  const types = page.getByRole("navigation", { name: "Search result types" });
+  await types.getByRole("link", { name: "People" }).click();
+  await expect(page).toHaveURL("/search?q=ridge%20walk&tab=people");
+  await expect(types.getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
+
+  await page.goBack();
+  await expect(page).toHaveURL("/search?q=ridge%20walk");
+  await expect(types.getByRole("link", { name: "All", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(page).toHaveURL("/search");
+  await expect(field).toHaveValue("");
+  await page.goForward();
+  await expect(field).toHaveValue("ridge walk");
+});
+
+test("mobile navigation opens the public Live page and Back returns to Explore", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/explore");
+  const primary = page.getByRole("navigation", { name: "Primary" });
+  await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+  await primary.getByRole("link", { name: "Live" }).click();
+  await expect(page).toHaveURL("/live");
+  await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
+  await expect(primary.getByRole("link", { name: "Live" })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(page).toHaveURL("/explore");
+  await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+});
+
+test("the post composer prompts signed-out visitors to sign in", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/explore");
+  const create = page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Create", exact: true });
+  const composer = page.getByRole("dialog", { name: "New post" });
+  await create.click();
+  await expect(composer).toBeVisible();
+  await expect(composer.getByRole("textbox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(composer).toBeHidden();
+
+  await create.click();
+  await composer.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/login?next=%2Fexplore");
+  await expect(composer).toBeHidden();
+});
+
+test("an unknown deep link shows the app's not-found page", async ({ page }) => {
+  await page.goto("/does-not-exist/freshpic-browser-test");
+  await expect(page.getByRole("heading", { name: "Not found", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("Page not found · Super Crush");
+  await page.getByRole("link", { name: "Go home" }).click();
+  await expect(page).toHaveURL("/login");
+});

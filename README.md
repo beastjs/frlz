@@ -24,6 +24,10 @@ verification before shipping:
 bun run check
 ```
 
+Run the frontend, server handler, Convex, and release-script tests with `bun run test`.
+Run the Chromium smoke suite with `bunx playwright install chromium --only-shell` once, then `bun run test:e2e`.
+The browser tests start a local app with fixture configuration, so they run without provider credentials.
+
 Use `scope` when setup belongs to an exact child position instead of the whole
 component:
 

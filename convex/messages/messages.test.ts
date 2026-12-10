@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import * as r2 from "../media/r2";
 import { errorCode, setup, signUp } from "../test/helpers.testing";
 import { DELETION_BATCH, purgeAccountRows } from "../users/deletionRows";
@@ -56,6 +56,44 @@ test("concurrent first sends create one conversation and both recipients keep th
   expect(alexInbox.page[0]!.unread).toBe(true);
   const history = await alex.as.query(api.messages.listMessages, { conversationId, paginationOpts });
   expect(history.page.map((message) => message.messageId)).toEqual(expect.arrayContaining(ids));
+});
+
+test("a direct message preview and its image are available only to the conversation participants", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = setup();
+    const alex = await signUp(t, "alex");
+    const lee = await signUp(t, "lee");
+    const stranger = await signUp(t, "stranger", { role: "admin" });
+    const href = "https://example.com/article";
+    const messageId = await alex.as.mutation(api.messages.send, { peerId: lee.userId, text: `Read ${href}, then https://example.org.` });
+    const target = { kind: "direct" as const, messageId };
+    expect(await t.query(internal.lib.messageLinkPreviews.shouldFetch, { target, href })).toBe(true);
+    expect(await t.query(internal.lib.messageLinkPreviews.shouldFetch, { target, href: "https://example.org/" })).toBe(false);
+
+    const imageId = await t.run((ctx) => ctx.storage.store(new Blob(["GIF89a"], { type: "image/gif" })));
+    await t.mutation(internal.lib.messageLinkPreviews.save, { target, preview: { href, title: "Article", imageId } });
+    const { conversationId } = (await lee.as.query(api.messages.getThread, { peerFromUrl: alex.userId }))!;
+    const args = { conversationId: conversationId!, paginationOpts };
+    const path = `${MESSAGE_ATTACHMENT_PATH}?message=${messageId}&link=direct`;
+    const page = await lee.as.query(api.messages.listMessages, args);
+    expect(page.page[0]?.linkPreview).toEqual({ href, title: "Article", imageUrl: expect.stringContaining(path) });
+    expect((await stranger.as.query(api.messages.listMessages, args)).page).toEqual([]);
+    expect((await stranger.as.fetch(path)).status).toBe(404);
+    expect((await t.fetch(path)).status).toBe(404);
+    const image = await lee.as.fetch(path);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("cache-control")).toBe("no-store");
+    expect(image.headers.get("content-type")).toBe("image/gif");
+
+    await lee.as.mutation(api.blocks.block, { userId: alex.userId });
+    expect((await alex.as.fetch(path)).status).toBe(404);
+    expect((await lee.as.fetch(path)).status).toBe(404);
+    await t.run((ctx) => purgeAccountRows(ctx, alex.userId));
+    expect(await t.run((ctx) => ctx.db.system.get("_storage", imageId))).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a stale read marker cannot clear a later message", async () => {

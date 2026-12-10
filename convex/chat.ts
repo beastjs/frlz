@@ -27,11 +27,13 @@
 // moderation removal writes one `moderation_logs` row.
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { CHAT_RECENT_LIMIT, chatContentProblem, cleanChatContent, TIMED_OUT } from "./chat/rules";
 import type { ChatMessageView, ChatRole, ChatView } from "./chat/types";
+import { markChatMessageDeleted } from "./chat/write";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { messageLinkPreview, scheduleMessagePreview } from "./lib/messageLinkPreviews";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { hiddenAuthors, isFollowing } from "./lib/visibility";
@@ -135,6 +137,9 @@ async function toMessageView(
     username: row.username,
     avatarUrl: await avatarUrl(row.avatarAssetId),
     content: row.content,
+    ...(row.linkPreview === undefined ? {} : {
+      linkPreview: messageLinkPreview({ kind: "live", messageId: row._id }, row.linkPreview),
+    }),
     createdAt: row.createdAt,
     byCreator: row.userId === session.creatorId,
     authorIsModerator,
@@ -208,8 +213,26 @@ export const send = mutation({
       content,
       createdAt: now,
     });
+    await scheduleMessagePreview(ctx, { kind: "live", messageId }, user._id, content);
     const row = (await ctx.db.get("live_stream_chat_messages", messageId))!;
     return await toMessageView(row, session, user._id, avatarUrls(ctx), role === "moderator", false, true);
+  },
+});
+
+export const linkPreviewImage = internalQuery({
+  args: { messageFromUrl: v.string() },
+  returns: v.union(v.id("_storage"), v.null()),
+  handler: async (ctx, { messageFromUrl }) => {
+    const messageId = ctx.db.normalizeId("live_stream_chat_messages", messageFromUrl);
+    if (messageId === null) return null;
+    const message = await ctx.db.get("live_stream_chat_messages", messageId);
+    if (message === null || message.deletedAt !== undefined || message.linkPreview?.imageId === undefined) return null;
+    const [viewer, author, session] = await Promise.all([
+      getCurrentUser(ctx), ctx.db.get("users", message.userId), ctx.db.get("live_stream_sessions", message.sessionId),
+    ]);
+    if (session === null || author?.status !== "active" || (await sessionAccess(ctx, viewer, session)).kind !== "granted") return null;
+    if (await hiddenAuthors(ctx, viewer?._id ?? null)(message.userId)) return null;
+    return message.linkPreview.imageId;
   },
 });
 
@@ -318,13 +341,13 @@ export const remove = mutation({
     if (message.deletedAt !== undefined) return actor !== null || isAuthor ? null : fail("NOT_FOUND");
     if (isAuthor) {
       // Your own message: deleting it isn't moderation, so nothing is logged.
-      await ctx.db.patch("live_stream_chat_messages", message._id, { deletedAt: Date.now(), deletedBy: user._id });
+      await markChatMessageDeleted(ctx, message, user._id);
       return null;
     }
     if (actor === null) return fail("FORBIDDEN");
     const author = await ctx.db.get("users", message.userId);
     if (actor !== "admin" && author !== null) await requireTargetable(ctx, actor, user._id, session.creatorId, author);
-    await ctx.db.patch("live_stream_chat_messages", message._id, { deletedAt: Date.now(), deletedBy: user._id });
+    await markChatMessageDeleted(ctx, message, user._id);
     await logAction(ctx, {
       moderatorId: user._id,
       action: "remove_chat_message",

@@ -23,13 +23,14 @@ export const serveImage = httpAction(async (ctx, request) => {
   const assetId = url.pathname.slice(IMAGE_PATH_PREFIX.length);
   if (assetId === "" || assetId.includes("/")) return new Response("Not found", { status: 404, headers: NO_STORE });
   const token = url.searchParams.get("t");
-  const image: ServableImage | null = await ctx.runQuery(internal.media.servableImage, { assetId, token });
+  const share = url.searchParams.get("share") === "1";
+  const image: ServableImage | null = await ctx.runQuery(internal.media.servableImage, { assetId, token, share });
   if (image === null) return new Response("Not found", { status: 404, headers: NO_STORE });
   if (!r2Configured()) return new Response("Image storage is not configured", { status: 503, headers: NO_STORE });
   // Keep the R2 cache key steady even if the redirect itself needs revalidation.
   const signingDate = new Date(Math.floor(Date.now() / SIGNING_WINDOW_MS) * SIGNING_WINDOW_MS);
   return new Response(null, {
     status: 302,
-    headers: { Location: await signImageRead(image.key, signingDate), "Cache-Control": REDIRECT_CACHE_CONTROL[image.cache] },
+    headers: { Location: await signImageRead(image.key, signingDate), "Cache-Control": share ? "no-store" : REDIRECT_CACHE_CONTROL[image.cache] },
   });
 });

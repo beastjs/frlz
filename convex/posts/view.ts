@@ -4,6 +4,7 @@ import type { QueryCtx } from "../_generated/server";
 import { bookmarkOf } from "../bookmarks/read";
 import { postCommentCount } from "../comments/counters";
 import { profileCard } from "../graph/people";
+import type { LinkPreview } from "../lib/linkPreviews";
 import { type AuthorAccess, authorAccessCache, canViewPostWith } from "../lib/visibility";
 import { sessionAccess } from "../live/access";
 import { sessionThumbnailUrl } from "../live/thumbnails";
@@ -23,6 +24,11 @@ async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaVi
     .take(POST_MEDIA_MAX);
   rows.sort((a, b) => a.order - b.order);
   return await Promise.all(rows.map(async (row) => ({ assetId: row.assetId, url: await postImageUrl(ctx, row.assetId) })));
+}
+
+async function linkPreviewFor(ctx: QueryCtx, preview: NonNullable<Doc<"posts">["linkPreview"]>): Promise<LinkPreview> {
+  const { imageId, ...metadata } = preview;
+  return { ...metadata, imageUrl: imageId === undefined ? null : await ctx.storage.getUrl(imageId) };
 }
 
 /** A live announcement's or replay's broadcast, for its card. */
@@ -106,7 +112,7 @@ export async function toPostView(
 
   // The reaction total only (the per-type split is reactions.summary's); the viewer's own
   // reaction, bookmark and repost are one indexed lookup each, and only when signed in.
-  const [author, media, reactions, comments, reposts, own, bookmark, reposted, live] = await Promise.all([
+  const [author, media, reactions, comments, reposts, own, bookmark, reposted, live, linkPreview] = await Promise.all([
     profileCard(ctx, post.authorId, viewerId),
     mediaFor(ctx, post._id),
     reactionTotal(ctx, post._id),
@@ -116,6 +122,7 @@ export async function toPostView(
     viewerId === null ? null : bookmarkOf(ctx, viewerId, post._id),
     viewerId === null ? null : repostOf(ctx, viewerId, post._id),
     post.liveSessionId === undefined ? undefined : liveFor(ctx, post.liveSessionId, viewerId, access),
+    post.linkPreview === undefined ? undefined : linkPreviewFor(ctx, post.linkPreview),
   ]);
   // A video post's one asset is its video, not an image: it has no image URL.
   const video = post.type === "video" ? await videoViewOf(ctx, post._id) : undefined;
@@ -124,6 +131,7 @@ export async function toPostView(
     postId: post._id,
     type: post.type,
     text: post.text ?? null,
+    ...(linkPreview === undefined ? {} : { linkPreview }),
     visibility: post.visibility,
     status: post.status,
     createdAt: post.createdAt,

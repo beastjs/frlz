@@ -1,0 +1,12 @@
+import { useMemo } from 'octane'
+import { tokenizeWebLinks } from '@@/convex/lib/webLinks'
+
+props { text }: { text: string }
+
+setup const tokens = useMemo(() => Array.from(tokenizeWebLinks(text)), [text])
+
+each token, index in tokens key index
+  if token.kind === 'link'
+    a(href={token.href} target='_blank' rel='noopener noreferrer' className='rounded-[2px] underline underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-accent') #{token.text}
+  else
+    | #{token.text}

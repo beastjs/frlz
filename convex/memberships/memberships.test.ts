@@ -116,6 +116,29 @@ test.each(["current", "legacy"] as const)("Stripe Checkout uses the creator's re
   }), { idempotencyKey });
 });
 
+test("a lost checkout response is retried with the same key and original membership price", async () => {
+  const t = setup();
+  const { creator, fan, target } = await actors(t);
+  const url = "https://checkout.stripe.com/c/pay/cs_test_membership_retry";
+  const create = vi.fn(async (params: Stripe.Checkout.SessionCreateParams, _options: Stripe.RequestOptions) => ({
+    id: "cs_test_membership_retry", status: "open", livemode: false, url, metadata: params.metadata,
+  })).mockRejectedValueOnce(new Error("Lost Stripe response"));
+  vi.spyOn(stripeClient, "testStripe").mockReturnValue({ checkout: { sessions: { create } } } as unknown as Stripe);
+  const begin = () => fan.as.action(api.memberships.checkout.begin, target);
+
+  await expect(begin()).rejects.toThrow("Lost Stripe response");
+  await expect(fan.as.query(api.memberships.myMemberships, { paginationOpts })).resolves.toMatchObject({
+    page: [{ state: "pending", canManage: false }],
+  });
+  await creator.as.mutation(api.memberships.saveOffer, { offer: { ...plan, amount: 725 } });
+  await expect(begin()).resolves.toBe(url);
+
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+  expect(create.mock.calls[1]?.[0].line_items?.[0]?.price_data?.unit_amount).toBe(500);
+  expect(create.mock.calls[1]?.[1].idempotencyKey).toMatch(/^super-crush-membership-/);
+});
+
 test.each(["current", "legacy"] as const)("only signed sandbox subscription events with %s metadata activate billing, and cancellation is reflected", async (version) => {
   const t = setup();
   const { fan, other, target } = await actors(t);

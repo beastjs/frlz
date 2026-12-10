@@ -79,3 +79,38 @@ test("production proxies only Firebase helpers to the configured origin", async 
   assert.equal(proxied.headers.get("Location"), "https://super-crush.example/__/auth/iframe");
   assert.equal(proxied.headers.get("Cache-Control"), "no-store");
 });
+
+test("public post pages include escaped share metadata in the initial HTML", async (t) => {
+  const shell = "<html><head><title>Super Crush</title></head><body><div id=\"app\"></div></body></html>";
+  const env = {
+    PUBLIC_CONVEX_URL: fixture.PUBLIC_CONVEX_URL,
+    ASSETS: { fetch: (request) => {
+      assert.equal(new URL(request.url).pathname, "/");
+      return new Response(shell, { headers: { "Content-Type": "text/html", ETag: '"shell"' } });
+    } },
+  };
+  const metadata = { title: 'Post by <Ana>', description: '"Birds" & sunsets', image: null };
+  const forward = t.mock.method(globalThis, "fetch", async (upstream, options) => {
+    assert.equal(upstream, fixture.PUBLIC_CONVEX_URL + "/api/query");
+    assert.equal(new Headers(options.headers).get("Authorization"), null);
+    const { path, args } = JSON.parse(options.body);
+    assert.equal(path, "posts:getShareMetadata");
+    return Response.json({ status: "success", value: args[0].postId === "public123" ? metadata : null });
+  });
+  const request = new Request(fixture.PRODUCTION_ORIGIN + "/p/public123?utm_source=share", {
+    headers: { Cookie: "app=private", Authorization: "Bearer private" },
+  });
+  const page = await worker.fetch(request, env);
+  const html = await page.text();
+  assert.match(html, /<meta property="og:title" content="Post by &lt;Ana&gt;">/);
+  assert.match(html, /<meta property="og:description" content="&quot;Birds&quot; &amp; sunsets">/);
+  assert.match(html, /<meta property="og:url" content="https:\/\/super-crush\.example\/p\/public123">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/super-crush\.example\/share\.png">/);
+  assert.match(html, /<div id="app"><\/div>/);
+  assert.equal(page.headers.get("Cache-Control"), "no-store");
+  assert.equal(page.headers.get("ETag"), null);
+
+  const hidden = await worker.fetch(new Request(fixture.PRODUCTION_ORIGIN + "/p/private123"), env);
+  assert.equal(await hidden.text(), shell);
+  assert.equal(forward.mock.callCount(), 2);
+});

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -14,8 +15,9 @@ export default defineConfig({
         },
       },
       {
+        resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
         test: {
-          // Pure frontend modules (router matching, error copy). No DOM needed.
+          // Frontend modules and server handlers that don't need a DOM.
           name: "src",
           environment: "node",
           include: ["src/**/*.vitest.ts"],

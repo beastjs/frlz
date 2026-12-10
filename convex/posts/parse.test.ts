@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { firstWebLink } from "../lib/webLinks";
 import { extractHashtags, extractMentions, postTextLength, tokenizePostText } from "./parse";
 
 describe("extractHashtags", () => {
@@ -94,6 +95,25 @@ describe("tokenizePostText", () => {
     const values = (kind: "hashtag" | "mention") => tokens.flatMap((t) => (t.kind === kind ? [t.value] : []));
     expect(values("hashtag")).toEqual(["a", "a"]);
     expect(values("mention")).toEqual(["abc"]);
+  });
+
+  test("keeps URL fragments, paths and punctuation separate from mentions and hashtags", () => {
+    const text = "See (https://example.com/@other/A_(B)#section), www.example.com! #Outside @ana";
+    const tokens = tokenizePostText(text);
+    expect(tokens.filter((token) => token.kind === "link")).toEqual([
+      { kind: "link", text: "https://example.com/@other/A_(B)#section", href: "https://example.com/@other/A_(B)#section" },
+      { kind: "link", text: "www.example.com", href: "https://www.example.com/" },
+    ]);
+    expect(tokens.map((token) => token.text).join("")).toBe(text);
+    expect(extractHashtags(text)).toEqual(["outside"]);
+    expect(extractMentions(text)).toEqual(["ana"]);
+    expect(firstWebLink(text)).toBe("https://example.com/@other/A_(B)#section");
+  });
+
+  test("keeps email, invalid URLs and non-web schemes as text", () => {
+    const text = "a@www.example.com javascript:alert(1) https:///example.com https://user:pass@example.com";
+    expect(firstWebLink(text)).toBeUndefined();
+    expect(tokenizePostText(text)).toEqual([{ kind: "text", text }]);
   });
 });
 

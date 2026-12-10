@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-production/
+dist-e2e/
 .beast/
 *.tsbuildinfo
 .env
@@ -11,3 +12,4 @@ dist-production/
 .dev.vars
 .dev.vars.*
 .wrangler/
+test-results/

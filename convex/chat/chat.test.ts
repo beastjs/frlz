@@ -5,10 +5,11 @@
 // chatSend token bucket (3 per 5 s, capacity 3).
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ErrorData } from "../lib/errors";
 import { isListed } from "../live/status";
+import { MESSAGE_ATTACHMENT_PATH } from "../messages/attachmentRules";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
 import { CHAT_MESSAGE_MAX, CHAT_RECENT_LIMIT, chatContentProblem, cleanChatContent, hasVisibleText } from "./rules";
 
@@ -101,6 +102,31 @@ describe("chat.send", () => {
     expect(await contents(t, sessionId)).toEqual(["hello there"]);
     const row = await t.run(async (ctx) => (await ctx.db.query("live_stream_chat_messages").collect())[0]!);
     expect(row).toMatchObject({ sessionId, userId: viewer.userId, username: "viewer_one", content: "hello there", createdAt: sent.createdAt });
+  });
+
+  test("previews respect broadcast visibility and are removed with live chat messages", async () => {
+    const t = setup();
+    const { creator, sessionId } = await broadcast(t);
+    const href = "https://example.com/stream";
+    const { messageId } = await send(creator.as, sessionId, href);
+    const target = { kind: "live" as const, messageId };
+    expect(await t.query(internal.lib.messageLinkPreviews.shouldFetch, { target, href })).toBe(true);
+    const imageId = await t.run((ctx) => ctx.storage.store(new Blob(["GIF89a"], { type: "image/gif" })));
+    await t.mutation(internal.lib.messageLinkPreviews.save, { target, preview: { href, title: "Stream", imageId } });
+    const path = `${MESSAGE_ATTACHMENT_PATH}?message=${messageId}&link=live`;
+    const chat = await t.query(api.chat.listRecent, { sessionId });
+    expect(chat?.messages[0]?.linkPreview).toEqual({ href, title: "Stream", imageUrl: expect.stringContaining(path) });
+    expect((await t.fetch(path)).status).toBe(200);
+
+    await patchSession(t, sessionId, { visibility: "private" });
+    expect(await t.query(api.chat.listRecent, { sessionId })).toBeNull();
+    expect((await t.fetch(path)).status).toBe(404);
+    expect((await creator.as.fetch(path)).status).toBe(200);
+
+    await creator.as.mutation(api.chat.remove, { messageId });
+    expect((await creator.as.fetch(path)).status).toBe(404);
+    expect(await t.run((ctx) => ctx.db.system.get("_storage", imageId))).toBeNull();
+    expect(await t.query(internal.lib.messageLinkPreviews.shouldFetch, { target, href })).toBe(false);
   });
 
   test("signed out is UNAUTHENTICATED; an account with no username is VALIDATION", async () => {

@@ -45,6 +45,7 @@ import { toast } from '@/lib/toast'
 import { useSession } from '@/stores/session'
 import LivePostBlock from '@/components/live/LivePostBlock.btsx'
 import EditPostDialog from './EditPostDialog.btsx'
+import LinkPreviewCard from '@/components/links/LinkPreviewCard.btsx'
 import PostMediaGrid from './PostMediaGrid.btsx'
 import PostText from './PostText.btsx'
 import PostVideo from './PostVideo.btsx'
@@ -197,6 +198,8 @@ div(className={initialPosition === undefined ? LEAVING_ROW_CLASS : FOLDING_ROW_C
             elseif card.media.length > 0
               div(className={card.media.length > 1 ? '-me-4' : undefined})
                 PostMediaGrid(media={card.media} prioritizeFirst={expanded})
+            if card.linkPreview
+              LinkPreviewCard(preview={card.linkPreview})
             if expanded
               p(className='mt-3 text-sm text-muted-foreground')
                 time(dateTime={datetime}) #{fullTime}

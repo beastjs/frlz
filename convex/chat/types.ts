@@ -1,4 +1,5 @@
 import type { Id } from "../_generated/dataModel";
+import type { LinkPreview } from "../lib/linkPreviews";
 import type { ChatMode } from "../live/types";
 
 /** One chat message as a viewer sees it. */
@@ -8,6 +9,7 @@ export type ChatMessageView = {
   username: string;
   avatarUrl: string | null;
   content: string;
+  linkPreview?: LinkPreview;
   createdAt: number;
   /** Written by the broadcast's creator (a badge). */
   byCreator: boolean;

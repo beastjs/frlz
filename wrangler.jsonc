@@ -1,26 +1,37 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Static-assets-only Worker serving the rsbuild output.
   "name": "supercrush",
+  "main": "./scripts/workers/production.mjs",
   "compatibility_date": "2026-11-18",
+  "vars": {
+    "PUBLIC_CONVEX_URL": "https://cool-cobra-150.convex.cloud"
+  },
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/p/*"]
   },
   "env": {
     // `bun run deploy:staging`. Staging uses the dev Convex deployment for now.
     "staging": {
-      "name": "supercrush-staging"
+      "name": "supercrush-staging",
+      "vars": {
+        "PUBLIC_CONVEX_URL": "https://cool-cobra-150.convex.cloud"
+      }
     },
     "production": {
       "account_id": "c23c4b0675fa2c6e7530e74e31bc17c5",
       "name": "supercrush-production",
-      "main": "./scripts/workers/production.mjs",
+      // The production build supplies the validated Convex origin via --var.
+      "vars": {
+        "PUBLIC_CONVEX_URL": ""
+      },
       "assets": {
         "directory": "./dist-production",
         "binding": "ASSETS",
         "not_found_handling": "single-page-application",
-        "run_worker_first": ["/__/auth", "/__/auth/*", "/__/firebase/init.json"]
+        "run_worker_first": ["/p/*", "/__/auth", "/__/auth/*", "/__/firebase/init.json"]
       }
     }
   }

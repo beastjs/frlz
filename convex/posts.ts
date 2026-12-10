@@ -7,20 +7,24 @@ import { v } from "convex/values";
 import { canReadPost } from "./posts/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { action, mutation, query, type MutationCtx } from "./_generated/server";
+import { action, env, mutation, query, type MutationCtx } from "./_generated/server";
 import { enqueueFanOut, enqueuePostCleanup, widensFeedAudience } from "./feed/pool";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { deletePreviewImage } from "./lib/linkPreviews";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { vPostType, vVisibility } from "./lib/validators";
 import { authorAccess, authorAccessCache, canViewPost, canViewPostWith } from "./lib/visibility";
+import { firstWebLink } from "./lib/webLinks";
 import { requireMuxSigning } from "./live/providers/mux/config";
 import { isSessionThumbnail } from "./live/thumbnails";
 import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/types";
-import { requireOwnReadyImage } from "./media/assets";
+import { requireOwnReadyImage, servableImageKey } from "./media/assets";
+import { r2Configured } from "./media/r2";
 import { postCounter, postsKey } from "./posts/counters";
-import { postContentProblem, postTextProblem } from "./posts/rules";
+import { scheduleLinkPreview } from "./posts/linkPreviews";
+import { POST_MEDIA_MAX, postContentProblem, postTextProblem } from "./posts/rules";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
@@ -163,6 +167,46 @@ export const get = query({
   },
 });
 
+/** Metadata for an anonymous social crawler, independent of any signed-in viewer. */
+export const getShareMetadata = query({
+  args: { postId: v.string() },
+  returns: v.union(v.null(), v.object({
+    title: v.string(),
+    description: v.string(),
+    image: v.union(v.string(), v.null()),
+  })),
+  handler: async (ctx, args) => {
+    const id = ctx.db.normalizeId("posts", args.postId);
+    if (id === null) return null;
+    let post = await ctx.db.get("posts", id);
+    if (post === null || !(await canViewPost(ctx, null, post))) return null;
+    if (post.repostOfId !== undefined) {
+      post = await ctx.db.get("posts", post.repostOfId);
+      if (post === null || post.repostOfId !== undefined || !(await canViewPost(ctx, null, post))) return null;
+    }
+    const profile = await profileForUser(ctx, post.authorId);
+    if (profile === null) return null;
+
+    let image: string | null = null;
+    if ((post.type === "image" || post.type === "carousel") && r2Configured()) {
+      const media = await ctx.db.query("post_media").withIndex("by_post", (q) => q.eq("postId", post._id)).take(POST_MEDIA_MAX);
+      const [first] = media.sort((a, b) => a.order - b.order);
+      if (first !== undefined && servableImageKey(await ctx.db.get("media_assets", first.assetId)) !== null) {
+        image = `${env.CONVEX_SITE_URL}/img/${first.assetId}?share=1`;
+      }
+    }
+    if (image === null && post.linkPreview?.imageId !== undefined) image = await ctx.storage.getUrl(post.linkPreview.imageId);
+    const text = post.text?.replace(/\s+/g, " ").trim() ?? "";
+    const characters = Array.from(text);
+    const description = characters.length <= 200 ? text : `${characters.slice(0, 199).join("")}…`;
+    return {
+      title: `Post by ${profile.displayName} (@${profile.username}) · Super Crush`,
+      description: description || "View this post on Super Crush.",
+      image,
+    };
+  },
+});
+
 /**
  * The caller's own post, live (not deleted or removed), for changing it. Someone else's
  * post is `FORBIDDEN` when the caller can see it, and `NOT_FOUND` when they can't (so
@@ -200,7 +244,15 @@ export const update = mutation({
       patch.editedAt = Date.now();
     }
     if (Object.keys(patch).length === 0) return null;
+    const next = { ...post, ...patch };
+    if (post.linkPreview !== undefined &&
+      (next.visibility !== "public" || firstWebLink(next.text ?? "") !== post.linkPreview.href)) {
+      await deletePreviewImage(ctx, post.linkPreview);
+      patch.linkPreview = undefined;
+      next.linkPreview = undefined;
+    }
     await ctx.db.patch("posts", post._id, patch);
+    await scheduleLinkPreview(ctx, next);
     const published = post.status === "published";
     if (patch.visibility !== undefined && published) {
       await postCounter.dec(ctx, postsKey(user._id, post.visibility));
@@ -236,7 +288,8 @@ export const remove = mutation({
       return null;
     }
     if (post.deletedAt !== undefined) return null;
-    await ctx.db.patch("posts", post._id, { deletedAt: Date.now() });
+    await deletePreviewImage(ctx, post.linkPreview);
+    await ctx.db.patch("posts", post._id, { deletedAt: Date.now(), linkPreview: undefined });
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");
     // Only a published post counts: a processing or failed video never did, and a post a

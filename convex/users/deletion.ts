@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { components, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
+import { deletePreviewImage } from "../lib/linkPreviews";
 import { resetUserRateLimits } from "../lib/rateLimits";
 import { viewerPresence } from "../live/presence";
 import { IMAGE_UPLOAD_TTL_MS } from "../media/r2";
@@ -47,7 +48,8 @@ export const providerComplete = internalMutation({
 async function purgeSession(ctx: MutationCtx, session: Doc<"live_stream_sessions">): Promise<null> {
   const { _id: id, creatorId } = session;
   if (
-    await drainRows(ctx, "live_stream_chat_messages", ctx.db.query("live_stream_chat_messages").withIndex("by_session_and_created", (q) => q.eq("sessionId", id)))
+    await drainRows(ctx, "live_stream_chat_messages", ctx.db.query("live_stream_chat_messages").withIndex("by_session_and_created", (q) => q.eq("sessionId", id)),
+      (row) => deletePreviewImage(ctx, row.linkPreview))
     || await drainRows(ctx, "live_reaction_events", ctx.db.query("live_reaction_events").withIndex("by_session_and_created", (q) => q.eq("sessionId", id)))
     || await drainRows(ctx, "notifications", ctx.db.query("notifications").withIndex("by_session", (q) => q.eq("sessionId", id)))
     || !await viewerPresence.clear(ctx, id, DELETION_BATCH)

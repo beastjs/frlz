@@ -16,13 +16,21 @@ export const attachmentPreflight = httpAction(async () => new Response(null, { s
 export const serveAttachment = httpAction(async (ctx, request) => {
   const { searchParams } = new URL(request.url);
   const messageFromUrl = searchParams.get("message") ?? "";
-  const index = searchParams.get("file");
-  if (index === null || !/^\d$/.test(index)) return new Response(null, { status: 404, headers: corsHeaders });
-  const attachment = await ctx.runQuery(internal.messages.attachmentLocation, { messageFromUrl, file: Number(index) });
-  if (attachment === null) return new Response(null, { status: 404, headers: corsHeaders });
-  const file = "r2Key" in attachment ? await chatImageStorage.read(attachment.r2Key) : await ctx.storage.get(attachment.storageId);
+  const link = searchParams.get("link");
+  let file: Blob | null;
+  if (link === "direct" || link === "live") {
+    const query = link === "direct" ? internal.messages.linkPreviewImage : internal.chat.linkPreviewImage;
+    const imageId = await ctx.runQuery(query, { messageFromUrl });
+    file = imageId === null ? null : await ctx.storage.get(imageId);
+  } else {
+    const index = searchParams.get("file");
+    if (index === null || !/^\d$/.test(index)) return new Response(null, { status: 404, headers: corsHeaders });
+    const attachment = await ctx.runQuery(internal.messages.attachmentLocation, { messageFromUrl, file: Number(index) });
+    if (attachment === null) return new Response(null, { status: 404, headers: corsHeaders });
+    file = "r2Key" in attachment ? await chatImageStorage.read(attachment.r2Key) : await ctx.storage.get(attachment.storageId);
+  }
   if (file === null) return new Response(null, { status: 404, headers: corsHeaders });
-  const preview = searchParams.get("preview") === "1";
+  const preview = link === "direct" || link === "live" || searchParams.get("preview") === "1";
   const imageType = preview ? await messageImageType(file) : null;
   if (preview && imageType === null) return new Response(null, { status: 415, headers: corsHeaders });
   return new Response(file, {

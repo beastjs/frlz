@@ -1,8 +1,10 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { markChatMessageDeleted } from "../chat/write";
 import { deleteComment } from "../comments/write";
 import { enqueuePostCleanup } from "../feed/pool";
 import { fail } from "../lib/errors";
+import { deletePreviewImage } from "../lib/linkPreviews";
 import { holdAndFinishSession, openSessionOf } from "../live/channel";
 import { isFinal } from "../live/status";
 import { postCounter, postsKey } from "../posts/counters";
@@ -35,7 +37,8 @@ export async function suspendAccount(ctx: MutationCtx, actor: Doc<"users">, acco
 async function suppressPost(ctx: MutationCtx, post: Doc<"posts">, disposition: Disposition): Promise<void> {
   if (post.deletedAt !== undefined || post.moderationDisposition === "removed") return;
   if (post.status === "removed" && (post.moderationDisposition !== "hidden" || disposition !== "removed")) return;
-  await ctx.db.patch("posts", post._id, { status: "removed", moderationDisposition: disposition });
+  await deletePreviewImage(ctx, post.linkPreview);
+  await ctx.db.patch("posts", post._id, { status: "removed", moderationDisposition: disposition, linkPreview: undefined });
   if (post.status === "removed") return;
   await syncHashtags(ctx, post, "");
   await syncMentions(ctx, post, "");
@@ -59,7 +62,7 @@ export async function suppressTarget(ctx: MutationCtx, actor: Doc<"users">, targ
       return await deleteComment(ctx, target.row);
     case "chat_message":
       if (target.row.deletedAt === undefined) {
-        await ctx.db.patch("live_stream_chat_messages", target.row._id, { deletedAt: Date.now(), deletedBy: actor._id });
+        await markChatMessageDeleted(ctx, target.row, actor._id);
       }
       return;
     case "live_session": {

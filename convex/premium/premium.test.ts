@@ -69,6 +69,28 @@ test("Premium checkout is account-bound, uses the configured recurring price, an
   await expect(as.query(api.premium.status, {})).resolves.toMatchObject({ state: "pending", accessUntil: null });
 });
 
+test("a lost Premium checkout response can be retried without granting access or changing the Stripe key", async () => {
+  const t = setup();
+  const { as } = await signUp(t, "premium_retry");
+  const url = "https://checkout.stripe.com/c/pay/cs_test_premium_retry";
+  const create = vi.fn(async (params: Stripe.Checkout.SessionCreateParams, _options: Stripe.RequestOptions) => ({
+    id: "cs_test_premium_retry", status: "open", livemode: false, url, metadata: params.metadata,
+  })).mockRejectedValueOnce(new Error("Lost Stripe response"));
+  vi.spyOn(stripeClient, "premiumStripe").mockReturnValue({
+    prices: { retrieve: async () => ({
+      active: true, livemode: false, unit_amount: 750, recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
+    }) },
+    checkout: { sessions: { create } },
+  } as unknown as Stripe);
+
+  await expect(as.action(api.premium.checkout.begin, {})).rejects.toThrow("Lost Stripe response");
+  await expect(as.action(api.premium.checkout.begin, {})).resolves.toBe(url);
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+  expect(create.mock.calls[1]?.[1].idempotencyKey).toEqual(expect.any(String));
+  await expect(as.query(api.premium.status, {})).resolves.toMatchObject({ state: "pending", accessUntil: null, canManage: false });
+});
+
 test("Premium requires a signed matching paid invoice and an active subscription owned by the account", async () => {
   vi.useFakeTimers();
   const t = setup();

@@ -18,6 +18,24 @@ test("a regular member cannot access staff reads or write roles", async () => {
   expect(await errorCode(moderator.as.mutation(api.admin.setRole, { userId: member.userId, role: "admin" }))).toBe("FORBIDDEN");
 });
 
+test("demoting a moderator revokes queue access for their existing identity", async () => {
+  const t = setup();
+  const admin = await signUp(t, "demotion_admin", { role: "admin" });
+  const moderator = await signUp(t, "demotion_mod", { role: "moderator" });
+  const author = await signUp(t, "demotion_author");
+  const postId = await author.as.mutation(api.posts.create, { type: "text", text: "Reported post", visibility: "public" });
+  const { reportId } = await moderator.as.mutation(api.reports.create, { targetType: "post", targetId: postId, reason: "spam" });
+  const queue = { status: "open" as const, ...page };
+  expect((await moderator.as.query(api.admin.listReports, queue)).page).toMatchObject([{ reportId }]);
+
+  await admin.as.mutation(api.admin.setRole, { userId: moderator.userId, role: "user" });
+  expect(await errorCode(moderator.as.query(api.admin.listReports, queue))).toBe("FORBIDDEN");
+  expect(await errorCode(moderator.as.mutation(api.admin.resolveReport, { reportId, action: "remove" }))).toBe("FORBIDDEN");
+  expect((await admin.as.query(api.admin.listReports, queue)).page).toMatchObject([{ reportId, action: null }]);
+  expect(await t.query(api.posts.get, { postId })).toMatchObject({ postId, status: "published" });
+  expect((await admin.as.query(api.admin.listLog, page)).page).toMatchObject([{ action: "set_role", targetId: moderator.userId }]);
+});
+
 test("deployment bootstrap promotes only the first active admin by username", async () => {
   const t = setup();
   const first = await signUp(t, "first_admin");

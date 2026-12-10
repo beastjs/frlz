@@ -13,7 +13,7 @@ import Link from '@/components/ui/Link.btsx'
 import { hashtagPath } from '@/lib/posts/paths'
 import { profilePath } from '@/lib/profile/paths'
 
-// A post's text with its #hashtags and @mentions linked (the same rules the server
+// A post's text with its URLs, #hashtags and @mentions linked (the same rules the server
 // records them by). Line breaks are kept. Every syntactically valid @mention links to
 // /u/<name>, which shows "isn't available" for one that doesn't exist.
 props { text, large = false }: PostTextProps
@@ -27,5 +27,7 @@ p(className={['whitespace-pre-wrap break-words', large ? 'text-[17px] leading-7'
       Link(href={hashtagPath(token.value)} className={LINK_CLASS}) #{token.text}
     elseif token.kind === 'mention'
       Link(href={profilePath(token.value)} className={LINK_CLASS}) #{token.text}
+    elseif token.kind === 'link'
+      a(href={token.href} target='_blank' rel='noopener noreferrer' className={`${LINK_CLASS} underline underline-offset-2`}) #{token.text}
     else
       | #{token.text}

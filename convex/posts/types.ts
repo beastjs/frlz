@@ -1,4 +1,5 @@
 import { type Infer, v } from "convex/values";
+import { vLinkPreview } from "../lib/linkPreviews";
 import { vLiveStatus, vPostStatus, vPostType, vReactionType, vVisibility } from "../lib/validators";
 import { vReplayStatus } from "../live/schema";
 import { vProfileView } from "../profiles/types";
@@ -46,6 +47,7 @@ export const vOriginalPostView = v.object({
   postId: v.id("posts"),
   type: vPostType,
   text: vNullableString,
+  linkPreview: v.optional(vLinkPreview),
   visibility: vVisibility,
   status: vPostStatus,
   createdAt: v.number(),

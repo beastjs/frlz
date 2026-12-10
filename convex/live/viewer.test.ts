@@ -412,6 +412,39 @@ describe("getForViewer: who may watch", () => {
     expect(await errorCode(fan.as.action(api.live.getPlaybackToken, { sessionId }))).toBe("FORBIDDEN");
     expect(await fan.as.query(api.live.getForViewer, { sessionId })).toMatchObject({ access: "denied", reason: "followers_only" });
   });
+
+  test("a channel ban revokes playback, chat, reactions, and presence for an existing viewer", async () => {
+    const t = setup();
+    const broadcaster = await creator(t);
+    const fan = await signUp(t, "fan");
+    const audience = await signUp(t, "other_viewer");
+    const session = { sessionId: await seedSession(t, broadcaster) };
+    const beat = { ...session, sessionToken: "viewer_test_tab_01" };
+    const reaction = { ...session, reaction: "love" };
+    const message = await fan.as.mutation(api.chat.send, { ...session, content: "Hello viewers" });
+    await fan.as.mutation(api.live.heartbeat, beat);
+    await fan.as.mutation(api.reactions.sendLive, reaction);
+    expect(await fan.as.action(api.live.getPlaybackToken, session)).toMatchObject({ playbackId: SIGNED_ID });
+
+    const target = { creatorId: broadcaster.userId, userId: fan.userId };
+    await broadcaster.as.mutation(api.moderation.banFromStream, target);
+    expect(await fan.as.query(api.live.getForViewer, session)).toMatchObject({ access: "denied", reason: "banned" });
+    expect(await fan.as.query(api.chat.listRecent, session)).toBeNull();
+    expect(await fan.as.query(api.reactions.liveTotals, session)).toBeNull();
+    expect(await errorCode(fan.as.action(api.live.getPlaybackToken, session))).toBe("BANNED");
+    expect(await errorCode(fan.as.mutation(api.live.heartbeat, beat))).toBe("BANNED");
+    expect(await errorCode(fan.as.mutation(api.chat.send, { ...session, content: "After the ban" }))).toBe("BANNED");
+    expect(await errorCode(fan.as.mutation(api.reactions.sendLive, reaction))).toBe("BANNED");
+    expect(await audience.as.query(api.chat.listRecent, session)).toMatchObject({ messages: [{ messageId: message.messageId }] });
+    expect(await audience.as.query(api.reactions.liveTotals, session)).toMatchObject({ love: 1 });
+
+    await broadcaster.as.mutation(api.moderation.unban, target);
+    expect(await fan.as.action(api.live.getPlaybackToken, session)).toMatchObject({ playbackId: SIGNED_ID });
+    expect(await fan.as.query(api.chat.listRecent, session)).toMatchObject({ messages: [{ messageId: message.messageId }] });
+    await fan.as.mutation(api.live.heartbeat, beat);
+    await fan.as.mutation(api.live.leave, beat);
+    await drain(t);
+  });
 });
 
 describe("playbackTokenSeconds", () => {

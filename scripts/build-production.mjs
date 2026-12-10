@@ -104,7 +104,7 @@ export function productionHeaders({ convexOrigin, convexSite, firebaseOrigin, r2
       "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://www.googleapis.com",
       "https://www.google.com/recaptcha/", "https://*.mux.com", "https://*.litix.io", "https://storage.googleapis.com", r2Origin,
     ].join(" "),
-    "img-src": `'self' data: blob: ${convexSite} ${r2Origin} https://image.mux.com https://*.litix.io`,
+    "img-src": `'self' data: blob: ${convexOrigin} ${convexSite} ${r2Origin} https://image.mux.com https://*.litix.io`,
     "media-src": "'self' blob: https://*.mux.com",
     "font-src": "'self'",
     "frame-src": `'self' ${firebaseOrigin} https://accounts.google.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/`,
@@ -174,6 +174,7 @@ function build() {
       const worker = spawnSync(join(root, "node_modules/.bin/wrangler"), [
         "deploy", "--env", "production", "--assets", output,
         "--var", `FIREBASE_PROJECT_ID:${config.publicValues.PUBLIC_FIREBASE_PROJECT_ID}`,
+        "--var", `PUBLIC_CONVEX_URL:${config.convexOrigin}`,
         ...(dryRun ? ["--dry-run"] : []),
       ], { cwd: root, stdio: "inherit" });
       if (worker.error) throw worker.error;

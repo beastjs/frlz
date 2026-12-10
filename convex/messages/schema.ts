@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { vStoredLinkPreview } from "../lib/linkPreviews";
 
 const attachmentFields = {
   name: v.string(),
@@ -31,6 +32,7 @@ export const messagesTables = {
     conversationId: v.id("conversations"),
     senderId: v.id("users"),
     text: v.string(),
+    linkPreview: v.optional(vStoredLinkPreview),
     attachments: v.optional(v.array(vStoredMessageFile)),
   })
     .index("by_conversationId", ["conversationId"])

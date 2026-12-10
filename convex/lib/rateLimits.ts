@@ -6,6 +6,7 @@ import { fail } from "./errors";
 
 const limits = {
   postCreate: { kind: "fixed window", rate: 10, period: MINUTE },
+  linkPreview: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 20 },
   commentCreate: { kind: "fixed window", rate: 20, period: MINUTE },
   follow: { kind: "fixed window", rate: 60, period: HOUR },
   report: { kind: "fixed window", rate: 20, period: HOUR },
@@ -21,6 +22,10 @@ const limits = {
 } as const;
 
 const rateLimiter = new RateLimiter(components.rateLimiter);
+
+export async function takeLinkPreviewSlot(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
+  return (await rateLimiter.limit(ctx, "linkPreview", { key: userId, config: limits.linkPreview })).ok;
+}
 
 /** Charge the signed-in user inside the write transaction. A failed mutation rolls it back. */
 export async function enforceRateLimit(ctx: MutationCtx, name: keyof typeof limits, userId: Id<"users">): Promise<void> {

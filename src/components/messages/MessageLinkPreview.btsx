@@ -1,0 +1,49 @@
+module
+  import type { LinkPreview } from '@@/convex/lib/linkPreviews'
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
+import LinkPreviewCard from '@/components/links/LinkPreviewCard.btsx'
+import { fetchMessageImage } from '@/lib/messages/attachments'
+
+props { preview, allowAnonymous = false, onResize }: { preview: LinkPreview; allowAnonymous?: boolean; onResize?: () => void }
+
+setup
+  const container = useRef<HTMLDivElement | null>(null)
+  const [image, setImage] = useState<{ url: string; src: string } | null>(null)
+  const url = preview.imageUrl
+  const src = image !== null && image.url === url ? image.src : null
+
+  useEffect(() => {
+    const element = container.current
+    if (element === null || url === null) return
+    const controller = new AbortController()
+    let objectUrl: string | undefined
+    const load = () => {
+      void fetchMessageImage(url, controller.signal, allowAnonymous).then((file) => {
+        if (controller.signal.aborted) return
+        objectUrl = URL.createObjectURL(file)
+        setImage({ url, src: objectUrl })
+      }).catch(() => {})
+    }
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      observer?.disconnect()
+      load()
+    }, { rootMargin: '160px 0px' })
+    if (observer === null) load()
+    else observer.observe(element)
+    return () => {
+      observer?.disconnect()
+      controller.abort()
+      if (objectUrl !== undefined) URL.revokeObjectURL(objectUrl)
+    }
+  }, [url, allowAnonymous])
+
+  useLayoutEffect(() => {
+    onResize?.()
+  }, [src])
+
+div(ref={container} className='min-w-0')
+  LinkPreviewCard(preview={preview} compact={true})
+    if src !== null
+      img(src={src} alt='' className='aspect-[5/2] w-full border-b border-border object-cover' decoding='async' onError={() => setImage(null)})

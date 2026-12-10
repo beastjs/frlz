@@ -37,6 +37,8 @@ module
 import { useLayoutEffect, useRef, useState } from 'octane'
 import { Menu } from '@octanejs/base-ui/menu'
 import { openReport } from '@/lib/moderation/report'
+import InlineLinks from '@/components/links/InlineLinks.btsx'
+import MessageLinkPreview from '@/components/messages/MessageLinkPreview.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
@@ -44,8 +46,8 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { durationLabel } from '@/lib/live/moderation'
 import { profilePath } from '@/lib/profile/paths'
 
-// One chat message: avatar, name (a Creator or Mod badge), and the text as typed: plain
-// text, line breaks kept, no markdown or link previews. A ⋯ menu (Task 19): Delete on
+// One chat message: avatar, name (a Creator or Mod badge), and text with web links.
+// A ⋯ menu (Task 19): Delete on
 // your own message; for the creator, moderators and admins, Remove, Time out (1, 5 or 10
 // minutes) and Ban on others', each shown only where the rules allow it.
 props { rowKey, message, pending, entering, menu, canReport = false, onRemove, onTimeout, onBan, onResize }: ChatMessageProps
@@ -64,7 +66,7 @@ setup
       return
     }
     onResize()
-  }, [expanded, overflows])
+  }, [expanded, overflows, message.linkPreview?.href])
   // Measured before paint: Show more only when the clamp actually cut something.
   useLayoutEffect(() => {
     const body = bodyRef.current
@@ -83,11 +85,14 @@ li(tabIndex={-1} data-chat-key={rowKey} aria-busy={pending || undefined} classNa
         span(title='Moderator' className={[BADGE_CLASS, 'bg-surface-2 text-foreground/80']})
           span(aria-hidden={true}) Mod
           span(className='sr-only') Moderator
-      span(className='whitespace-pre-line break-words text-foreground') #{message.content}
+      span(className='whitespace-pre-line [overflow-wrap:anywhere] text-foreground')
+        InlineLinks(text={message.content})
       if pending
         span(className='sr-only') (sending)
     if overflows || expanded
       button(type='button' onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className='mt-0.5 rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent') #{expanded ? 'Show less' : 'Show more'}
+    if message.linkPreview
+      MessageLinkPreview(preview={message.linkPreview} allowAnonymous={true} onResize={onResize})
   if menu !== null || canReport
     Menu.Root
       Menu.Trigger(className={TRIGGER_CLASS} aria-label={menu?.own ? 'Your message options' : `Message options for @${message.username}`})

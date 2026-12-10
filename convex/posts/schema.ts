@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { vStoredLinkPreview } from "../lib/linkPreviews";
 import { vPostStatus, vPostType, vVisibility } from "../lib/validators";
 
 export const postsTables = {
@@ -10,6 +11,7 @@ export const postsTables = {
     type: vPostType,
     /** Trimmed; absent when the post has no text. At most POST_TEXT_MAX characters. */
     text: v.optional(v.string()),
+    linkPreview: v.optional(vStoredLinkPreview),
     visibility: vVisibility,
     /** Only `published` posts follow the visibility rules; see `canViewPost`. */
     status: vPostStatus,

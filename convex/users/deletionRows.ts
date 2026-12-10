@@ -4,6 +4,7 @@ import { commentCounter, commentRepliesKey, postCommentsKey } from "../comments/
 import { deleteComment } from "../comments/write";
 import { followCounter, followersKey, followingKey } from "../graph/counters";
 import { removeFollow } from "../graph/follows";
+import { deletePreviewImage } from "../lib/linkPreviews";
 import { queueChatImageDeletion } from "../media/r2";
 import { postCounter, postsKey } from "../posts/counters";
 import { syncHashtags } from "../posts/write";
@@ -70,6 +71,7 @@ export async function purgePost(ctx: MutationCtx, post: Doc<"posts">): Promise<v
   if (post.repostOfId !== undefined && post.status !== "removed" && await ctx.db.get("posts", post.repostOfId) !== null) {
     await repostCounter.dec(ctx, repostsKey(post.repostOfId));
   }
+  await deletePreviewImage(ctx, post.linkPreview);
   await ctx.db.delete("posts", id);
 }
 
@@ -87,6 +89,7 @@ async function purgeConversation(ctx: MutationCtx, userId: Id<"users">): Promise
   if (member === null) return false;
   const id = member.conversationId;
   if (await drainRows(ctx, "messages", ctx.db.query("messages").withIndex("by_conversationId", (q) => q.eq("conversationId", id)), async (message) => {
+    await deletePreviewImage(ctx, message.linkPreview);
     for (const file of message.attachments ?? []) {
       if ("r2Key" in file) await queueChatImageDeletion(ctx, file.r2Key);
       else await ctx.storage.delete(file.storageId);
@@ -129,7 +132,8 @@ export async function purgeAccountRows(ctx: MutationCtx, id: Id<"users">): Promi
     || await drainRows(ctx, "live_stream_moderators", ctx.db.query("live_stream_moderators").withIndex("by_user", (q) => q.eq("userId", id)))
     || await drainRows(ctx, "live_stream_bans", ctx.db.query("live_stream_bans").withIndex("by_creator_and_user", (q) => q.eq("creatorId", id)))
     || await drainRows(ctx, "live_stream_bans", ctx.db.query("live_stream_bans").withIndex("by_user", (q) => q.eq("userId", id)))
-    || await drainRows(ctx, "live_stream_chat_messages", ctx.db.query("live_stream_chat_messages").withIndex("by_user_and_created", (q) => q.eq("userId", id)))
+    || await drainRows(ctx, "live_stream_chat_messages", ctx.db.query("live_stream_chat_messages").withIndex("by_user_and_created", (q) => q.eq("userId", id)),
+      (row) => deletePreviewImage(ctx, row.linkPreview))
     || await drainRows(ctx, "reports", ctx.db.query("reports").withIndex("by_reporter_and_target", (q) => q.eq("reporterId", id)))
     || await drainRows(ctx, "creator_scores", ctx.db.query("creator_scores").withIndex("by_user", (q) => q.eq("userId", id)))
   );

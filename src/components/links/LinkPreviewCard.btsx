@@ -1,0 +1,32 @@
+module
+  import type { LinkPreview } from '@@/convex/lib/linkPreviews'
+  import type { OctaneNode } from 'octane'
+
+  interface Props {
+    preview: LinkPreview
+    compact?: boolean
+    children?: OctaneNode
+  }
+
+import { useState } from 'octane'
+
+props { preview, compact = false, children }: Props
+
+setup
+  const hostname = new URL(preview.href).hostname
+  const [failedImage, setFailedImage] = useState<string | null>(null)
+
+a(
+  ~ href={preview.href} target='_blank' rel='noopener noreferrer'
+  ~ className={['mt-2 block min-w-0 overflow-hidden rounded-md border border-border bg-surface outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent', compact && 'w-64 max-w-full']}
+  ~ )
+  if compact
+    | #{children}
+  elseif preview.imageUrl && preview.imageUrl !== failedImage
+    img(src={preview.imageUrl} alt='' loading='lazy' decoding='async' className='aspect-2/1 max-h-64 w-full border-b border-border object-cover' onError={() => setFailedImage(preview.imageUrl)})
+  div(className={compact ? 'min-w-0 px-2.5 py-1.5' : 'min-w-0 px-3 py-2.5'})
+    p(className='truncate text-xs text-muted-foreground') #{hostname}
+    if preview.title
+      p(className='line-clamp-2 break-words text-sm font-semibold text-foreground') #{preview.title}
+    if preview.description
+      p(className='line-clamp-2 break-words text-sm text-muted-foreground') #{preview.description}

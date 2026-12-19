@@ -1,4 +1,5 @@
 import type { Id } from "../_generated/dataModel";
+import type { LinkPreview } from "../lib/linkPreviews";
 import type { ProfileView } from "../profiles/types";
 
 /** How a post's top-level comments are ordered (the pinned one always comes first). */
@@ -17,6 +18,7 @@ export type CommentView = {
   author: ProfileView | null;
   /** Null on a deleted placeholder. */
   text: string | null;
+  linkPreview?: LinkPreview;
   deleted: boolean;
   pinned: boolean;
   createdAt: number;

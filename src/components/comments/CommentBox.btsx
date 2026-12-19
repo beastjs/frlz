@@ -31,6 +31,7 @@ module
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Avatar from '@/components/ui/Avatar.btsx'
+import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import Button from '@/components/ui/Button.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
 import { COMMENT_TEXT_MAX, commentBoxSummary, draftKey, getDraft, replyPrefill, sendsOnEnter, setDraft } from '@/lib/comments/comments'
@@ -122,6 +123,7 @@ form(onSubmit={send} className='flex gap-3' aria-label={label})
         ~ placeholder={placeholder}
         ~ className={TEXTAREA_CLASS}
         ~ )
+      DraftLinkPreview(text={text})
     MotionDiv(
       ~ data-has-text={text.length > 0}
       ~ className={cn(

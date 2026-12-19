@@ -4,6 +4,8 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Preview links while composing public posts, comments, replies, direct messages, and live chat messages. Keep previews on posted comments and replies.
+- Add branded Open Graph and X cards for Super Crush links and show public post details on both platforms.
 - Rotate the two publisher stories in Now every 15 seconds with a scoped View Transition and a pause control.
 - Rename the trending sidebar to Right Fucking Now and add two stories per publisher from Semafor and Philstar.com.
 - Show three news headlines in the discovery sidebar, refreshed every three hours. World headlines come from Semafor and Philippine headlines come from Philstar.com. Administrators can choose the news categories.

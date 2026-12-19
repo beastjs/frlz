@@ -6,7 +6,7 @@ import { sessionAccess } from "../live/access";
 import { MESSAGE_ATTACHMENT_PATH } from "../messages/attachmentRules";
 import { deletePreviewImage, vMessageTarget, vStoredLinkPreview, type LinkPreview, type MessageTarget, type StoredLinkPreview } from "./linkPreviews";
 import { takeLinkPreviewSlot } from "./rateLimits";
-import { isBlockedEither } from "./visibility";
+import { canViewPost, isBlockedEither } from "./visibility";
 import { firstWebLink } from "./webLinks";
 
 export async function scheduleMessagePreview(ctx: MutationCtx, target: MessageTarget, authorId: Id<"users">, text: string): Promise<void> {
@@ -24,6 +24,14 @@ export function messageLinkPreview(target: MessageTarget, stored: StoredLinkPrev
 }
 
 async function shouldBuildPreview(ctx: QueryCtx, target: MessageTarget, href: string): Promise<boolean> {
+  if (target.kind === "comment") {
+    const comment = await ctx.db.get("comments", target.messageId);
+    if (!comment || comment.deletedAt !== undefined || comment.linkPreview || firstWebLink(comment.text) !== href) return false;
+    const [author, post] = await Promise.all([
+      ctx.db.get("users", comment.authorId), ctx.db.get("posts", comment.postId),
+    ]);
+    return author?.status === "active" && post !== null && await canViewPost(ctx, comment.authorId, post);
+  }
   if (target.kind === "direct") {
     const message = await ctx.db.get("messages", target.messageId);
     if (message === null || message.linkPreview !== undefined || firstWebLink(message.text) !== href) return false;
@@ -55,6 +63,7 @@ export const save = internalMutation({
   returns: v.null(),
   handler: async (ctx, { target, preview }) => {
     if (!await shouldBuildPreview(ctx, target, preview.href)) await deletePreviewImage(ctx, preview);
+    else if (target.kind === "comment") await ctx.db.patch("comments", target.messageId, { linkPreview: preview });
     else if (target.kind === "direct") await ctx.db.patch("messages", target.messageId, { linkPreview: preview });
     else await ctx.db.patch("live_stream_chat_messages", target.messageId, { linkPreview: preview });
     return null;

@@ -4,11 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" href="/logo.svg" />
-    <meta name="description" content="Share photos, videos and live streams." />
+    <title><%= shareTitle %></title>
+    <meta name="description" content="<%= shareDescription %>" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Super Crush" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="<%= siteOrigin %>/" />
+    <meta property="og:title" content="<%= shareTitle %>" />
+    <meta property="og:description" content="<%= shareDescription %>" />
+    <meta property="og:image" content="<%= siteOrigin %>/share.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="<%= shareImageAlt %>" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="<%= shareTitle %>" />
+    <meta name="twitter:description" content="<%= shareDescription %>" />
+    <meta name="twitter:image" content="<%= siteOrigin %>/twitter.png" />
+    <meta name="twitter:image:alt" content="<%= shareImageAlt %>" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" />
     <script id="theme-init"><%= themeScript %></script>
-    <title>Super Crush</title>
   </head>
   <body>
     <div id="app"></div>

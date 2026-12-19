@@ -5,12 +5,13 @@ module
   interface Props {
     preview: LinkPreview
     compact?: boolean
+    horizontal?: boolean
     children?: OctaneNode
   }
 
 import { useState } from 'octane'
 
-props { preview, compact = false, children }: Props
+props { preview, compact = false, horizontal = false, children }: Props
 
 setup
   const hostname = new URL(preview.href).hostname
@@ -18,15 +19,15 @@ setup
 
 a(
   ~ href={preview.href} target='_blank' rel='noopener noreferrer'
-  ~ className={['mt-2 block min-w-0 overflow-hidden rounded-md border border-border bg-surface outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent', compact && 'w-64 max-w-full']}
+  ~ className={['min-w-0 overflow-hidden rounded-md border border-border bg-surface outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent', horizontal ? 'flex items-center' : 'mt-2 block', compact && 'w-64 max-w-full']}
   ~ )
   if compact
     | #{children}
   elseif preview.imageUrl && preview.imageUrl !== failedImage
-    img(src={preview.imageUrl} alt='' loading='lazy' decoding='async' className='aspect-2/1 max-h-64 w-full border-b border-border object-cover' onError={() => setFailedImage(preview.imageUrl)})
-  div(className={compact ? 'min-w-0 px-2.5 py-1.5' : 'min-w-0 px-3 py-2.5'})
+    img(src={preview.imageUrl} alt='' loading='lazy' decoding='async' className={horizontal ? 'size-20 shrink-0 object-cover' : 'aspect-2/1 max-h-64 w-full border-b border-border object-cover'} onError={() => setFailedImage(preview.imageUrl)})
+  div(className={compact || horizontal ? 'min-w-0 px-2.5 py-1.5' : 'min-w-0 px-3 py-2.5'})
     p(className='truncate text-xs text-muted-foreground') #{hostname}
     if preview.title
-      p(className='line-clamp-2 break-words text-sm font-semibold text-foreground') #{preview.title}
+      p(className={['text-sm font-semibold text-foreground', horizontal ? 'truncate' : 'line-clamp-2 break-words']}) #{preview.title}
     if preview.description
-      p(className='line-clamp-2 break-words text-sm text-muted-foreground') #{preview.description}
+      p(className={['text-muted-foreground', horizontal ? 'truncate text-xs' : 'line-clamp-2 break-words text-sm']}) #{preview.description}

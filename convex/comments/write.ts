@@ -1,12 +1,14 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { deletePreviewImage } from "../lib/linkPreviews";
 import { POST_MENTIONS_MAX } from "../posts/rules";
 import { commentCounter, commentRepliesKey, postCommentsKey } from "./counters";
 
 /** The shared soft delete for authors and staff. A deleted parent can still anchor its replies. */
 export async function deleteComment(ctx: MutationCtx, comment: Doc<"comments">): Promise<void> {
   if (comment.deletedAt !== undefined) return;
-  await ctx.db.patch("comments", comment._id, { deletedAt: Date.now(), pinned: false });
+  await deletePreviewImage(ctx, comment.linkPreview);
+  await ctx.db.patch("comments", comment._id, { deletedAt: Date.now(), pinned: false, linkPreview: undefined });
   await commentCounter.dec(ctx, postCommentsKey(comment.postId));
   if (comment.parentId !== undefined) await commentCounter.dec(ctx, commentRepliesKey(comment.parentId));
   const mentions = await ctx.db.query("mentions").withIndex("by_comment", (q) =>

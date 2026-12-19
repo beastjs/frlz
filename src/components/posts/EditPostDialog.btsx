@@ -12,6 +12,7 @@ module
 import { useState } from 'octane'
 import type { PostVisibility } from '../../../convex/lib/validators'
 import { api } from '../../../convex/_generated/api'
+import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Dialog from '@/components/ui/Dialog.btsx'
 import { useMutation } from '@/lib/convex/hooks'
@@ -64,6 +65,8 @@ component EditForm
       ~ rows={5}
       ~ className={TEXTAREA_CLASS}
       ~ )
+    if visibility === 'public' && !post.author.isPrivate
+      DraftLinkPreview(text={text} saved={post.linkPreview})
     div(className='flex flex-wrap items-center justify-between gap-3')
       VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
       CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.counter})

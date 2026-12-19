@@ -10,7 +10,7 @@
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { commentCounter, commentRepliesKey, postCommentsKey } from "./comments/counters";
 import { commentTextProblem } from "./comments/rules";
 import type { CommentView } from "./comments/types";
@@ -18,6 +18,7 @@ import { hiddenAuthors, likeOf, requireVisibleComment, toCommentView } from "./c
 import { deleteComment } from "./comments/write";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
+import { scheduleMessagePreview } from "./lib/messageLinkPreviews";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { enforceSpamCheck, SPAM_WINDOW_MS } from "./lib/spam";
 import { canViewPost } from "./lib/visibility";
@@ -82,6 +83,7 @@ export const create = mutation({
       likeCount: 0,
       createdAt: now,
     });
+    await scheduleMessagePreview(ctx, { kind: "comment", messageId: commentId }, user._id, text);
     await commentCounter.inc(ctx, postCommentsKey(post._id));
     if (parentId !== undefined) await commentCounter.inc(ctx, commentRepliesKey(parentId));
     const recipients = new Recipients();
@@ -95,6 +97,26 @@ export const create = mutation({
     const comment = (await ctx.db.get("comments", commentId))!;
     const view = await toCommentView(ctx, comment, user._id, post.authorId, hiddenAuthors(ctx, user._id));
     return view!;
+  },
+});
+
+export const linkPreviewImage = internalQuery({
+  args: { messageFromUrl: v.string() },
+  returns: v.union(v.id("_storage"), v.null()),
+  handler: async (ctx, { messageFromUrl }) => {
+    const id = ctx.db.normalizeId("comments", messageFromUrl);
+    const comment = id && await ctx.db.get("comments", id);
+    if (!comment || comment.deletedAt !== undefined || !comment.linkPreview?.imageId) return null;
+    const viewerId = (await getCurrentUser(ctx))?._id ?? null;
+    const post = await ctx.db.get("posts", comment.postId);
+    if (!post || !await canViewPost(ctx, viewerId, post)) return null;
+    const hidden = hiddenAuthors(ctx, viewerId);
+    if (comment.parentId) {
+      const parent = await ctx.db.get("comments", comment.parentId);
+      if (!parent || (parent.deletedAt === undefined && await hidden(parent.authorId))) return null;
+    }
+    const view = await toCommentView(ctx, comment, viewerId, post.authorId, hidden);
+    return view ? comment.linkPreview.imageId : null;
   },
 });
 

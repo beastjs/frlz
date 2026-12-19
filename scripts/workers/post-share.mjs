@@ -1,6 +1,5 @@
 import { ConvexHttpClient } from "convex/browser";
 
-const SITE_NAME = "Super Crush";
 const escapeHtml = (text) => text
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -32,22 +31,24 @@ export async function servePostPage(request, env, url, postId) {
   let html = await shell.text();
   if (metadata) {
     const { title, description } = metadata;
-    const canonical = new URL(`/p/${postId}`, url).href;
-    const image = metadata.image ?? new URL("/share.png", url).href;
-    const openGraph = {
-      "og:type": "article",
-      "og:site_name": SITE_NAME,
-      "og:url": canonical,
-      "og:title": title,
-      "og:description": description,
-      "og:image": image,
-    };
-    const tags = Object.entries(openGraph).map(([name, value]) =>
-      `<meta property="${name}" content="${escapeHtml(value)}">`,
-    );
-    tags.push('<meta name="twitter:card" content="summary_large_image">');
+    const fields = new Map([
+      ["description", description],
+      ["og:type", "article"],
+      ["og:url", new URL(`/p/${postId}`, url).href],
+      ["og:title", title],
+      ["og:description", description],
+      ["og:image", metadata.image ?? new URL("/share.png", url).href],
+      ["twitter:title", title],
+      ["twitter:description", description],
+      ["twitter:image", metadata.image ?? new URL("/twitter.png", url).href],
+    ]);
+    // Replace the shell's tags in place. Its dimensions, format and alt text only describe the branded cards.
     html = html.replace(/<title>[^<]*<\/title>/i, () => `<title>${escapeHtml(title)}</title>`);
-    html = html.replace(/<\/head>/i, () => `${tags.join("")}</head>`);
+    html = html.replace(/<meta (name|property)="([^"]+)"[^>]*>/g, (tag, attribute, key) => {
+      if (metadata.image && (key.startsWith("og:image:") || key === "twitter:image:alt")) return "";
+      const value = fields.get(key);
+      return value === undefined ? tag : `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`;
+    });
   }
   return new Response(html, { status: shell.status, headers });
 }

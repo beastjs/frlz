@@ -40,6 +40,7 @@ export async function purgeComment(ctx: MutationCtx, comment: Doc<"comments">, k
   if (await drainRows(ctx, "mentions", ctx.db.query("mentions").withIndex("by_comment", (q) => q.eq("commentId", id)))) return;
   if (await drainRows(ctx, "notifications", ctx.db.query("notifications").withIndex("by_comment", (q) => q.eq("commentId", id)))) return;
   if (keepReplies) await deleteComment(ctx, comment);
+  else await deletePreviewImage(ctx, comment.linkPreview);
   await commentCounter.reset(ctx, commentRepliesKey(id));
   await ctx.db.delete("comments", id);
 }

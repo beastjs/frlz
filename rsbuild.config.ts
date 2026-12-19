@@ -37,6 +37,10 @@ export default defineConfig({
   html: {
     template: "./index.html",
     templateParameters: {
+      siteOrigin: new URL(process.env.PUBLIC_SITE_ORIGIN || "https://supercrush.phtn458.workers.dev").origin,
+      shareTitle: "Super Crush | Share Photos, Videos and Live Streams",
+      shareDescription: "Share photos and videos, follow your favorite creators, and join the live chat on Super Crush. Go live yourself or catch up on replays.",
+      shareImageAlt: "Super Crush in white lettering on a blue starburst with chat, heart, lightning and play stickers.",
       themeScript: readFileSync(new URL("./src/theme-init.js", import.meta.url), "utf8").trim(),
     },
   },

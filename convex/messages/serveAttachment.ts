@@ -18,8 +18,10 @@ export const serveAttachment = httpAction(async (ctx, request) => {
   const messageFromUrl = searchParams.get("message") ?? "";
   const link = searchParams.get("link");
   let file: Blob | null;
-  if (link === "direct" || link === "live") {
-    const query = link === "direct" ? internal.messages.linkPreviewImage : internal.chat.linkPreviewImage;
+  const isLink = link === "direct" || link === "live" || link === "comment";
+  if (isLink) {
+    const query = link === "comment" ? internal.comments.linkPreviewImage
+      : link === "direct" ? internal.messages.linkPreviewImage : internal.chat.linkPreviewImage;
     const imageId = await ctx.runQuery(query, { messageFromUrl });
     file = imageId === null ? null : await ctx.storage.get(imageId);
   } else {
@@ -30,7 +32,7 @@ export const serveAttachment = httpAction(async (ctx, request) => {
     file = "r2Key" in attachment ? await chatImageStorage.read(attachment.r2Key) : await ctx.storage.get(attachment.storageId);
   }
   if (file === null) return new Response(null, { status: 404, headers: corsHeaders });
-  const preview = link === "direct" || link === "live" || searchParams.get("preview") === "1";
+  const preview = isLink || searchParams.get("preview") === "1";
   const imageType = preview ? await messageImageType(file) : null;
   if (preview && imageType === null) return new Response(null, { status: 415, headers: corsHeaders });
   return new Response(file, {

@@ -1,12 +1,15 @@
 import { HOUR, MINUTE, RateLimiter, SECOND } from "@convex-dev/rate-limiter";
+import { v } from "convex/values";
 import { components } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import { internalMutation, type MutationCtx } from "../_generated/server";
+import { requireUser } from "./auth";
 import { fail } from "./errors";
 
 const limits = {
   postCreate: { kind: "fixed window", rate: 10, period: MINUTE },
   linkPreview: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 20 },
+  draftLinkPreview: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
   commentCreate: { kind: "fixed window", rate: 20, period: MINUTE },
   follow: { kind: "fixed window", rate: 60, period: HOUR },
   report: { kind: "fixed window", rate: 20, period: HOUR },
@@ -26,6 +29,16 @@ const rateLimiter = new RateLimiter(components.rateLimiter);
 export async function takeLinkPreviewSlot(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
   return (await rateLimiter.limit(ctx, "linkPreview", { key: userId, config: limits.linkPreview })).ok;
 }
+
+// Draft edits must not consume the budget for cards on published links.
+export const reserveDraftPreview = internalMutation({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    return (await rateLimiter.limit(ctx, "draftLinkPreview", { key: user._id, config: limits.draftLinkPreview })).ok;
+  },
+});
 
 /** Charge the signed-in user inside the write transaction. A failed mutation rolls it back. */
 export async function enforceRateLimit(ctx: MutationCtx, name: keyof typeof limits, userId: Id<"users">): Promise<void> {

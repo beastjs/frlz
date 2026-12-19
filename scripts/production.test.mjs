@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -20,6 +20,7 @@ const fixture = {
 
 test("production configuration requires deliberate, separate provider targets", () => {
   assert.equal(productionConfig(fixture).publicValues.PUBLIC_FIREBASE_AUTH_DOMAIN, "super-crush.example");
+  assert.equal(productionConfig(fixture).publicValues.PUBLIC_SITE_ORIGIN, fixture.PRODUCTION_ORIGIN);
   assert.throws(() => productionConfig({ ...fixture, CONVEX_DEPLOYMENT: "dev:release-fixture" }), /named prod:/);
   assert.throws(() => productionConfig(fixture, { PUBLIC_CONVEX_URL: fixture.PUBLIC_CONVEX_URL }), /separate from staging/);
   assert.throws(() => productionConfig(fixture, { PUBLIC_FIREBASE_PROJECT_ID: fixture.PUBLIC_FIREBASE_PROJECT_ID }), /separate from staging/);
@@ -81,7 +82,8 @@ test("production proxies only Firebase helpers to the configured origin", async 
 });
 
 test("public post pages include escaped share metadata in the initial HTML", async (t) => {
-  const shell = "<html><head><title>Super Crush</title></head><body><div id=\"app\"></div></body></html>";
+  const shell = readFileSync(new URL("../index.html", import.meta.url), "utf8")
+    .replace(/<%= (\w+) %>/g, "fixture-$1");
   const env = {
     PUBLIC_CONVEX_URL: fixture.PUBLIC_CONVEX_URL,
     ASSETS: { fetch: (request) => {
@@ -102,15 +104,30 @@ test("public post pages include escaped share metadata in the initial HTML", asy
   });
   const page = await worker.fetch(request, env);
   const html = await page.text();
+  assert.match(html, /<title>Post by &lt;Ana&gt;<\/title>/);
+  assert.match(html, /<meta name="description" content="&quot;Birds&quot; &amp; sunsets">/);
+  assert.match(html, /<meta property="og:type" content="article">/);
   assert.match(html, /<meta property="og:title" content="Post by &lt;Ana&gt;">/);
   assert.match(html, /<meta property="og:description" content="&quot;Birds&quot; &amp; sunsets">/);
   assert.match(html, /<meta property="og:url" content="https:\/\/super-crush\.example\/p\/public123">/);
   assert.match(html, /<meta property="og:image" content="https:\/\/super-crush\.example\/share\.png">/);
+  assert.match(html, /property="og:image:width" content="1200"/);
+  assert.match(html, /name="twitter:card" content="summary_large_image"/);
+  assert.match(html, /name="twitter:title" content="Post by &lt;Ana&gt;"/);
+  assert.match(html, /name="twitter:description" content="&quot;Birds&quot; &amp; sunsets"/);
+  assert.match(html, /name="twitter:image" content="https:\/\/super-crush\.example\/twitter\.png"/);
+  assert.doesNotMatch(html, /fixture-(shareTitle|shareDescription|siteOrigin)/);
   assert.match(html, /<div id="app"><\/div>/);
   assert.equal(page.headers.get("Cache-Control"), "no-store");
   assert.equal(page.headers.get("ETag"), null);
 
+  metadata.image = "https://media.example/photo.jpg?a=1&b=2";
+  const photo = await (await worker.fetch(request, env)).text();
+  assert.match(photo, /property="og:image" content="https:\/\/media\.example\/photo\.jpg\?a=1&amp;b=2"/);
+  assert.match(photo, /name="twitter:image" content="https:\/\/media\.example\/photo\.jpg\?a=1&amp;b=2"/);
+  assert.doesNotMatch(photo, /og:image:|twitter:image:alt|share\.png|twitter\.png/);
+
   const hidden = await worker.fetch(new Request(fixture.PRODUCTION_ORIGIN + "/p/private123"), env);
   assert.equal(await hidden.text(), shell);
-  assert.equal(forward.mock.callCount(), 2);
+  assert.equal(forward.mock.callCount(), 3);
 });

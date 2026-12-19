@@ -5,7 +5,7 @@
 // empty page to reads, and comments by authors blocked either way, or muted, are dropped
 // when read.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errorCode, setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
 import type { CommentView } from "./types";
@@ -68,6 +68,28 @@ async function replies(as: TestAs | Test, commentId: Id<"comments">): Promise<Co
 const texts = (comments: CommentView[]) => comments.map((c) => c.text);
 
 describe("comments.create", () => {
+  test("reply previews respect post visibility and disappear with their images on deletion", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const postId = await post(ana.as, "hidden", "private");
+    const parent = await comment(ana.as, postId, "parent");
+    const href = "https://example.com/news";
+    const { commentId } = await comment(ana.as, postId, `See ${href}.`, parent.commentId);
+    const target = { kind: "comment" as const, messageId: commentId };
+    expect(await t.query(internal.lib.messageLinkPreviews.shouldFetch, { target, href })).toBe(true);
+    const imageId = await t.run((ctx) => ctx.storage.store(new Blob(["GIF89a"], { type: "image/gif" })));
+    await t.mutation(internal.lib.messageLinkPreviews.save, { target, preview: { href, title: "News", imageId } });
+    const path = `/message-attachment?message=${commentId}&link=comment`;
+    const [reply] = await replies(ana.as, parent.commentId);
+    expect(reply?.linkPreview).toEqual({ href, title: "News", imageUrl: expect.stringContaining(path) });
+    expect((await t.fetch(path)).status).toBe(404);
+    expect((await ana.as.fetch(path)).status).toBe(200);
+    await ana.as.mutation(api.comments.remove, { commentId });
+    expect((await ana.as.fetch(path)).status).toBe(404);
+    expect(await t.run((ctx) => ctx.db.system.get("_storage", imageId))).toBeNull();
+    expect(await t.query(internal.lib.messageLinkPreviews.shouldFetch, { target, href })).toBe(false);
+  });
+
   test("a comment reads back with its author", async () => {
     const t = setup();
     const ana = await signUp(t, "ana");

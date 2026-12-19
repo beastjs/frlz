@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { vStoredLinkPreview } from "../lib/linkPreviews";
 
 export const commentsTables = {
   // A comment under a post. Replies are one level deep: a reply's `parentId` is always a
@@ -14,6 +15,7 @@ export const commentsTables = {
     parentId: v.optional(v.id("comments")),
     /** Trimmed, 1 to COMMENT_TEXT_MAX characters. */
     text: v.string(),
+    linkPreview: v.optional(vStoredLinkPreview),
     /** At most one pinned comment per post, and only a top-level one. */
     pinned: v.boolean(),
     /**

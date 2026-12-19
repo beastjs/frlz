@@ -26,6 +26,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { IMAGE_ACCEPT, VIDEO_ACCEPT } from '../../../convex/media/rules'
 import { POST_MEDIA_MAX } from '../../../convex/posts/rules'
 import Icon from '@/lib/icons/Icon.btsx'
+import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Dialog from '@/components/ui/Dialog.btsx'
@@ -341,6 +342,8 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
             ~ disabled={pending}
             ~ className={TEXTAREA_CLASS}
             ~ )
+      if open && visibility === 'public' && !profile.isPrivate
+        DraftLinkPreview(text={text})
       if images.length > 0
         ul(aria-label='Images in this post' className='grid grid-cols-4 gap-2 sm:grid-cols-5')
           each image, index in images key image.key

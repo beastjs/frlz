@@ -5,10 +5,11 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { load } from "cheerio/slim";
-import type { Id } from "../_generated/dataModel";
-import type { ActionCtx } from "../_generated/server";
+import { v } from "convex/values";
+import { internal } from "../_generated/api";
+import { action, type ActionCtx } from "../_generated/server";
 import { messageImageType } from "../messages/attachmentRules";
-import type { StoredLinkPreview } from "./linkPreviews";
+import { vLinkPreview, type LinkPreview, type StoredLinkPreview } from "./linkPreviews";
 
 const dns = new Resolver({ timeout: 2_000, tries: 1 });
 const reserved = new BlockList();
@@ -99,19 +100,42 @@ export function readOpenGraph(html: string) {
   return { title, description, image };
 }
 
-export async function fetchOpenGraphPreview(ctx: ActionCtx, href: string): Promise<StoredLinkPreview | null> {
+async function fetchPreviewData(href: string) {
   const page = await fetchResource(new URL(href), HTML_TYPES, 768 * 1024, AbortSignal.timeout(6_000)).catch(() => null);
   if (page === null) return null;
   const { title, description, image } = readOpenGraph(page.body.toString("utf8"));
-  let imageId: Id<"_storage"> | undefined;
+  let file: Blob | undefined;
   if (image) {
     const imageUrl = URL.parse(image, page.url);
     const thumbnail = imageUrl && await fetchResource(imageUrl, IMAGE_TYPES, 1024 * 1024, AbortSignal.timeout(5_000)).catch(() => null);
     if (thumbnail) {
-      const file = new Blob([new Uint8Array(thumbnail.body)], { type: thumbnail.contentType });
-      if (await messageImageType(file) === thumbnail.contentType) imageId = await ctx.storage.store(file);
+      const blob = new Blob([new Uint8Array(thumbnail.body)], { type: thumbnail.contentType });
+      if (await messageImageType(blob) === thumbnail.contentType) file = blob;
     }
   }
-  if (!title && !description && imageId === undefined) return null;
-  return { href, title, description, imageId };
+  if (!title && !description && !file) return null;
+  return { href, title, description, file };
 }
+
+export async function fetchOpenGraphPreview(ctx: ActionCtx, href: string): Promise<StoredLinkPreview | null> {
+  const data = await fetchPreviewData(href);
+  if (!data) return null;
+  const { file, ...metadata } = data;
+  return { ...metadata, imageId: file && await ctx.storage.store(file) };
+}
+
+// Return checked bytes to the author only. Drafts never create persistent files or
+// make the author's browser contact the linked site to load a thumbnail.
+export const draft = action({
+  args: { href: v.string() },
+  returns: v.union(vLinkPreview, v.null()),
+  handler: async (ctx, { href }): Promise<LinkPreview | null> => {
+    if (href.length > 4096 || !URL.canParse(href) || !previewUrl(new URL(href))) return null;
+    if (!await ctx.runMutation(internal.lib.rateLimits.reserveDraftPreview, {})) return null;
+    const data = await fetchPreviewData(href);
+    if (!data) return null;
+    const { file, ...metadata } = data;
+    const imageUrl = file ? `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}` : null;
+    return { ...metadata, imageUrl };
+  },
+});

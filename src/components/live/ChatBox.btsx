@@ -30,6 +30,7 @@ module
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Button from '@/components/ui/Button.btsx'
+import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
 import { sendsOnEnter } from '@/lib/comments/comments'
 import { CHAT_MESSAGE_MAX, chatBoxSummary } from '@/lib/live/chat'
@@ -124,6 +125,7 @@ setup
   }
 
 form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat message')
+  DraftLinkPreview(text={text})
   if attachments && hasFiles
     div(className='mb-1')
       ul(aria-label='Files to send' className='flex max-h-36 flex-wrap items-start gap-1.5 overflow-y-auto p-0.5')

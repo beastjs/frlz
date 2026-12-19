@@ -79,6 +79,7 @@ export function productionConfig(config, development = {}) {
     publicValues: Object.fromEntries([
       ...publicKeys.filter((key) => config[key]).map((key) => [key, config[key]]),
       ["PUBLIC_CONVEX_URL", convex.origin],
+      ["PUBLIC_SITE_ORIGIN", app.origin],
       ["PUBLIC_FIREBASE_AUTH_DOMAIN", app.hostname],
     ]),
     convexOrigin: convex.origin,

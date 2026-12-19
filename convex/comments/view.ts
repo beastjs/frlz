@@ -5,6 +5,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { fail } from "../lib/errors";
+import { messageLinkPreview } from "../lib/messageLinkPreviews";
 import { hiddenAuthors, isBlockedEither } from "../lib/visibility";
 import { profileCard } from "../graph/people";
 import { requireVisiblePost } from "../posts/access";
@@ -56,6 +57,9 @@ export async function toCommentView(
     ...base,
     author,
     text: comment.text,
+    ...(comment.linkPreview && {
+      linkPreview: messageLinkPreview({ kind: "comment", messageId: comment._id }, comment.linkPreview),
+    }),
     deleted: false,
     pinned: comment.pinned,
     likes: Math.max(0, comment.likeCount),

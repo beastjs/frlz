@@ -1,0 +1,39 @@
+module
+  import type { LinkPreview } from '@@/convex/lib/linkPreviews'
+
+import { useEffect, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import { firstWebLink } from '@@/convex/lib/webLinks'
+import { useAction } from '@/lib/convex/hooks'
+import LinkPreviewCard from './LinkPreviewCard.btsx'
+
+props { text, saved }: { text: string; saved?: LinkPreview }
+
+setup
+  const fetchDraft = useAction(api.lib.linkPreviewFetch.draft)
+  const href = firstWebLink(text)
+  const existing = saved?.href === href ? saved : undefined
+  const [result, setResult] = useState<LinkPreview | null>(null)
+  const preview = existing ?? (result?.href === href ? result : null)
+
+  // Depend on the URL alone so typing a caption doesn't restart the request.
+  useEffect(() => {
+    setResult(null)
+    if (!href || existing) return
+    let active = true
+    const timer = setTimeout(() => {
+      void fetchDraft({ href }).then((card) => {
+        if (active) setResult(card)
+      }).catch(() => {
+        // An unavailable preview should never interrupt writing or sending.
+      })
+    }, 350)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [href, existing, fetchDraft])
+
+if preview
+  div(aria-live='polite' className='min-w-0')
+    LinkPreviewCard(preview={preview} horizontal={true})

@@ -14,6 +14,7 @@ export const vLinkPreview = v.object({ ...previewFields, imageUrl: v.union(v.str
 export type LinkPreview = Infer<typeof vLinkPreview>;
 
 export const vMessageTarget = v.union(
+  v.object({ kind: v.literal("comment"), messageId: v.id("comments") }),
   v.object({ kind: v.literal("direct"), messageId: v.id("messages") }),
   v.object({ kind: v.literal("live"), messageId: v.id("live_stream_chat_messages") }),
 );

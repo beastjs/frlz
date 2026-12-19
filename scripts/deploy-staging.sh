@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+export PUBLIC_SITE_ORIGIN="${PUBLIC_SITE_ORIGIN:-https://supercrush-staging.phtn458.workers.dev}"
 bun run check
 bun run test
 bunx wrangler deploy --env staging

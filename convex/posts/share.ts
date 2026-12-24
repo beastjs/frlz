@@ -31,7 +31,7 @@ export const vShareCard = v.object({
     v.object({ kind: v.literal("video"), playbackId: v.string() }),
     v.null(),
   ),
-  badge: v.union(v.literal("LIVE"), v.literal("REPLAY"), v.null()),
+  badge: v.union(v.literal("LIVE"), v.literal("REPLAY"), v.literal("ENDED"), v.null()),
 });
 export type ShareCard = Infer<typeof vShareCard>;
 
@@ -75,10 +75,12 @@ async function broadcastOf(ctx: QueryCtx, post: Doc<"posts">): Promise<Pick<Shar
   if (session === null || (await sessionAccess(ctx, null, session)).kind !== "granted") return null;
   const url = await sessionThumbnailUrl(ctx, session.thumbnailAssetId);
   const onAir = session.status === "live" || session.status === "reconnecting";
+  // An announcement keeps its type after the broadcast: only the session knows its replay is ready.
+  const replay = post.type === "replay" || (session.status === "ended" && session.replayStatus === "ready");
   return {
     text: session.title,
     picture: url === null ? null : { kind: "image", url },
-    badge: post.type === "replay" ? "REPLAY" : onAir ? "LIVE" : null,
+    badge: onAir ? "LIVE" : replay ? "REPLAY" : session.status === "ended" ? "ENDED" : null,
   };
 }
 

@@ -86,7 +86,10 @@ describe("card data", () => {
     });
     expect((await metadata(t, onAir))?.description).toBe("Sunset set");
     const ended = await livePost(t, ana.userId, "live_announcement", { status: "ended", endedAt: 2 });
-    expect(await card(t, ended)).toMatchObject({ badge: null });
+    expect(await card(t, ended)).toMatchObject({ badge: "ENDED" });
+    // The announcement keeps its type when its replay is ready.
+    const replayed = await livePost(t, ana.userId, "live_announcement", { status: "ended", endedAt: 2, replayStatus: "ready" });
+    expect(await card(t, replayed)).toMatchObject({ badge: "REPLAY" });
     const replay = await livePost(t, ana.userId, "replay", { status: "ended", endedAt: 2, replayStatus: "ready" });
     expect(await card(t, replay)).toMatchObject({ badge: "REPLAY" });
     // The post is public, the broadcast isn't: nothing of the broadcast is shown.

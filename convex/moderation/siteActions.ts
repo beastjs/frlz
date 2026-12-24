@@ -8,6 +8,7 @@ import { deletePreviewImage } from "../lib/linkPreviews";
 import { holdAndFinishSession, openSessionOf } from "../live/channel";
 import { isFinal } from "../live/status";
 import { postCounter, postsKey } from "../posts/counters";
+import { deleteShareCard } from "../posts/shareCardStore";
 import { syncHashtags, syncMentions } from "../posts/write";
 import { repostCounter, repostsKey } from "../reposts/counters";
 import { setUserStatus } from "../users/status";
@@ -38,6 +39,7 @@ async function suppressPost(ctx: MutationCtx, post: Doc<"posts">, disposition: D
   if (post.deletedAt !== undefined || post.moderationDisposition === "removed") return;
   if (post.status === "removed" && (post.moderationDisposition !== "hidden" || disposition !== "removed")) return;
   await deletePreviewImage(ctx, post.linkPreview);
+  await deleteShareCard(ctx, post._id);
   await ctx.db.patch("posts", post._id, { status: "removed", moderationDisposition: disposition, linkPreview: undefined });
   if (post.status === "removed") return;
   await syncHashtags(ctx, post, "");

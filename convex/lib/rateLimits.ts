@@ -24,6 +24,12 @@ const limits = {
   premiumCheckout: { kind: "fixed window", rate: 15, period: HOUR },
 } as const;
 
+/** Drawing share cards, which a post's changes and, when none is stored, anyone with its link can cause: per post, then in all. */
+const shareCardLimits = {
+  shareCardPost: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 20 },
+  shareCard: { kind: "token bucket", rate: 300, period: MINUTE, capacity: 100, shards: 4 },
+} as const;
+
 const rateLimiter = new RateLimiter(components.rateLimiter);
 
 export async function takeLinkPreviewSlot(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
@@ -38,6 +44,19 @@ export const reserveDraftPreview = internalMutation({
     const user = await requireUser(ctx);
     return (await rateLimiter.limit(ctx, "draftLinkPreview", { key: user._id, config: limits.draftLinkPreview })).ok;
   },
+});
+
+/** Whether the post's card may be drawn now. */
+export async function takeShareCard(ctx: MutationCtx, postId: Id<"posts">): Promise<boolean> {
+  const { shareCardPost, shareCard } = shareCardLimits;
+  if (!(await rateLimiter.limit(ctx, "shareCardPost", { key: postId, config: shareCardPost })).ok) return false;
+  return (await rateLimiter.limit(ctx, "shareCard", { config: shareCard })).ok;
+}
+
+export const takeShareCardSlot = internalMutation({
+  args: { postId: v.id("posts") },
+  returns: v.boolean(),
+  handler: async (ctx, args): Promise<boolean> => await takeShareCard(ctx, args.postId),
 });
 
 /** Charge the signed-in user inside the write transaction. A failed mutation rolls it back. */

@@ -28,7 +28,7 @@ import { vWebhookProvider } from "../infra/schema";
 import { profileForUser } from "../profiles/view";
 import { openSessionOf } from "./channel";
 import { liveHooks } from "./hooks";
-import { ensureLiveAnnouncement } from "./livePosts";
+import { ensureLiveAnnouncement, refreshSessionCards } from "./livePosts";
 import { processVideoAssetEvent, processVideoUploadEvent, videoForAssetEvent } from "../media/video";
 import { muxWebhookSecret } from "./providers/mux/config";
 import { mirrorAsset, mirrorLiveStream, stripSecrets } from "./providers/mux/sanitize";
@@ -263,7 +263,10 @@ async function applyLiveEvent(
     ...(isFinal(next) ? FINAL_VIEWER_FIELDS : {}),
     ...(assetId === undefined ? {} : { muxAssetId: assetId, replayStatus: session.replayStatus ?? "processing" }),
   });
-  if (isFinal(next)) await closeViewerRoom(ctx, session._id);
+  if (isFinal(next)) {
+    await closeViewerRoom(ctx, session._id);
+    await refreshSessionCards(ctx, session._id);
+  }
   if (firstLive && session.moderationDisposition === undefined) {
     await ensureLiveAnnouncement(ctx, session);
     await liveHooks.onLiveStarted(ctx, session._id);
@@ -398,5 +401,6 @@ async function processAssetEvent(ctx: MutationCtx, row: Doc<"webhook_events">, d
     replayStatus: recorded ? "ready" : (session.replayStatus ?? "processing"),
     updatedAt: Date.now(),
   });
+  if (recorded) await refreshSessionCards(ctx, session._id);
   return "applied";
 }

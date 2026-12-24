@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { enqueueFanOut, widensFeedAudience } from "../feed/pool";
 import type { PostVisibility } from "../lib/validators";
 import { postCounter, postsKey } from "../posts/counters";
+import { scheduleShareCard } from "../posts/shareCardStore";
 import { syncHashtags, syncMentions } from "../posts/write";
 
 function postsOfSession(ctx: QueryCtx, sessionId: Id<"live_stream_sessions">): Promise<Doc<"posts">[]> {
@@ -35,6 +36,14 @@ export async function ensureLiveAnnouncement(ctx: MutationCtx, session: Doc<"liv
   await syncMentions(ctx, post, session.title);
   await postCounter.inc(ctx, postsKey(session.creatorId, session.visibility));
   await enqueueFanOut(ctx, postId);
+  await scheduleShareCard(ctx, postId);
+}
+
+/** Call when what a session's cards show changes: its state, title, thumbnail or audience. */
+export async function refreshSessionCards(ctx: MutationCtx, sessionId: Id<"live_stream_sessions">): Promise<void> {
+  for (const post of await postsOfSession(ctx, sessionId)) {
+    if (post.deletedAt === undefined && post.status === "published") await scheduleShareCard(ctx, post._id);
+  }
 }
 
 /**

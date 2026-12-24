@@ -26,6 +26,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { IMAGE_ACCEPT, VIDEO_ACCEPT } from '../../../convex/media/rules'
 import { POST_MEDIA_MAX } from '../../../convex/posts/rules'
 import Icon from '@/lib/icons/Icon.btsx'
+import LinkTextarea from '@/components/links/LinkTextarea.btsx'
 import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
@@ -330,8 +331,8 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
       div(className='flex gap-3')
         Avatar(src={profile.avatarUrl} name={profile.displayName} size='md' decorative={true})
         div(className='min-w-0 flex-1 pt-1.5')
-          textarea(
-            ~ ref={textareaRef}
+          LinkTextarea(
+            ~ inputRef={textareaRef}
             ~ value={text}
             ~ onInput={handleInput}
             ~ onKeyDown={handleKeyDown}

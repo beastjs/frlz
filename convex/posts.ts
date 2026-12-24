@@ -7,7 +7,7 @@ import { v } from "convex/values";
 import { canReadPost } from "./posts/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { action, env, mutation, query, type MutationCtx } from "./_generated/server";
+import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { enqueueFanOut, enqueuePostCleanup, widensFeedAudience } from "./feed/pool";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
@@ -20,11 +20,12 @@ import { firstWebLink } from "./lib/webLinks";
 import { requireMuxSigning } from "./live/providers/mux/config";
 import { isSessionThumbnail } from "./live/thumbnails";
 import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/types";
-import { requireOwnReadyImage, servableImageKey } from "./media/assets";
-import { r2Configured } from "./media/r2";
+import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { scheduleLinkPreview } from "./posts/linkPreviews";
-import { POST_MEDIA_MAX, postContentProblem, postTextProblem } from "./posts/rules";
+import { postByline, postContentProblem, postTextProblem } from "./posts/rules";
+import { clip, shareCard } from "./posts/share";
+import { deleteShareCard, scheduleShareCard } from "./posts/shareCardStore";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
@@ -167,42 +168,30 @@ export const get = query({
   },
 });
 
-/** Metadata for an anonymous social crawler, independent of any signed-in viewer. */
+/** What link previews keep of a title (lib/linkPreviewFetch.ts). */
+const SHARE_TITLE_MAX = 180;
+
+/** Metadata for an anonymous social crawler, independent of any signed-in viewer (posts/share.ts). */
 export const getShareMetadata = query({
   args: { postId: v.string() },
   returns: v.union(v.null(), v.object({
+    /** The post's caption, or who it is from when it has none. */
     title: v.string(),
+    /** Who it is from, or "" when the title says so. */
     description: v.string(),
-    image: v.union(v.string(), v.null()),
+    /** Goes in the card's address, so an edited post's card is fetched again. */
+    version: v.string(),
   })),
   handler: async (ctx, args) => {
-    const id = ctx.db.normalizeId("posts", args.postId);
-    if (id === null) return null;
-    let post = await ctx.db.get("posts", id);
-    if (post === null || !(await canViewPost(ctx, null, post))) return null;
-    if (post.repostOfId !== undefined) {
-      post = await ctx.db.get("posts", post.repostOfId);
-      if (post === null || post.repostOfId !== undefined || !(await canViewPost(ctx, null, post))) return null;
-    }
-    const profile = await profileForUser(ctx, post.authorId);
-    if (profile === null) return null;
-
-    let image: string | null = null;
-    if ((post.type === "image" || post.type === "carousel") && r2Configured()) {
-      const media = await ctx.db.query("post_media").withIndex("by_post", (q) => q.eq("postId", post._id)).take(POST_MEDIA_MAX);
-      const [first] = media.sort((a, b) => a.order - b.order);
-      if (first !== undefined && servableImageKey(await ctx.db.get("media_assets", first.assetId)) !== null) {
-        image = `${env.CONVEX_SITE_URL}/img/${first.assetId}?share=1`;
-      }
-    }
-    if (image === null && post.linkPreview?.imageId !== undefined) image = await ctx.storage.getUrl(post.linkPreview.imageId);
-    const text = post.text?.replace(/\s+/g, " ").trim() ?? "";
-    const characters = Array.from(text);
-    const description = characters.length <= 200 ? text : `${characters.slice(0, 199).join("")}…`;
+    const current = await shareCard(ctx, args.postId);
+    if (current === null) return null;
+    const { card, version } = current;
+    const caption = clip(card.text.replace(/\s+/g, " "), SHARE_TITLE_MAX);
+    const byline = postByline(card.author.username);
     return {
-      title: `Post by ${profile.displayName} (@${profile.username}) · Super Crush`,
-      description: description || "View this post on Super Crush.",
-      image,
+      title: caption || byline,
+      description: caption === "" ? "" : byline,
+      version,
     };
   },
 });
@@ -253,6 +242,8 @@ export const update = mutation({
     }
     await ctx.db.patch("posts", post._id, patch);
     await scheduleLinkPreview(ctx, next);
+    if (next.visibility === "public") await scheduleShareCard(ctx, post._id);
+    else await deleteShareCard(ctx, post._id);
     const published = post.status === "published";
     if (patch.visibility !== undefined && published) {
       await postCounter.dec(ctx, postsKey(user._id, post.visibility));
@@ -289,6 +280,7 @@ export const remove = mutation({
     }
     if (post.deletedAt !== undefined) return null;
     await deletePreviewImage(ctx, post.linkPreview);
+    await deleteShareCard(ctx, post._id);
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now(), linkPreview: undefined });
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");

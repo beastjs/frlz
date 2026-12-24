@@ -7,6 +7,7 @@ import { removeFollow } from "../graph/follows";
 import { deletePreviewImage } from "../lib/linkPreviews";
 import { queueChatImageDeletion } from "../media/r2";
 import { postCounter, postsKey } from "../posts/counters";
+import { deleteShareCard } from "../posts/shareCardStore";
 import { syncHashtags } from "../posts/write";
 import { REACTION_TYPES, reactionCounter, reactionTotalKey, reactionTypeKey } from "../reactions/counters";
 import { repostCounter, repostsKey } from "../reposts/counters";
@@ -73,6 +74,7 @@ export async function purgePost(ctx: MutationCtx, post: Doc<"posts">): Promise<v
     await repostCounter.dec(ctx, repostsKey(post.repostOfId));
   }
   await deletePreviewImage(ctx, post.linkPreview);
+  await deleteShareCard(ctx, id);
   await ctx.db.delete("posts", id);
 }
 

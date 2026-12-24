@@ -24,6 +24,12 @@ const limits = {
   premiumCheckout: { kind: "fixed window", rate: 15, period: HOUR },
 } as const;
 
+/** Drawing share cards, which anyone with a public post's link can ask for: per post, then in all. */
+const shareCardLimits = {
+  shareCardPost: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 20 },
+  shareCard: { kind: "token bucket", rate: 300, period: MINUTE, capacity: 100, shards: 4 },
+} as const;
+
 const rateLimiter = new RateLimiter(components.rateLimiter);
 
 export async function takeLinkPreviewSlot(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
@@ -37,6 +43,16 @@ export const reserveDraftPreview = internalMutation({
   handler: async (ctx) => {
     const user = await requireUser(ctx);
     return (await rateLimiter.limit(ctx, "draftLinkPreview", { key: user._id, config: limits.draftLinkPreview })).ok;
+  },
+});
+
+export const takeShareCardSlot = internalMutation({
+  args: { postId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, args): Promise<boolean> => {
+    const { shareCardPost, shareCard } = shareCardLimits;
+    if (!(await rateLimiter.limit(ctx, "shareCardPost", { key: args.postId, config: shareCardPost })).ok) return false;
+    return (await rateLimiter.limit(ctx, "shareCard", { config: shareCard })).ok;
   },
 });
 

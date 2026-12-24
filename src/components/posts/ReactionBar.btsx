@@ -31,6 +31,7 @@ import { Popover } from '@octanejs/base-ui/popover'
 import { api } from '../../../convex/_generated/api'
 import Icon from '@/lib/icons/Icon.btsx'
 import Link from '@/components/ui/Link.btsx'
+import ShareButton from './ShareButton.btsx'
 import { signInPath } from '@/lib/auth/guard'
 import { useQuery } from '@/lib/convex/hooks'
 import { countLabel } from '@/lib/graph/follow'
@@ -51,7 +52,7 @@ import { LiveReactionMeta } from '@/lib/live/reactions';
 // the bar previews the six reactions without moving focus, holding a finger on Like opens
 // them, and so does the smiley button, by click, keyboard or screen reader: a menu of six
 // radio items, arrows to move, Enter to pick, Escape to close), the live total, and save it
-// for later. Between them, the comment count (to the post page's thread) and repost
+// for later, beside sharing its link (signed out too). Between them, the comment count (to the post page's thread) and repost
 // (only public posts on public accounts; pressed again, it undoes). Like, repost and save
 // answer a tap at once and go back if the server says no (a toast says why). Signed out,
 // they lead to sign in.
@@ -260,7 +261,8 @@ div(className='mt-2 flex items-center justify-between')
       span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
         Icon(name='repost' size={24})
       span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
-  div(className='')
+  div(className='flex items-center gap-2')
+    ShareButton(post={post} className={ACTION_CLASS})
     if signedIn
       button(
         ~ ref={bookmarkRef}

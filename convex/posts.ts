@@ -7,7 +7,7 @@ import { v } from "convex/values";
 import { canReadPost } from "./posts/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { action, env, mutation, query, type MutationCtx } from "./_generated/server";
+import { action, mutation, query, type MutationCtx } from "./_generated/server";
 import { enqueueFanOut, enqueuePostCleanup, widensFeedAudience } from "./feed/pool";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
@@ -20,11 +20,11 @@ import { firstWebLink } from "./lib/webLinks";
 import { requireMuxSigning } from "./live/providers/mux/config";
 import { isSessionThumbnail } from "./live/thumbnails";
 import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/types";
-import { requireOwnReadyImage, servableImageKey } from "./media/assets";
-import { r2Configured } from "./media/r2";
+import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { scheduleLinkPreview } from "./posts/linkPreviews";
-import { POST_MEDIA_MAX, postContentProblem, postTextProblem } from "./posts/rules";
+import { postContentProblem, postTextProblem } from "./posts/rules";
+import { clip, shareCard, shareCardVersion } from "./posts/share";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
@@ -167,42 +167,22 @@ export const get = query({
   },
 });
 
-/** Metadata for an anonymous social crawler, independent of any signed-in viewer. */
+/** Metadata for an anonymous social crawler, independent of any signed-in viewer (posts/share.ts). */
 export const getShareMetadata = query({
   args: { postId: v.string() },
   returns: v.union(v.null(), v.object({
     title: v.string(),
     description: v.string(),
-    image: v.union(v.string(), v.null()),
+    /** Goes in the card's address, so an edited post's card is fetched again. */
+    version: v.string(),
   })),
   handler: async (ctx, args) => {
-    const id = ctx.db.normalizeId("posts", args.postId);
-    if (id === null) return null;
-    let post = await ctx.db.get("posts", id);
-    if (post === null || !(await canViewPost(ctx, null, post))) return null;
-    if (post.repostOfId !== undefined) {
-      post = await ctx.db.get("posts", post.repostOfId);
-      if (post === null || post.repostOfId !== undefined || !(await canViewPost(ctx, null, post))) return null;
-    }
-    const profile = await profileForUser(ctx, post.authorId);
-    if (profile === null) return null;
-
-    let image: string | null = null;
-    if ((post.type === "image" || post.type === "carousel") && r2Configured()) {
-      const media = await ctx.db.query("post_media").withIndex("by_post", (q) => q.eq("postId", post._id)).take(POST_MEDIA_MAX);
-      const [first] = media.sort((a, b) => a.order - b.order);
-      if (first !== undefined && servableImageKey(await ctx.db.get("media_assets", first.assetId)) !== null) {
-        image = `${env.CONVEX_SITE_URL}/img/${first.assetId}?share=1`;
-      }
-    }
-    if (image === null && post.linkPreview?.imageId !== undefined) image = await ctx.storage.getUrl(post.linkPreview.imageId);
-    const text = post.text?.replace(/\s+/g, " ").trim() ?? "";
-    const characters = Array.from(text);
-    const description = characters.length <= 200 ? text : `${characters.slice(0, 199).join("")}…`;
+    const card = await shareCard(ctx, args.postId);
+    if (card === null) return null;
     return {
-      title: `Post by ${profile.displayName} (@${profile.username}) · Super Crush`,
-      description: description || "View this post on Super Crush.",
-      image,
+      title: `Post by ${card.author.displayName} (@${card.author.username}) · Super Crush`,
+      description: clip(card.text.replace(/\s+/g, " "), 200) || "View this post on Super Crush.",
+      version: await shareCardVersion(card),
     };
   },
 });

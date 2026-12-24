@@ -91,7 +91,7 @@ test("public post pages include escaped share metadata in the initial HTML", asy
       return new Response(shell, { headers: { "Content-Type": "text/html", ETag: '"shell"' } });
     } },
   };
-  const metadata = { title: 'Post by <Ana>', description: '"Birds" & sunsets', image: null };
+  const metadata = { title: 'Post by <Ana>', description: '"Birds" & sunsets', version: "abc123" };
   const forward = t.mock.method(globalThis, "fetch", async (upstream, options) => {
     assert.equal(upstream, fixture.PUBLIC_CONVEX_URL + "/api/query");
     assert.equal(new Headers(options.headers).get("Authorization"), null);
@@ -110,24 +110,55 @@ test("public post pages include escaped share metadata in the initial HTML", asy
   assert.match(html, /<meta property="og:title" content="Post by &lt;Ana&gt;">/);
   assert.match(html, /<meta property="og:description" content="&quot;Birds&quot; &amp; sunsets">/);
   assert.match(html, /<meta property="og:url" content="https:\/\/super-crush\.example\/p\/public123">/);
-  assert.match(html, /<meta property="og:image" content="https:\/\/super-crush\.example\/share\.png">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/super-crush\.example\/p\/public123\/card\.jpg\?v=abc123">/);
+  assert.match(html, /<meta property="og:image:type" content="image\/jpeg">/);
+  assert.match(html, /<meta property="og:image:alt" content="Post by &lt;Ana&gt;: &quot;Birds&quot; &amp; sunsets">/);
   assert.match(html, /property="og:image:width" content="1200"/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.match(html, /name="twitter:title" content="Post by &lt;Ana&gt;"/);
   assert.match(html, /name="twitter:description" content="&quot;Birds&quot; &amp; sunsets"/);
-  assert.match(html, /name="twitter:image" content="https:\/\/super-crush\.example\/twitter\.png"/);
+  assert.match(html, /property="og:image:height" content="630"/);
+  assert.match(html, /name="twitter:image" content="https:\/\/super-crush\.example\/p\/public123\/card\.jpg\?v=abc123"/);
+  assert.match(html, /name="twitter:image:alt" content="Post by &lt;Ana&gt;: /);
+  assert.doesNotMatch(html, /share\.png|twitter\.png/);
   assert.doesNotMatch(html, /fixture-(shareTitle|shareDescription|siteOrigin)/);
   assert.match(html, /<div id="app"><\/div>/);
   assert.equal(page.headers.get("Cache-Control"), "no-store");
   assert.equal(page.headers.get("ETag"), null);
 
-  metadata.image = "https://media.example/photo.jpg?a=1&b=2";
-  const photo = await (await worker.fetch(request, env)).text();
-  assert.match(photo, /property="og:image" content="https:\/\/media\.example\/photo\.jpg\?a=1&amp;b=2"/);
-  assert.match(photo, /name="twitter:image" content="https:\/\/media\.example\/photo\.jpg\?a=1&amp;b=2"/);
-  assert.doesNotMatch(photo, /og:image:|twitter:image:alt|share\.png|twitter\.png/);
-
   const hidden = await worker.fetch(new Request(fixture.PRODUCTION_ORIGIN + "/p/private123"), env);
   assert.equal(await hidden.text(), shell);
-  assert.equal(forward.mock.callCount(), 3);
+  assert.equal(forward.mock.callCount(), 2);
+});
+
+test("a post's card address serves the generated card, or the standard one without saying why", async (t) => {
+  const env = {
+    PUBLIC_CONVEX_URL: fixture.PUBLIC_CONVEX_URL,
+    ASSETS: { fetch: (request) => {
+      assert.equal(new URL(request.url).pathname, "/share.png");
+      return new Response("standard", { headers: { "Content-Type": "image/png" } });
+    } },
+  };
+  const site = fixture.PUBLIC_CONVEX_URL.replace(".convex.cloud", ".convex.site");
+  t.mock.method(globalThis, "fetch", async (upstream, options) => {
+    assert.equal(options.headers, undefined);
+    if (upstream.href === `${site}/share/public123`) return new Response("generated", { headers: { "Content-Type": "image/jpeg" } });
+    if (upstream.href === `${site}/share/slow123`) throw new DOMException("Timed out", "TimeoutError");
+    return new Response("Not found", { status: 404 });
+  });
+  const get = (id, init) => worker.fetch(new Request(`${fixture.PRODUCTION_ORIGIN}/p/${id}/card.jpg?v=1`, init), env);
+
+  const card = await get("public123", { headers: { Cookie: "app=private" } });
+  assert.equal(card.headers.get("Content-Type"), "image/jpeg");
+  assert.equal(card.headers.get("Cache-Control"), "no-store");
+  assert.equal(await card.text(), "generated");
+  for (const id of ["private123", "slow123"]) {
+    const standard = await get(id);
+    assert.equal(standard.status, 200);
+    assert.equal(standard.headers.get("Content-Type"), "image/png");
+    assert.equal(await standard.text(), "standard");
+  }
+  const head = await get("public123", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
 });

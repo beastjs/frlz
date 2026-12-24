@@ -1,0 +1,70 @@
+module
+  import type { PostView } from '../../../convex/posts/types'
+
+  export interface ShareButtonProps {
+    /** For a repost card, its original. */
+    post: PostView
+    /** The action bar's button look. */
+    className: string
+  }
+
+import { useId } from 'octane'
+import { Menu } from '@octanejs/base-ui/menu'
+import { MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { copyText } from '@/lib/live/clipboard'
+import { hasShareSheet, shareAccessNote, shareTargets, shareUrl } from '@/lib/posts/share'
+import { toast } from '@/lib/toast'
+
+// Shares a post's link, signed in or out. A phone goes straight to its share sheet; elsewhere
+// a menu offers the link, X and Facebook. A post not everyone can open always gets the menu,
+// which says who can, before the link goes anywhere.
+props { post, className }: ShareButtonProps
+
+setup
+  const noteId = useId()
+  const url = shareUrl(window.location.origin, post.postId)
+  const note = shareAccessNote(post)
+  const shareSheet = hasShareSheet()
+
+  // No await before these calls: both must start inside the click.
+  const openShareSheet = () => {
+    navigator.share({ url }).catch((error: unknown) => {
+      // Closing the sheet, or pressing twice, isn't a failure.
+      const name = error instanceof DOMException ? error.name : ''
+      if (name !== 'AbortError' && name !== 'InvalidStateError') toast.failure("Couldn't share", 'Try again in a moment.')
+    })
+  }
+
+  const copyLink = () => {
+    copyText(() => url)
+      .then(() => toast.success('Link copied'))
+      .catch(() => toast.failure("Couldn't copy the link", 'Your browser blocked the clipboard.'))
+  }
+
+if shareSheet && note === null
+  button(type='button' className={className} aria-label='Share' title='Share' onClick={openShareSheet})
+    Icon(name='share' size={18})
+else
+  Menu.Root(modal={false})
+    Menu.Trigger(className={className} aria-label='Share' title='Share')
+      Icon(name='share' size={18})
+    Menu.Portal
+      Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
+        Menu.Popup(className={MENU_POPUP_CLASS} aria-describedby={note === null ? undefined : noteId})
+          if note !== null
+            p(id={noteId} className='flex max-w-64 items-start gap-2.5 border-b border-border px-3 py-2.5 text-[13px] leading-5 text-muted-foreground')
+              Icon(name='lock' size={16} className='mt-0.5')
+              span #{note}
+          Menu.Item(className={MENU_ITEM_CLASS} onClick={copyLink})
+            Icon(name='link' size={16})
+            | Copy link
+          if shareSheet
+            Menu.Item(className={MENU_ITEM_CLASS} onClick={openShareSheet})
+              Icon(name='share' size={16})
+              | Share via…
+          else
+            each target in shareTargets(url) key target.name
+              Menu.LinkItem(className={MENU_ITEM_CLASS} href={target.href} target='_blank' rel='noopener noreferrer' closeOnClick={true})
+                Icon(name={target.icon} size={16})
+                | #{`Share on ${target.name}`}

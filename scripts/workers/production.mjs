@@ -1,4 +1,4 @@
-import { publicPostId, servePostPage } from "./post-share.mjs";
+import { postCardId, publicPostId, servePostCard, servePostPage } from "./post-share.mjs";
 
 const FIREBASE_PROJECT = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 
@@ -11,6 +11,8 @@ export default {
     const url = new URL(request.url);
     const postId = publicPostId(request, url);
     if (postId !== null) return servePostPage(request, env, url, postId);
+    const cardId = postCardId(request, url);
+    if (cardId !== null) return servePostCard(request, env, url, cardId);
     if (!isFirebaseHelper(url.pathname)) return env.ASSETS.fetch(request);
     if (!FIREBASE_PROJECT.test(env.FIREBASE_PROJECT_ID ?? "")) {
       return new Response("Firebase authentication is unavailable.", { status: 503 });

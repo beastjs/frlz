@@ -52,7 +52,7 @@ Run `bun run deploy` to build the production frontend and publish it to Cloudfla
    Run `bun run deploy` to publish the Worker with the Firebase project ID from the production build.
 
    [Convex deploy CLI](https://docs.convex.dev/cli/reference/deploy) · [Cloudflare Worker versions](https://developers.cloudflare.com/workers/versions-and-deployments/)
-4. Check the final public URL and a directly loaded route such as `/creator/analytics` for the CSP response header. Verify email and Google sign-in with disposable production users, including a browser that blocks cross-site storage. Verify that a staging token is refused by the production backend. Upload an image and a video, run a short test broadcast, and validate the Mux webhook plus signed playback across the owner and spectator accounts. Confirm staging still points to its original Firebase and Convex targets.
+4. Check the final public URL and a directly loaded route such as `/creator/analytics` for the CSP response header. Verify email and Google sign-in with disposable production users, including a browser that blocks cross-site storage. Verify that a staging token is refused by the production backend. Upload an image and a video, run a short test broadcast, and validate the Mux webhook plus signed playback across the owner and spectator accounts. Open `/p/<post>/card.jpg` for a public photo post and a public video post and confirm each shows its generated card, then for a followers-only post and confirm the standard card. Confirm staging still points to its original Firebase and Convex targets.
 5. Before opening beta access, record the smoke-test results and the open chat latency target from the [monitoring runbook](monitoring.md).
 
 ## Rollback

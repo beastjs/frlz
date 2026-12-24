@@ -6,6 +6,7 @@ import { deletePreviewImage, vStoredLinkPreview } from "../lib/linkPreviews";
 import { takeLinkPreviewSlot } from "../lib/rateLimits";
 import { canViewPost } from "../lib/visibility";
 import { firstWebLink } from "../lib/webLinks";
+import { scheduleShareCard } from "./shareCardStore";
 
 export async function scheduleLinkPreview(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
   const href = firstWebLink(post.text ?? "");
@@ -36,6 +37,7 @@ export const save = internalMutation({
     const post = await ctx.db.get("posts", postId);
     if (post !== null && await stillNeedsPreview(ctx, post, preview.href)) {
       await ctx.db.patch("posts", postId, { linkPreview: preview });
+      await scheduleShareCard(ctx, postId);
     } else {
       await deletePreviewImage(ctx, preview);
     }

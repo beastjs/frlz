@@ -9,6 +9,7 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx, type
 import { requireUser } from "../lib/auth";
 import { fail } from "../lib/errors";
 import { profileForUser } from "../profiles/view";
+import { refreshSessionCards } from "./livePosts";
 import { mirrorLiveStream } from "./providers/mux/sanitize";
 import { closeViewerRoom, FINAL_VIEWER_FIELDS } from "./presence";
 import { isBroadcasting, isFinal, OPEN_STATUSES } from "./status";
@@ -267,6 +268,7 @@ export async function finishSession(ctx: MutationCtx, session: Doc<"live_stream_
   const now = Date.now();
   await ctx.db.patch("live_stream_sessions", session._id, { status: "ended", listed: false, endedAt: now, updatedAt: now, ...FINAL_VIEWER_FIELDS });
   await closeViewerRoom(ctx, session._id);
+  await refreshSessionCards(ctx, session._id);
 }
 
 /** Ends an open broadcast and holds its encoder until the creator prepares a new session. */

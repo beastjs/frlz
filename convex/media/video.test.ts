@@ -693,6 +693,7 @@ describe("playback", () => {
     // While processing: nothing to play yet, even for the author.
     expect(await errorCode(ana.as.action(api.posts.getVideoPlayback, { postId }))).toBe("VALIDATION");
     await muxFinishes(t, assetId, uploadId);
+    const before = mux.paths();
 
     for (const viewer of [ana.as, ben.as, t]) {
       const result = await viewer.action(api.posts.getVideoPlayback, { postId });
@@ -710,8 +711,8 @@ describe("playback", () => {
       }
       expect(audiences).toEqual(["v", "t", "s"]);
     }
-    // Signing is local: only the upload reached Mux.
-    expect(mux.paths()).toEqual(["POST /video/v1/uploads"]);
+    // Signing is local: none of it reached Mux.
+    expect(mux.paths()).toEqual(before);
   });
 
   test("getVideoPlayback re-checks access", async () => {

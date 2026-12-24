@@ -18,7 +18,7 @@ import { fail } from "./lib/errors";
 import { vVisibility } from "./lib/validators";
 import { channelOf, lastBroadcastOf, openSessionOf, reopensAt, toSessionView } from "./live/channel";
 import { muxApiConfigured, requireMuxApi, requireMuxSigning, STREAMING_NOT_CONFIGURED } from "./live/providers/mux/config";
-import { followSessionVisibility } from "./live/livePosts";
+import { followSessionVisibility, refreshSessionCards } from "./live/livePosts";
 import { MUX_RTMP_URL } from "./live/providers/mux/types";
 import { sessionDescriptionProblem, sessionTitleProblem } from "./live/rules";
 import { isFinal, isListed, isOnAir } from "./live/status";
@@ -246,6 +246,7 @@ export const updateSession = mutation({
     if (args.visibility !== undefined && args.visibility !== session.visibility) {
       await followSessionVisibility(ctx, session._id, args.visibility);
     }
+    await refreshSessionCards(ctx, session._id);
     return null;
   },
 });

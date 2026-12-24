@@ -10,11 +10,16 @@ module
   }
 
 import { useState } from 'octane'
+import { isPostByline } from '@@/convex/posts/rules'
+
+// A link's picture and title, with its website underneath. Of the description, only a shared
+// post's "Post from @username" is shown.
 
 props { preview, compact = false, horizontal = false, children }: Props
 
 setup
   const hostname = new URL(preview.href).hostname
+  const byline = preview.description && isPostByline(preview.description) ? preview.description : null
   const [failedImage, setFailedImage] = useState<string | null>(null)
 
 a(
@@ -26,8 +31,8 @@ a(
   elseif preview.imageUrl && preview.imageUrl !== failedImage
     img(src={preview.imageUrl} alt='' loading='lazy' decoding='async' className={horizontal ? 'size-20 shrink-0 object-cover' : 'aspect-2/1 max-h-64 w-full border-b border-border object-cover'} onError={() => setFailedImage(preview.imageUrl)})
   div(className={compact || horizontal ? 'min-w-0 px-2.5 py-1.5' : 'min-w-0 px-3 py-2.5'})
-    p(className='truncate text-xs text-muted-foreground') #{hostname}
     if preview.title
       p(className={['text-sm font-semibold text-foreground', horizontal ? 'truncate' : 'line-clamp-2 break-words']}) #{preview.title}
-    if preview.description
-      p(className={['text-muted-foreground', horizontal ? 'truncate text-xs' : 'line-clamp-2 break-words text-sm']}) #{preview.description}
+    if byline
+      p(className={['truncate text-muted-foreground', horizontal ? 'text-xs' : 'text-sm']}) #{byline}
+    p(className='truncate text-xs text-muted-foreground') #{hostname}

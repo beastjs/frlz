@@ -92,12 +92,13 @@ test("public post pages include escaped share metadata in the initial HTML", asy
     } },
   };
   const metadata = { title: 'Post by <Ana>', description: '"Birds" & sunsets', version: "abc123" };
+  const uncaptioned = { title: "Post from @ana", description: "", version: "abc123" };
   const forward = t.mock.method(globalThis, "fetch", async (upstream, options) => {
     assert.equal(upstream, fixture.PUBLIC_CONVEX_URL + "/api/query");
     assert.equal(new Headers(options.headers).get("Authorization"), null);
     const { path, args } = JSON.parse(options.body);
     assert.equal(path, "posts:getShareMetadata");
-    return Response.json({ status: "success", value: args[0].postId === "public123" ? metadata : null });
+    return Response.json({ status: "success", value: { public123: metadata, uncaptioned123: uncaptioned }[args[0].postId] ?? null });
   });
   const request = new Request(fixture.PRODUCTION_ORIGIN + "/p/public123?utm_source=share", {
     headers: { Cookie: "app=private", Authorization: "Bearer private" },
@@ -112,14 +113,14 @@ test("public post pages include escaped share metadata in the initial HTML", asy
   assert.match(html, /<meta property="og:url" content="https:\/\/super-crush\.example\/p\/public123">/);
   assert.match(html, /<meta property="og:image" content="https:\/\/super-crush\.example\/p\/public123\/card\.jpg\?v=abc123">/);
   assert.match(html, /<meta property="og:image:type" content="image\/jpeg">/);
-  assert.match(html, /<meta property="og:image:alt" content="Post by &lt;Ana&gt;: &quot;Birds&quot; &amp; sunsets">/);
+  assert.match(html, /<meta property="og:image:alt" content="&quot;Birds&quot; &amp; sunsets: Post by &lt;Ana&gt;">/);
   assert.match(html, /property="og:image:width" content="1200"/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.match(html, /name="twitter:title" content="Post by &lt;Ana&gt;"/);
   assert.match(html, /name="twitter:description" content="&quot;Birds&quot; &amp; sunsets"/);
   assert.match(html, /property="og:image:height" content="630"/);
   assert.match(html, /name="twitter:image" content="https:\/\/super-crush\.example\/p\/public123\/card\.jpg\?v=abc123"/);
-  assert.match(html, /name="twitter:image:alt" content="Post by &lt;Ana&gt;: /);
+  assert.match(html, /name="twitter:image:alt" content="&quot;Birds&quot; &amp; sunsets: Post by &lt;Ana&gt;"/);
   assert.doesNotMatch(html, /share\.png|twitter\.png/);
   assert.doesNotMatch(html, /fixture-(shareTitle|shareDescription|siteOrigin)/);
   assert.match(html, /<div id="app"><\/div>/);
@@ -128,7 +129,12 @@ test("public post pages include escaped share metadata in the initial HTML", asy
 
   const hidden = await worker.fetch(new Request(fixture.PRODUCTION_ORIGIN + "/p/private123"), env);
   assert.equal(await hidden.text(), shell);
-  assert.equal(forward.mock.callCount(), 2);
+
+  const plain = await (await worker.fetch(new Request(fixture.PRODUCTION_ORIGIN + "/p/uncaptioned123"), env)).text();
+  assert.match(plain, /<meta property="og:title" content="Post from @ana">/);
+  assert.match(plain, /<meta property="og:image:alt" content="Post from @ana">/);
+  assert.doesNotMatch(plain, /(name|property)="(og:|twitter:)?description"/);
+  assert.equal(forward.mock.callCount(), 3);
 });
 
 test("a post's card address serves the generated card, or the standard one without saying why", async (t) => {

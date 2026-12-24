@@ -16,6 +16,7 @@ import { canReadPost } from "./access";
 import { playbackTokenSeconds } from "../live/rules";
 import { postCounter, postsKey } from "./counters";
 import { scheduleLinkPreview } from "./linkPreviews";
+import { scheduleShareCard } from "./shareCardStore";
 import type { PostVideoView } from "./types";
 import { syncHashtags, syncMentions } from "./write";
 
@@ -41,7 +42,7 @@ export async function videoAssetOf(ctx: QueryCtx, postId: Id<"posts">): Promise<
 
 /**
  * Everything a post gets when it becomes `published`: its count on the author's profile,
- * its hashtags and mentions, and fan-out to followers' feeds (for its audience then).
+ * its hashtags and mentions, fan-out to followers' feeds (for its audience then), and its share card.
  * Shared by posts.create (a video Mux already finished) and `publishVideoPost`.
  */
 export async function onPublished(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
@@ -50,6 +51,7 @@ export async function onPublished(ctx: MutationCtx, post: Doc<"posts">): Promise
   await postCounter.inc(ctx, postsKey(post.authorId, post.visibility));
   await enqueueFanOut(ctx, post._id);
   await scheduleLinkPreview(ctx, post);
+  await scheduleShareCard(ctx, post._id);
 }
 
 /**

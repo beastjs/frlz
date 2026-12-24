@@ -49,6 +49,8 @@ Run `bun run deploy` to build the production frontend and publish it to Cloudfla
      ./node_modules/.bin/convex deploy --env-file .env.production
    ```
 
+   Share cards are drawn when a post changes. After the first deploy with stored cards, or one that raises `CARD_DESIGN` in `convex/posts/share.ts`, prepare the existing posts' cards once by running `posts/shareCardStore:prepareExisting` with `{"cursor":null}` on the named deployment. It draws about 40 a minute in the background.
+
    Run `bun run deploy` to publish the Worker with the Firebase project ID from the production build.
 
    [Convex deploy CLI](https://docs.convex.dev/cli/reference/deploy) · [Cloudflare Worker versions](https://developers.cloudflare.com/workers/versions-and-deployments/)

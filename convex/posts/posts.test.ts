@@ -287,7 +287,7 @@ describe("post images", () => {
     const ana = await signUp(t, "ana");
     const { postId, assetId } = await imagePost(ana.as, "public");
     const path = `/img/${assetId}?share=1`;
-    expect(await t.query(internal.posts.share.card, { postId })).toMatchObject({ picture: { kind: "image", url: SITE + path } });
+    expect(await t.query(internal.posts.share.card, { postId })).toMatchObject({ card: { picture: { kind: "image", url: SITE + path } } });
     const image = await t.fetch(path, { method: "GET" });
     expect(image.status).toBe(302);
     expect(image.headers.get("Cache-Control")).toBe("no-store");

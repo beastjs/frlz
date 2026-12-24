@@ -2,7 +2,7 @@
 // have one. A crawler is a signed-out stranger: a post one of those can't see has no card
 // and no metadata, whoever asks. Drawn by shareCardRender.ts, served by serveShareCard.ts.
 import { type Infer, v } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { env, internalQuery, type QueryCtx } from "../_generated/server";
 import { profileCard } from "../graph/people";
 import { canViewPost } from "../lib/visibility";
@@ -15,6 +15,8 @@ import { videoAssetOf } from "./video";
 
 /** More than any card layout can show. */
 const CARD_TEXT_MAX = 420;
+/** Raise when shareCardImage.ts draws the same card differently: stored cards are then drawn again. */
+const CARD_DESIGN = 1;
 
 export const vShareCard = v.object({
   author: v.object({
@@ -34,6 +36,17 @@ export const vShareCard = v.object({
   badge: v.union(v.literal("LIVE"), v.literal("REPLAY"), v.literal("ENDED"), v.null()),
 });
 export type ShareCard = Infer<typeof vShareCard>;
+
+const vCurrentCard = v.object({
+  /** The post shown: for a repost, its original. */
+  postId: v.id("posts"),
+  card: vShareCard,
+  /** Changes whenever the card would, so its address does too and platforms fetch it again. */
+  version: v.string(),
+  /** The card's file, when an up-to-date one is stored. */
+  imageId: v.union(v.id("_storage"), v.null()),
+});
+export type CurrentCard = Infer<typeof vCurrentCard>;
 
 export function clip(text: string, max: number): string {
   const characters = Array.from(text);
@@ -84,8 +97,13 @@ async function broadcastOf(ctx: QueryCtx, post: Doc<"posts">): Promise<Pick<Shar
   };
 }
 
+async function cardVersion(card: ShareCard): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([CARD_DESIGN, card])));
+  return Array.from(new Uint8Array(digest).slice(0, 6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** The card for `postId`, or null when a signed-out visitor can't see the post. */
-export async function shareCard(ctx: QueryCtx, postId: string): Promise<ShareCard | null> {
+export async function shareCard(ctx: QueryCtx, postId: string): Promise<{ postId: Id<"posts">; card: ShareCard; version: string } | null> {
   const post = await publicTarget(ctx, postId);
   if (post === null) return null;
   const [author, broadcast, picture] = await Promise.all([
@@ -95,22 +113,22 @@ export async function shareCard(ctx: QueryCtx, postId: string): Promise<ShareCar
   ]);
   if (author === null) return null;
   const text = (post.text ?? "").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim();
-  return {
+  const card: ShareCard = {
     author: { displayName: author.displayName, username: author.username, verified: author.verified, avatarUrl: author.avatarUrl },
     text: clip(text || (broadcast?.text ?? ""), CARD_TEXT_MAX),
     picture: broadcast?.picture ?? picture,
     badge: broadcast?.badge ?? null,
   };
-}
-
-/** Changes whenever the card would, so a card's address does too and platforms fetch it again. */
-export async function shareCardVersion(card: ShareCard): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(card)));
-  return Array.from(new Uint8Array(digest).slice(0, 6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { postId: post._id, card, version: await cardVersion(card) };
 }
 
 export const card = internalQuery({
   args: { postId: v.string() },
-  returns: v.union(v.null(), vShareCard),
-  handler: async (ctx, args): Promise<ShareCard | null> => await shareCard(ctx, args.postId),
+  returns: v.union(v.null(), vCurrentCard),
+  handler: async (ctx, args): Promise<CurrentCard | null> => {
+    const current = await shareCard(ctx, args.postId);
+    if (current === null) return null;
+    const stored = await ctx.db.query("share_cards").withIndex("by_post", (q) => q.eq("postId", current.postId)).unique();
+    return { ...current, imageId: stored?.version === current.version ? stored.imageId : null };
+  },
 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { finishSession } from "../live/channel";
 import { setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
 
 const SITE = "https://test-deployment.convex.site";
@@ -15,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-const card = (t: Test, postId: string) => t.query(internal.posts.share.card, { postId });
+const card = async (t: Test, postId: string) => (await t.query(internal.posts.share.card, { postId }))?.card ?? null;
 const metadata = (t: Test | TestAs, postId: string) => t.query(api.posts.getShareMetadata, { postId });
 const textPost = (as: TestAs, text: string, visibility: "public" | "followers" | "private" = "public") =>
   as.mutation(api.posts.create, { type: "text", text, visibility });
@@ -59,6 +60,8 @@ describe("card data", () => {
     const assetId = await photo(ana.as);
     const image = await ana.as.mutation(api.posts.create, { type: "image", mediaIds: [assetId], visibility: "public" });
     expect(await card(t, image)).toMatchObject({ text: "", picture: { kind: "image", url: `${SITE}/img/${assetId}?share=1` } });
+    // No caption: the byline is the title, with nothing under it.
+    expect(await metadata(t, image)).toMatchObject({ title: "Post from @ana", description: "" });
   });
 
   test("a video post gives its playback ID to the renderer only", async () => {
@@ -84,7 +87,7 @@ describe("card data", () => {
     expect(await card(t, onAir)).toMatchObject({
       text: "Sunset set", badge: "LIVE", picture: { kind: "image", url: `${SITE}/img/${thumbnailAssetId}` },
     });
-    expect((await metadata(t, onAir))?.description).toBe("Sunset set");
+    expect(await metadata(t, onAir)).toMatchObject({ title: "Sunset set", description: "Post from @ana" });
     const ended = await livePost(t, ana.userId, "live_announcement", { status: "ended", endedAt: 2 });
     expect(await card(t, ended)).toMatchObject({ badge: "ENDED" });
     // The announcement keeps its type when its replay is ready.
@@ -95,6 +98,18 @@ describe("card data", () => {
     // The post is public, the broadcast isn't: nothing of the broadcast is shown.
     const restricted = await livePost(t, ana.userId, "live_announcement", { visibility: "followers", thumbnailAssetId: await photo(ana.as) });
     expect(await card(t, restricted)).toMatchObject({ text: "", badge: null, picture: null });
+  });
+
+  test("ending a broadcast has its card drawn again", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const postId = await livePost(t, ana.userId, "live_announcement", {});
+    await t.run(async (ctx) => {
+      const post = (await ctx.db.get("posts", postId))!;
+      await finishSession(ctx, (await ctx.db.get("live_stream_sessions", post.liveSessionId!))!);
+    });
+    const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.filter(({ name }) => name.includes("shareCardStore")).map(({ args }) => args[0])).toEqual([{ postId }]);
   });
 
   test("a repost shows its original", async () => {
@@ -134,7 +149,7 @@ describe("who gets a card", () => {
     const postId = await textPost(ana.as, "First");
     const first = await metadata(t, postId);
     expect(first).toEqual({
-      title: "Post by ana (@ana) · Super Crush", description: "First", version: expect.stringMatching(/^[0-9a-f]{12}$/),
+      title: "First", description: "Post from @ana", version: expect.stringMatching(/^[0-9a-f]{12}$/),
     });
     expect((await metadata(t, postId))?.version).toBe(first?.version);
     await ana.as.mutation(api.posts.update, { postId, text: "Second" });

@@ -68,7 +68,7 @@ export async function servePostPage(request, env, url, postId) {
     const { title, description, version } = metadata;
     // The version changes with the post, so platforms fetch an edited post's card again.
     const image = new URL(`/p/${postId}/card.jpg?v=${encodeURIComponent(version ?? "")}`, url).href;
-    const alt = `${title}: ${description}`;
+    const alt = description ? `${description}: ${title}` : title;
     const fields = new Map([
       ["description", description],
       ["og:type", "article"],
@@ -87,6 +87,8 @@ export async function servePostPage(request, env, url, postId) {
     html = html.replace(/<title>[^<]*<\/title>/i, () => `<title>${escapeHtml(title)}</title>`);
     html = html.replace(/<meta (name|property)="([^"]+)"[^>]*>/g, (tag, attribute, key) => {
       const value = fields.get(key);
+      // The shell's own description isn't about this post.
+      if (value === "") return "";
       return value === undefined ? tag : `<meta ${attribute}="${key}" content="${escapeHtml(value)}">`;
     });
   }

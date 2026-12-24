@@ -131,6 +131,7 @@ import type * as posts_serveShareCard from "../posts/serveShareCard.js";
 import type * as posts_share from "../posts/share.js";
 import type * as posts_shareCardImage from "../posts/shareCardImage.js";
 import type * as posts_shareCardRender from "../posts/shareCardRender.js";
+import type * as posts_shareCardStore from "../posts/shareCardStore.js";
 import type * as posts_types from "../posts/types.js";
 import type * as posts_video from "../posts/video.js";
 import type * as posts_view from "../posts/view.js";
@@ -299,6 +300,7 @@ declare const fullApi: ApiFromModules<{
   "posts/share": typeof posts_share;
   "posts/shareCardImage": typeof posts_shareCardImage;
   "posts/shareCardRender": typeof posts_shareCardRender;
+  "posts/shareCardStore": typeof posts_shareCardStore;
   "posts/types": typeof posts_types;
   "posts/video": typeof posts_video;
   "posts/view": typeof posts_view;

@@ -4,13 +4,13 @@
 import satori, { type Font } from "satori";
 import sharp from "sharp";
 import type { ShareCard } from "./share";
-import { BACKGROUND_WEBP, FONTS, LOGO_PNG } from "./shareCardAssets.data";
+import { FONTS, LOGO_PNG } from "./shareCardAssets.data";
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
-/** The content's place inside the background's white panel. */
-const MARGIN_X = 88;
-const PICTURE_HEIGHT = 458;
+/** White space around the content. */
+const MARGIN = 60;
+const PICTURE_HEIGHT = CARD_HEIGHT - 2 * MARGIN;
 const GLYPH_TIMEOUT_MS = 2_500;
 /** A picture beyond this many pixels is left out instead of exhausting the function's memory. */
 const PICTURE_MAX_PIXELS = 100_000_000;
@@ -51,11 +51,18 @@ async function crop(image: Uint8Array | null, width: number, height: number): Pr
   }
 }
 
-async function get(url: string): Promise<Response | null> {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(GLYPH_TIMEOUT_MS) });
-    return response.ok ? response : null;
-  } catch {
+/** Fetches art and fonts for one card. `failed` is set by anything that may work next time, not by art that doesn't exist. */
+class GlyphSource {
+  failed = false;
+
+  async get(url: string): Promise<Response | null> {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(GLYPH_TIMEOUT_MS) });
+      if (response.ok) return response;
+      if (response.status === 429 || response.status >= 500) this.failed = true;
+    } catch {
+      this.failed = true;
+    }
     return null;
   }
 }
@@ -75,17 +82,17 @@ const SCRIPT_FONTS: Record<string, string> = {
 };
 
 /** Emoji art and other scripts' glyphs, fetched only for text that needs them (cards are for public posts only). */
-async function loadGlyphs(code: string, text: string): Promise<string | Font[]> {
+async function loadGlyphs(source: GlyphSource, code: string, text: string): Promise<string | Font[]> {
   if (code === "emoji") {
-    const response = await get(`https://cdn.jsdelivr.net/gh/jdecked/twemoji@16.0.1/assets/svg/${emojiCode(text)}.svg`);
+    const response = await source.get(`https://cdn.jsdelivr.net/gh/jdecked/twemoji@16.0.1/assets/svg/${emojiCode(text)}.svg`);
     if (response === null) return [];
     return `data:image/svg+xml;base64,${Buffer.from(await response.arrayBuffer()).toString("base64")}`;
   }
   // Characters several languages share come as "ja-JP|zh-CN|…".
   const family = code.split("|").map((language) => SCRIPT_FONTS[language]).find((name) => name !== undefined) ?? SCRIPT_FONTS.unknown;
-  const css = await get(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@500&text=${encodeURIComponent(text)}`);
+  const css = await source.get(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@500&text=${encodeURIComponent(text)}`);
   const url = /src: url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\) format\('(?:opentype|truetype)'\)/.exec(css === null ? "" : await css.text())?.[1];
-  const font = url === undefined ? null : await get(url);
+  const font = url === undefined ? null : await source.get(url);
   return font === null ? [] : [{ name: `${family} ${code}`, weight: 500, style: "normal", data: await font.arrayBuffer() }];
 }
 
@@ -111,10 +118,11 @@ const verifiedBadge = (size: number) => h(
   h("path", { fill: "none", stroke: "#fff", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round", d: "M8 11.600l2.700 2.700L16 9" }),
 );
 
-export async function drawShareCard({ card, avatar, picture }: ShareCardDrawing): Promise<Buffer> {
+/** The card's JPEG. `complete` is false when a picture or character is missing that may load next time. */
+export async function drawShareCard({ card, avatar, picture }: ShareCardDrawing): Promise<{ image: Buffer; complete: boolean }> {
   const { author } = card;
   // A picture with nothing said beside it gets more of the card.
-  const pictureWidth = card.text === "" ? 620 : 450;
+  const pictureWidth = card.text === "" ? 650 : 490;
   const [avatarImage, pictureImage] = await Promise.all([crop(avatar, 176, 176), crop(picture, pictureWidth, PICTURE_HEIGHT)]);
   const wide = pictureImage === null;
   const text = card.text || (wide ? "See this post on Super Crush" : "");
@@ -164,21 +172,24 @@ export async function drawShareCard({ card, avatar, picture }: ShareCardDrawing)
   );
 
   const layout = box(
-    { width: CARD_WIDTH - 2 * MARGIN_X, height: PICTURE_HEIGHT, marginLeft: MARGIN_X, marginTop: 84, fontFamily: FAMILY, fontWeight: 500, color: "#0b0d12" },
+    { width: CARD_WIDTH - 2 * MARGIN, height: PICTURE_HEIGHT, marginLeft: MARGIN, marginTop: MARGIN, fontFamily: FAMILY, fontWeight: 500, color: "#0b0d12" },
     box(
       { flexDirection: "column", flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, height: PICTURE_HEIGHT },
       header, badge, words,
       box({ flexGrow: 1 }),
-      h("img", { src: LOGO, width: 256, height: 60, style: { flexShrink: 0 } }),
+      h("img", { src: LOGO, width: 384, height: 90, style: { flexShrink: 0 } }),
     ),
     frame,
   );
 
+  const glyphs = new GlyphSource();
   const svg = await satori(layout as unknown as Parameters<typeof satori>[0], {
-    width: CARD_WIDTH, height: CARD_HEIGHT, fonts, loadAdditionalAsset: loadGlyphs,
+    width: CARD_WIDTH, height: CARD_HEIGHT, fonts, loadAdditionalAsset: (code, segment) => loadGlyphs(glyphs, code, segment),
   });
-  return await sharp(Buffer.from(BACKGROUND_WEBP, "base64"))
-    .composite([{ input: Buffer.from(svg), unlimited: true }])
+  const image = await sharp(Buffer.from(svg), { unlimited: true })
+    .flatten({ background: "#ffffff" })
     .jpeg({ quality: 88, mozjpeg: true })
     .toBuffer();
+  const loaded = (author.avatarUrl === null || avatar !== null) && (card.picture === null || picture !== null);
+  return { image, complete: loaded && !glyphs.failed };
 }

@@ -11,6 +11,12 @@ export const POST_MEDIA_MAX = 10;
 export const POST_HASHTAGS_MAX = 30;
 export const POST_MENTIONS_MAX = 20;
 
+/** The line a shared post's link shows: under its caption, or as the title when it has none. */
+export const postByline = (username: string): string => `Post from @${username}`;
+
+/** Whether a link preview's description is that line, so the link is to a shared post. */
+export const isPostByline = (text: string): boolean => /^Post from @\S+$/.test(text);
+
 /** The kinds people make with the Composer. Live announcements and replays have their own flows. */
 export const COMPOSABLE_POST_TYPES = ["text", "image", "carousel", "video"] as const;
 export type ComposablePostType = (typeof COMPOSABLE_POST_TYPES)[number];

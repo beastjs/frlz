@@ -23,8 +23,9 @@ import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { scheduleLinkPreview } from "./posts/linkPreviews";
-import { postContentProblem, postTextProblem } from "./posts/rules";
-import { clip, shareCard, shareCardVersion } from "./posts/share";
+import { postByline, postContentProblem, postTextProblem } from "./posts/rules";
+import { clip, shareCard } from "./posts/share";
+import { deleteShareCard, scheduleShareCard } from "./posts/shareCardStore";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
@@ -167,22 +168,30 @@ export const get = query({
   },
 });
 
+/** What link previews keep of a title (lib/linkPreviewFetch.ts). */
+const SHARE_TITLE_MAX = 180;
+
 /** Metadata for an anonymous social crawler, independent of any signed-in viewer (posts/share.ts). */
 export const getShareMetadata = query({
   args: { postId: v.string() },
   returns: v.union(v.null(), v.object({
+    /** The post's caption, or who it is from when it has none. */
     title: v.string(),
+    /** Who it is from, or "" when the title says so. */
     description: v.string(),
     /** Goes in the card's address, so an edited post's card is fetched again. */
     version: v.string(),
   })),
   handler: async (ctx, args) => {
-    const card = await shareCard(ctx, args.postId);
-    if (card === null) return null;
+    const current = await shareCard(ctx, args.postId);
+    if (current === null) return null;
+    const { card, version } = current;
+    const caption = clip(card.text.replace(/\s+/g, " "), SHARE_TITLE_MAX);
+    const byline = postByline(card.author.username);
     return {
-      title: `Post by ${card.author.displayName} (@${card.author.username}) · Super Crush`,
-      description: clip(card.text.replace(/\s+/g, " "), 200) || "View this post on Super Crush.",
-      version: await shareCardVersion(card),
+      title: caption || byline,
+      description: caption === "" ? "" : byline,
+      version,
     };
   },
 });
@@ -233,6 +242,8 @@ export const update = mutation({
     }
     await ctx.db.patch("posts", post._id, patch);
     await scheduleLinkPreview(ctx, next);
+    if (next.visibility === "public") await scheduleShareCard(ctx, post._id);
+    else await deleteShareCard(ctx, post._id);
     const published = post.status === "published";
     if (patch.visibility !== undefined && published) {
       await postCounter.dec(ctx, postsKey(user._id, post.visibility));
@@ -269,6 +280,7 @@ export const remove = mutation({
     }
     if (post.deletedAt !== undefined) return null;
     await deletePreviewImage(ctx, post.linkPreview);
+    await deleteShareCard(ctx, post._id);
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now(), linkPreview: undefined });
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");

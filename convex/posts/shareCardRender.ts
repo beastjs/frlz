@@ -1,9 +1,10 @@
 "use node";
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { internalAction } from "../_generated/server";
 import { muxProvider } from "../live/providers/mux/client";
-import type { ShareCard } from "./share";
+import type { CurrentCard, ShareCard } from "./share";
 import { drawShareCard } from "./shareCardImage";
 
 const PICTURE_TIMEOUT_MS = 4_000;
@@ -30,16 +31,25 @@ async function load(picture: ShareCard["picture"]): Promise<Uint8Array | null> {
   }
 }
 
-/** The post's card as a JPEG, or null when a signed-out visitor can't see the post. */
+/**
+ * Draws the post's card and keeps it. Gives the JPEG, or null when a signed-out visitor can't
+ * see the post. A card missing something that may load next time is given but not kept.
+ */
 export const render = internalAction({
-  args: { postId: v.string() },
+  args: { postId: v.id("posts") },
   returns: v.union(v.null(), v.bytes()),
-  handler: async (ctx, args): Promise<ArrayBuffer | null> => {
-    const card: ShareCard | null = await ctx.runQuery(internal.posts.share.card, args);
-    if (card === null) return null;
+  handler: async (ctx, { postId }): Promise<ArrayBuffer | null> => {
+    const current: CurrentCard | null = await ctx.runQuery(internal.posts.share.card, { postId });
+    if (current === null) return null;
+    const { card, version } = current;
     const { avatarUrl } = card.author;
     const [avatar, picture] = await Promise.all([load(avatarUrl === null ? null : { kind: "image", url: avatarUrl }), load(card.picture)]);
-    const image = await drawShareCard({ card, avatar, picture });
-    return new Uint8Array(image).buffer;
+    const { image, complete } = await drawShareCard({ card, avatar, picture });
+    const bytes = new Uint8Array(image);
+    if (complete) {
+      const imageId: Id<"_storage"> = await ctx.storage.store(new Blob([bytes], { type: "image/jpeg" }));
+      await ctx.runMutation(internal.posts.shareCardStore.save, { postId, version, imageId });
+    }
+    return bytes.buffer;
   },
 });

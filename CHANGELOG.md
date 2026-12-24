@@ -4,6 +4,7 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Highlight web links as you compose and show a loading skeleton while the first link's preview loads.
 - Preview links while composing public posts, comments, replies, direct messages, and live chat messages. Keep previews on posted comments and replies.
 - Add branded Open Graph and X cards for Super Crush links and show public post details on both platforms.
 - Rotate the two publisher stories in Now every 15 seconds with a scoped View Transition and a pause control.

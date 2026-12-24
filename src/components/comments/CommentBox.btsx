@@ -31,6 +31,7 @@ module
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Avatar from '@/components/ui/Avatar.btsx'
+import LinkTextarea from '@/components/links/LinkTextarea.btsx'
 import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import Button from '@/components/ui/Button.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
@@ -109,8 +110,8 @@ form(onSubmit={send} className='flex gap-3' aria-label={label})
   Avatar(src={me.avatarUrl} name={me.displayName} size={parentId === null ? 'md' : 'sm'} decorative={true})
   div(className='min-w-0 flex-1 flex h-full')
     div(className={FIELD_CLASS})
-      textarea(
-        ~ ref={textareaRef}
+      LinkTextarea(
+        ~ inputRef={textareaRef}
         ~ id={id}
         ~ value={text}
         ~ rows={1}

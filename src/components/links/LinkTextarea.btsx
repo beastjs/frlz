@@ -1,0 +1,51 @@
+module
+  import type { RefObject, TextareaHTMLAttributes } from 'octane'
+
+  type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onScroll'> & {
+    value: string
+    inputRef?: RefObject<HTMLTextAreaElement | null>
+  }
+
+import { useLayoutEffect, useMemo, useRef } from 'octane'
+import { tokenizeWebLinks } from '@@/convex/lib/webLinks'
+
+props { value, inputRef, className, ...attrs }: Props
+
+setup
+  const localRef = useRef<HTMLTextAreaElement | null>(null)
+  const area = inputRef ?? localRef
+  const mirror = useRef<HTMLDivElement | null>(null)
+  const tokens = useMemo(() => Array.from(tokenizeWebLinks(value)), [value])
+  const highlighted = tokens.some((token) => token.kind === 'link')
+
+  const syncScroll = () => {
+    if (!mirror.current || !area.current) return
+    mirror.current.scrollTop = area.current.scrollTop
+    mirror.current.scrollLeft = area.current.scrollLeft
+  }
+  useLayoutEffect(syncScroll, [value])
+
+// Keep the native textarea in charge of editing, selection and the caret. The
+// overlay shares its typography, padding and border widths so both wrap alike.
+div(className='relative min-w-0')
+  textarea(
+    ~ {...attrs}
+    ~ ref={area}
+    ~ value={value}
+    ~ onScroll={syncScroll}
+    ~ className={[className, 'block [scrollbar-width:none]', highlighted && 'text-transparent! caret-foreground selection:bg-accent/25 forced-colors:text-foreground!']}
+    ~ )
+  if highlighted
+    div(
+      ~ ref={mirror}
+      ~ aria-hidden='true'
+      ~ className={[className, 'pointer-events-none absolute inset-0 h-full select-none overflow-hidden border-transparent! bg-transparent! whitespace-pre-wrap wrap-break-word forced-colors:hidden']}
+      ~ )
+      each token, index in tokens key index
+        if token.kind === 'link'
+          span(className='text-accent underline underline-offset-2') #{token.text}
+        else
+          | #{token.text}
+      // A trailing newline creates an extra editable line in a textarea.
+      if value.endsWith('\n')
+        | #{'\u200b'}

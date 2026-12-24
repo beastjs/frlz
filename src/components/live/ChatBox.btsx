@@ -30,6 +30,7 @@ module
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane'
 import Button from '@/components/ui/Button.btsx'
+import LinkTextarea from '@/components/links/LinkTextarea.btsx'
 import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import CharacterCount from '@/components/posts/CharacterCount.btsx'
 import { sendsOnEnter } from '@/lib/comments/comments'
@@ -148,8 +149,8 @@ form(onSubmit={send} className='flex flex-col gap-1.5' aria-label='Send a chat m
           ~ )
           Icon(name='paperclip' size={19})
     div(className={[FIELD_CLASS, disabled && 'opacity-60']})
-      textarea(
-        ~ ref={textareaRef}
+      LinkTextarea(
+        ~ inputRef={textareaRef}
         ~ value={text}
         ~ rows={1}
         ~ maxLength={CHAT_MESSAGE_MAX * 4}

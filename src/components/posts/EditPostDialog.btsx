@@ -12,6 +12,7 @@ module
 import { useState } from 'octane'
 import type { PostVisibility } from '../../../convex/lib/validators'
 import { api } from '../../../convex/_generated/api'
+import LinkTextarea from '@/components/links/LinkTextarea.btsx'
 import DraftLinkPreview from '@/components/links/DraftLinkPreview.btsx'
 import Button from '@/components/ui/Button.btsx'
 import Dialog from '@/components/ui/Dialog.btsx'
@@ -55,7 +56,7 @@ component EditForm
     }
 
   form(onSubmit={save} className='flex flex-col gap-4')
-    textarea(
+    LinkTextarea(
       ~ value={text}
       ~ onInput={(event: InputEvent) => setText((event.currentTarget as HTMLTextAreaElement).value)}
       ~ onKeyDown={handleKeyDown}

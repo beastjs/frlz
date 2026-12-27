@@ -4,6 +4,7 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Share an "Only you" post with people you follow who follow you back: Share, then Share with someone…. They get a notification that opens it, and can comment, react and bookmark. Remove them any time; unfollowing or blocking, by either of you, ends it too. Image addresses of "Only you" posts now check access each time they are opened.
 - Share any published post from its action bar: the system share sheet on phones, or Copy link, X and Facebook on desktop. Public posts get a generated Open Graph and X card with the author, text and picture. Restricted posts say who can open the link and keep the standard card.
 - Highlight web links as you compose and show a loading skeleton while the first link's preview loads.
 - Preview links while composing public posts, comments, replies, direct messages, and live chat messages. Keep previews on posted comments and replies.

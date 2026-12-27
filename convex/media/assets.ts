@@ -3,7 +3,7 @@ import type { Doc, Id } from '../_generated/dataModel'
 import { env, type QueryCtx } from '../_generated/server'
 import { fail } from '../lib/errors'
 import { r2Configured } from './r2'
-import { postImageToken } from './tokens'
+import { type ImageReader, postImageToken, readerImageToken } from './tokens'
 
 /**
  * The caller's own uploaded, confirmed image, for attaching to something they own.
@@ -45,13 +45,18 @@ export async function imageUrl(ctx: QueryCtx, assetId: Id<'media_assets'> | unde
 /**
  * The URL for an image attached to a post: `<site>/img/<assetId>?t=<token>` (see
  * media/tokens.ts). Only call it for a viewer `canViewPost` lets see the post: the URL
- * is the permission. Null when there is no such image, or R2 or IMAGE_URL_SECRET is not
- * configured.
+ * is the permission. An "Only you" post's needs `reader`, who the URL is for: it works
+ * only while they may see the post. Null when there is no such image, or R2 or
+ * IMAGE_URL_SECRET is not configured.
  */
-export async function postImageUrl(ctx: QueryCtx, assetId: Id<'media_assets'>): Promise<string | null> {
+export async function postImageUrl(
+  ctx: QueryCtx,
+  assetId: Id<'media_assets'>,
+  reader?: ImageReader
+): Promise<string | null> {
   if (!r2Configured()) return null
   if (servableImageKey(await ctx.db.get('media_assets', assetId)) === null) return null
-  const token = await postImageToken(assetId)
+  const token = reader === undefined ? await postImageToken(assetId) : await readerImageToken(assetId, reader)
   if (token === null) return null
-  return `${env.CONVEX_SITE_URL}/img/${assetId}?t=${token}`
+  return `${env.CONVEX_SITE_URL}/img/${assetId}?t=${token}${reader === undefined ? '' : `&v=${reader.userId}`}`
 }

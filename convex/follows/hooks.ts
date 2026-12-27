@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { feedPool } from "../feed/pool";
+import { endSharesBetween } from "../posts/shares";
 
 /**
  * Runs inside the mutation that created the `followerId` → `followingId` follow: the
@@ -19,8 +20,10 @@ export async function onFollowCreated(ctx: MutationCtx, followerId: Id<"users">,
 /**
  * Runs inside the mutation that ended the `followerId` → `followingId` follow: that
  * account's posts leave the follower's feed (feed/fanout.ts#removeAuthorItems). The
- * feed hides them at once anyway; this clears the rows.
+ * feed hides them at once anyway; this clears the rows. "Only you" posts either shared
+ * with the other stop being shared, for good.
  */
 export async function onFollowRemoved(ctx: MutationCtx, followerId: Id<"users">, followingId: Id<"users">): Promise<void> {
   await feedPool.enqueueMutation(ctx, internal.feed.fanout.removeAuthorItems, { userId: followerId, authorId: followingId });
+  await endSharesBetween(ctx, followerId, followingId);
 }

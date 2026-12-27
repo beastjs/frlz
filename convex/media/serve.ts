@@ -12,9 +12,10 @@ export const IMAGE_PATH_PREFIX = "/img/";
 
 /**
  * Browsers (and, for public images, CDNs) may reuse a redirect for 5 minutes; the R2 URL
- * lasts an hour. A post image's redirect stays out of shared caches.
+ * lasts an hour. A post image's redirect stays out of shared caches, and an "Only you"
+ * post's out of every cache, so access is checked each time.
  */
-const REDIRECT_CACHE_CONTROL = { public: "public, max-age=300", private: "private, max-age=300" } as const;
+const REDIRECT_CACHE_CONTROL = { public: "public, max-age=300", private: "private, max-age=300", none: "no-store" } as const;
 const SIGNING_WINDOW_MS = 15 * 60_000;
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -23,8 +24,9 @@ export const serveImage = httpAction(async (ctx, request) => {
   const assetId = url.pathname.slice(IMAGE_PATH_PREFIX.length);
   if (assetId === "" || assetId.includes("/")) return new Response("Not found", { status: 404, headers: NO_STORE });
   const token = url.searchParams.get("t");
+  const viewer = url.searchParams.get("v");
   const share = url.searchParams.get("share") === "1";
-  const image: ServableImage | null = await ctx.runQuery(internal.media.servableImage, { assetId, token, share });
+  const image: ServableImage | null = await ctx.runQuery(internal.media.servableImage, { assetId, token, viewer, share });
   if (image === null) return new Response("Not found", { status: 404, headers: NO_STORE });
   if (!r2Configured()) return new Response("Image storage is not configured", { status: 503, headers: NO_STORE });
   // Keep the R2 cache key steady even if the redirect itself needs revalidation.

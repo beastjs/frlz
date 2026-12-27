@@ -55,7 +55,8 @@ export type PostStatus = Infer<typeof vPostStatus>;
 
 /**
  * What a notification is about (Task 20). Any of the six post reactions is a `like`
- * (pre-flight M16); a reply to your comment is a `comment`. `live_reminder` and
+ * (pre-flight M16); a reply to your comment is a `comment`; `post_share` is an "Only you"
+ * post shared with you. `live_reminder` and
  * `message` (PLAN §12) come after the MVP.
  */
 export const vNotificationType = v.union(
@@ -67,6 +68,7 @@ export const vNotificationType = v.union(
   v.literal("mention"),
   v.literal("repost"),
   v.literal("live_started"),
+  v.literal("post_share"),
 );
 export type NotificationType = Infer<typeof vNotificationType>;
 
@@ -80,4 +82,5 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   "mention",
   "repost",
   "live_started",
+  "post_share",
 ];

@@ -81,6 +81,7 @@ describe('copy and links', () => {
     expect(notificationAction(view({ type: 'mention', postId: post, commentId: comment }))).toBe('mentioned you in a comment')
     expect(notificationAction(view({ type: 'repost', postId: post }))).toBe('reposted your post')
     expect(notificationAction(view({ type: 'live_started', sessionId: session }))).toBe('went live')
+    expect(notificationAction(view({ type: 'post_share', postId: post }))).toBe('shared a private post with you')
   })
 
   test('each type links to the right place', () => {
@@ -92,11 +93,12 @@ describe('copy and links', () => {
     expect(notificationHref(view({ type: 'mention', postId: post, commentId: comment }))).toBe('/p/p1')
     expect(notificationHref(view({ type: 'repost', postId: post }))).toBe('/p/p1')
     expect(notificationHref(view({ type: 'live_started', sessionId: session }))).toBe('/live/s1')
+    expect(notificationHref(view({ type: 'post_share', postId: post }))).toBe('/p/p1')
   })
 
   test('every type has an icon and a settings row', () => {
     const types = PREFERENCE_ROWS.map((row) => row.type)
-    expect(types).toHaveLength(8)
+    expect(types).toHaveLength(9)
     for (const type of types) expect(notificationIcon(type)).toBeTruthy()
     expect(NOTIFICATION_SETTINGS_PATH).toBe('/settings/notifications')
   })

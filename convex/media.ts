@@ -9,7 +9,8 @@ import { canViewPost } from "./lib/visibility";
 import { servableImageKey } from "./media/assets";
 import { r2Configured, signImageUpload } from "./media/r2";
 import { isPublicImage } from "./media/publicImage";
-import { isPostImageToken } from "./media/tokens";
+import { imageReaderOf, isPostImageToken } from "./media/tokens";
+import { canReadPost } from "./posts/access";
 import { requireMuxApi } from "./live/providers/mux/config";
 import { isAllowedOrigin, isImageContentType, parseAppOrigins, validateImageFile, validateVideoFile } from "./media/rules";
 
@@ -61,18 +62,20 @@ export const confirmImageUpload = mutation({
   },
 });
 
-/** What /img/<assetId> may serve: the R2 key, and whether shared caches may keep the redirect. */
-export type ServableImage = { key: string; cache: "public" | "private" };
+/** What /img/<assetId> may serve: the R2 key, and who may cache the redirect. */
+export type ServableImage = { key: string; cache: "public" | "private" | "none" };
 
 /**
  * For the /img/<assetId> route: the image it may serve, or null (a 404). An avatar or
  * cover (an image on no post) is public, and so is a public broadcast's thumbnail; a
  * restricted broadcast's thumbnail needs its token `t`. An image attached to a post needs the post's
  * token `t` (media/tokens.ts), or a public post's share URL with current anonymous access.
+ * An "Only you" post's image needs a token made for `viewer`, who must still be allowed
+ * to see the post (or be staff, for a URL from a report).
  * Takes any strings because they come from the URL.
  */
 export const servableImage = internalQuery({
-  args: { assetId: v.string(), token: v.union(v.string(), v.null()), share: v.optional(v.boolean()) },
+  args: { assetId: v.string(), token: v.union(v.string(), v.null()), viewer: v.optional(v.union(v.string(), v.null())), share: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<ServableImage | null> => {
     const assetId = ctx.db.normalizeId("media_assets", args.assetId);
     if (assetId === null) return null;
@@ -96,7 +99,14 @@ export const servableImage = internalQuery({
     const post = await ctx.db.get("posts", attachment.postId);
     if (post === null || post.deletedAt !== undefined || post.status === "removed") return null;
     if (args.share) return await canViewPost(ctx, null, post) ? { key, cache: "private" } : null;
-    if (!(await isPostImageToken(assetId, args.token))) return null;
+    const viewerId = ctx.db.normalizeId("users", args.viewer ?? "");
+    if (viewerId !== null) {
+      const [reader, viewer] = await Promise.all([imageReaderOf(assetId, viewerId, args.token), ctx.db.get("users", viewerId)]);
+      if (reader === null || viewer === null || viewer.status === "deleted") return null;
+      const allowed = reader.as === "staff" ? viewer.status === "active" && viewer.role !== "user" : await canReadPost(ctx, viewer, post);
+      return allowed ? { key, cache: "none" } : null;
+    }
+    if (post.visibility === "private" || !(await isPostImageToken(assetId, args.token))) return null;
     return { key, cache: "private" };
   },
 });

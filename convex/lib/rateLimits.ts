@@ -13,6 +13,7 @@ const limits = {
   commentCreate: { kind: "fixed window", rate: 20, period: MINUTE },
   follow: { kind: "fixed window", rate: 60, period: HOUR },
   report: { kind: "fixed window", rate: 20, period: HOUR },
+  postShare: { kind: "fixed window", rate: 60, period: HOUR },
   /** chat.send, per user (creators included): bursts of 3, then one every ~1.7 s. */
   chatSend: { kind: "token bucket", rate: 3, period: 5 * SECOND, capacity: 3 },
   directMessage: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 8 },

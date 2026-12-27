@@ -4,7 +4,7 @@
 // (getVideoPlayback) asks it again.
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
-import { canReadPost } from "./posts/access";
+import { canReadPost, requireOwnLivePost } from "./posts/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, mutation, query, type MutationCtx } from "./_generated/server";
@@ -26,6 +26,7 @@ import { scheduleLinkPreview } from "./posts/linkPreviews";
 import { postByline, postContentProblem, postTextProblem } from "./posts/rules";
 import { clip, shareCard } from "./posts/share";
 import { deleteShareCard, scheduleShareCard } from "./posts/shareCardStore";
+import { clearShares } from "./posts/shares";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
@@ -197,22 +198,11 @@ export const getShareMetadata = query({
 });
 
 /**
- * The caller's own post, live (not deleted or removed), for changing it. Someone else's
- * post is `FORBIDDEN` when the caller can see it, and `NOT_FOUND` when they can't (so
- * a hidden post's existence doesn't leak).
- */
-async function requireOwnLivePost(ctx: MutationCtx, user: Doc<"users">, postId: Id<"posts">): Promise<Doc<"posts">> {
-  const post = await ctx.db.get("posts", postId);
-  if (post === null || post.deletedAt !== undefined || post.status === "removed") return fail("NOT_FOUND");
-  if (post.authorId !== user._id) return fail((await canViewPost(ctx, user._id, post)) ? "FORBIDDEN" : "NOT_FOUND");
-  return post;
-}
-
-/**
  * Edits your post's text and/or visibility (not a repost's: VALIDATION). Text follows the same rules as `create`
  * (trimmed; a text post can't lose its text; an empty caption clears it) and marks the
  * post edited; its hashtags and mentions follow the new text. A post leaving `private`
- * is fanned out to followers' feeds; a narrower audience is enforced when feeds are read.
+ * is fanned out to followers' feeds, and the people it was shared with come off its list
+ * (posts/shares.ts); a narrower audience is enforced when feeds are read.
  * A video still `processing` (or `failed`) keeps the changes for when it is published:
  * it counts nowhere and goes to nobody's feed until then.
  */
@@ -244,6 +234,7 @@ export const update = mutation({
     await scheduleLinkPreview(ctx, next);
     if (next.visibility === "public") await scheduleShareCard(ctx, post._id);
     else await deleteShareCard(ctx, post._id);
+    if (next.visibility !== "private") await clearShares(ctx, post._id);
     const published = post.status === "published";
     if (patch.visibility !== undefined && published) {
       await postCounter.dec(ctx, postsKey(user._id, post.visibility));
@@ -281,6 +272,7 @@ export const remove = mutation({
     if (post.deletedAt !== undefined) return null;
     await deletePreviewImage(ctx, post.linkPreview);
     await deleteShareCard(ctx, post._id);
+    await clearShares(ctx, post._id);
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now(), linkPreview: undefined });
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");

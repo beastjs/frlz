@@ -68,6 +68,10 @@ export const vOriginalPostView = v.object({
   bookmarked: v.boolean(),
   /** Whether the viewer reposted it, for the repost button's undo state (false signed out, and on a repost). */
   viewerReposted: v.boolean(),
+  /** On your own "Only you" post: how many people you shared it with. Never sent to anyone else. */
+  sharedWithCount: v.optional(v.number()),
+  /** On an "Only you" post its author shared with the viewer. */
+  sharedWithViewer: v.optional(v.literal(true)),
   /** Present on a live announcement or replay: its broadcast, or null if that is gone. */
   live: v.optional(v.union(v.null(), vLivePostInfo)),
   /** Present on a video post (`media` is empty): its video, or null if that is gone. */

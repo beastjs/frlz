@@ -50,6 +50,20 @@ export const postsTables = {
     .index("by_post", ["postId"])
     .index("by_asset", ["assetId"]),
 
+  // Who an "Only you" post is shared with (posts/shares.ts), at most SHARE_PEOPLE_MAX per
+  // post. A row alone grants nothing: lib/visibility.ts#isSharedWith decides, and compares
+  // `_creationTime` with the two follows'.
+  post_shares: defineTable({
+    postId: v.id("posts"),
+    /** The post's author. */
+    ownerId: v.id("users"),
+    /** Who may open it. */
+    userId: v.id("users"),
+  })
+    .index("by_post_and_user", ["postId", "userId"])
+    .index("by_owner_and_user", ["ownerId", "userId"])
+    .index("by_user", ["userId"]),
+
   // A public post's drawn share card (posts/shareCardStore.ts), at most one per post. `version`
   // is the card it shows (posts/share.ts): one that no longer matches is never served.
   share_cards: defineTable({

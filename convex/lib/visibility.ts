@@ -6,27 +6,37 @@
 //   stays visible to the blocker (users.getByUsername), so they can unblock.
 // - A private account (`profiles.isPrivate`) shows its content to followers and the
 //   owner only.
+// - An "Only you" post is its author's alone, and also opens for the people it was shared
+//   with (`isSharedWith`) while they and the author follow each other. That is for opening
+//   the one post: `canViewPostWith`, which lists use, leaves shared posts out, so no feed,
+//   profile, hashtag, search or count can show one. Only a person's own bookmarks and
+//   notifications ask `isSharedWith` as well.
 // - Muting never hides content pages; it filters the muter's feeds, notifications,
 //   comments and live chat (`hiddenAuthors`).
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { profileForUser } from "../profiles/view";
 import type { PostStatus, PostVisibility } from "./validators";
 
 /** The fields of a post the rules read. */
 export type VisibilityPost = {
+  /** Without it, an "Only you" post is its author's alone. */
+  _id?: Id<"posts">;
   authorId: Id<"users">;
   visibility: PostVisibility;
   status: PostStatus;
   deletedAt?: number;
 };
 
-export async function isFollowing(ctx: QueryCtx, follower: Id<"users">, following: Id<"users">): Promise<boolean> {
-  const row = await ctx.db
+async function followRow(ctx: QueryCtx, follower: Id<"users">, following: Id<"users">): Promise<Doc<"follows"> | null> {
+  return await ctx.db
     .query("follows")
     .withIndex("by_pair", (q) => q.eq("followerId", follower).eq("followingId", following))
     .first();
-  return row !== null;
+}
+
+export async function isFollowing(ctx: QueryCtx, follower: Id<"users">, following: Id<"users">): Promise<boolean> {
+  return (await followRow(ctx, follower, following)) !== null;
 }
 
 /** True when `blocker` has blocked `blocked` (one direction only). */
@@ -127,7 +137,8 @@ export async function canViewProfileContent(ctx: QueryCtx, viewer: Id<"users"> |
  * - Deleted (`deletedAt`) or `removed`: nobody, not even the author.
  * - `processing` or `failed`: the author only.
  * - `published`: the author always; anyone else needs `canViewContent`, and then
- *   `public` is open, `followers` needs a follow, `private` is the author's alone.
+ *   `public` is open, `followers` needs a follow, `private` is the author's alone. A
+ *   shared one stays out here on purpose: see `isSharedWith`.
  */
 export function canViewPostWith(access: AuthorAccess, viewer: Id<"users"> | null, post: VisibilityPost): boolean {
   if (post.deletedAt !== undefined || post.status === "removed") return false;
@@ -139,10 +150,38 @@ export function canViewPostWith(access: AuthorAccess, viewer: Id<"users"> | null
   return viewer !== null && access.follows;
 }
 
-/** Whether `viewer` (null when signed out) may see `post`: `canViewPostWith` for one post. */
+/**
+ * Whether `post` is an "Only you" post its author shared with `viewer`, and that still
+ * counts: published, each follows the other, no block either way, and shared since both
+ * follows began. So unfollowing or blocking ends it at once, and following again never
+ * brings it back, even before the row is cleaned up (posts/shares.ts#endSharesBetween).
+ */
+export async function isSharedWith(ctx: QueryCtx, viewer: Id<"users"> | null, post: VisibilityPost): Promise<boolean> {
+  const { _id: postId, authorId } = post;
+  if (viewer === null || viewer === authorId || postId === undefined) return false;
+  if (post.visibility !== "private" || post.status !== "published" || post.deletedAt !== undefined) return false;
+  const share = await ctx.db
+    .query("post_shares")
+    .withIndex("by_post_and_user", (q) => q.eq("postId", postId).eq("userId", viewer))
+    .unique();
+  if (share === null) return false;
+  const [access, theirs, authors] = await Promise.all([
+    authorAccess(ctx, viewer, authorId),
+    followRow(ctx, viewer, authorId),
+    followRow(ctx, authorId, viewer),
+  ]);
+  if (!access.canViewContent || theirs === null || authors === null) return false;
+  return share._creationTime > theirs._creationTime && share._creationTime > authors._creationTime;
+}
+
+/**
+ * Whether `viewer` (null when signed out) may open `post`: `canViewPostWith` for one post,
+ * and an "Only you" post shared with them (`isSharedWith`).
+ */
 export async function canViewPost(ctx: QueryCtx, viewer: Id<"users"> | null, post: VisibilityPost): Promise<boolean> {
   if (post.deletedAt !== undefined || post.status === "removed") return false;
   if (viewer === post.authorId) return true;
-  if (post.status !== "published" || post.visibility === "private") return false;
+  if (post.status !== "published") return false;
+  if (post.visibility === "private") return await isSharedWith(ctx, viewer, post);
   return canViewPostWith(await authorAccess(ctx, viewer, post.authorId), viewer, post);
 }

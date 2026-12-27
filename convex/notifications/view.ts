@@ -4,7 +4,7 @@
 // Review Focus 2). The checks are memoised per actor, post and session for one read.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { authorAccessCache, canViewPostWith, hiddenAuthors } from "../lib/visibility";
+import { authorAccessCache, canViewPostWith, hiddenAuthors, isSharedWith } from "../lib/visibility";
 import { sessionAccess } from "../live/access";
 import { profileForUser, toProfileView } from "../profiles/view";
 import type { NotificationView } from "./types";
@@ -48,7 +48,7 @@ export function notificationVisibility(ctx: QueryCtx, viewer: Doc<"users">) {
   const visiblePost = memo(async (postId: Id<"posts">): Promise<Doc<"posts"> | null> => {
     const post = await ctx.db.get("posts", postId);
     if (post === null) return null;
-    return canViewPostWith(await accessOf(post.authorId), viewer._id, post) ? post : null;
+    return canViewPostWith(await accessOf(post.authorId), viewer._id, post) || (await isSharedWith(ctx, viewer._id, post)) ? post : null;
   });
 
   /** The session, when the viewer may watch it now. */

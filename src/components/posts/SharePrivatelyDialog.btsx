@@ -1,0 +1,127 @@
+module
+  import type { PostView } from '../../../convex/posts/types'
+  import type { ProfileView } from '../../../convex/profiles/types'
+
+  export interface SharePrivatelyDialogProps {
+    /** Your own "Only you" post. */
+    postId: PostView['postId']
+    open: boolean
+    onOpenChange: (open: boolean) => void
+  }
+
+  const HEADING_CLASS = 'px-5 pb-1 pt-3 text-[13px] font-medium text-muted-foreground'
+
+import { useLayoutEffect, useRef, useState } from 'octane'
+import { api } from '../../../convex/_generated/api'
+import { SHARE_PEOPLE_MAX } from '../../../convex/posts/shareLimits'
+import SearchBox from '@/components/search/SearchBox.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Dialog from '@/components/ui/Dialog.btsx'
+import { LEAVING_ROW_CLASS } from '@/components/ui/variants'
+import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { toast } from '@/lib/toast'
+import { useDebouncedValue } from '@/lib/useDebouncedValue'
+
+component Person
+  props { person, leaving, access, onPress }: { person: ProfileView; leaving: boolean; access: boolean; onPress: () => void }
+  li(className={LEAVING_ROW_CLASS} data-leaving={leaving || undefined})
+    div(className='min-h-0 overflow-hidden')
+      div(className='flex items-center gap-3 px-5 py-2')
+        Avatar(src={person.avatarUrl} name={person.displayName} size='md' decorative={true})
+        div(className='min-w-0 flex-1')
+          p(className='truncate text-sm font-medium') #{person.displayName}
+          p(className='truncate text-[13px] text-muted-foreground') #{`@${person.username}`}
+        // 32 px to the eye, 44 px to a finger (::after).
+        Button(
+          ~ variant={access ? 'secondary' : 'primary'}
+          ~ size='sm'
+          ~ className='relative after:absolute after:-inset-1.5'
+          ~ disabled={leaving}
+          ~ aria-label={access ? `Remove @${person.username}` : `Share with @${person.username}`}
+          ~ onClick={onPress}
+          ~ )
+          | #{access ? 'Remove' : 'Share'}
+
+// Both lists are live. A row folds away as soon as you press its button and fades in on the
+// other list when the server answers, or comes back if it says no. The scrolling area keeps
+// one height, so the dialog never moves under the pointer.
+component People
+  props { postId }: { postId: PostView['postId'] }
+  setup
+    const [search, setSearch] = useState('')
+    const [leaving, setLeaving] = useState<readonly string[]>([])
+    const [announcement, setAnnouncement] = useState('')
+    const listRef = useRef<HTMLDivElement | null>(null)
+    const q = useDebouncedValue(search.trim(), 200)
+    const access = useQuery(api.postShares.list, { postId })
+    const found = useQuery(api.postShares.people, { postId, q })
+    // While a new search is on its way, the last answer stays.
+    const lastFound = useRef<ProfileView[] | null>(null)
+    useLayoutEffect(() => {
+      if (found) lastFound.current = found
+    }, [found])
+    const people = found ?? lastFound.current
+    const loading = access === undefined || people === null
+    const full = (access?.length ?? 0) >= SHARE_PEOPLE_MAX
+    // A search looks through both lists, so its results are never below twenty people with access.
+    const wanted = q.replace(/^@/, '').toLowerCase()
+    const withAccess = (access ?? []).filter((person) => person.username.includes(wanted) || person.displayName.toLowerCase().includes(wanted))
+    const share = useMutation(api.postShares.share)
+    const unshare = useMutation(api.postShares.unshare)
+
+    const change = (person: ProfileView, give: boolean) => async () => {
+      if (leaving.includes(person.userId)) return
+      setLeaving((current) => [...current, person.userId])
+      // The pressed button is about to go: keep the keyboard in the list.
+      listRef.current?.focus({ preventScroll: true })
+      try {
+        await (give ? share : unshare)({ postId, userId: person.userId })
+        setAnnouncement(give ? `Shared with ${person.displayName}` : `${person.displayName} no longer has access`)
+      } catch (error) {
+        toast.error(error)
+      } finally {
+        setLeaving((current) => current.filter((id) => id !== person.userId))
+      }
+    }
+
+  div(className='-mx-5 -mb-5')
+    div(className='px-5')
+      SearchBox(value={search} onValueChange={setSearch} busy={found === undefined && !loading} placeholder='Search people' className='rounded-sm border border-border')
+    p(role='status' className='sr-only') #{announcement}
+    div(ref={listRef} tabIndex={-1} role='group' aria-label='People' aria-busy={loading} className='mt-2 h-[min(20rem,45dvh)] overflow-y-auto overscroll-contain pb-3 outline-none')
+      if loading
+        div(aria-label='Loading people' className='opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0')
+          each row in [0, 1, 2] key row
+            div(className='flex items-center gap-3 px-5 py-2 motion-safe:animate-pulse')
+              div(className='size-10 rounded-full bg-surface-2')
+              div(className='flex-1')
+                div(className='h-4 w-32 rounded-sm bg-surface-2')
+                div(className='mt-1.5 h-3 w-20 rounded-sm bg-surface-2')
+      else
+        fragment
+          if withAccess.length > 0
+            section(aria-label='Has access')
+              h3(className={HEADING_CLASS}) Has access
+              ul
+                each person in withAccess key person.userId
+                  Person(person={person} access={true} leaving={leaving.includes(person.userId)} onPress={change(person, false)})
+          if full
+            p(className='px-5 py-3 text-[13px] leading-5 text-muted-foreground') #{`That's the most people one post can have (${SHARE_PEOPLE_MAX}). Remove someone to share it with another.`}
+          elseif people.length > 0
+            section(aria-label='People you can share with')
+              h3(className={HEADING_CLASS}) People
+              ul
+                each person in people key person.userId
+                  Person(person={person} access={false} leaving={leaving.includes(person.userId)} onPress={change(person, true)})
+          elseif q !== '' && withAccess.length === 0
+            p(className='px-5 py-6 text-center text-sm text-muted-foreground [overflow-wrap:anywhere]') #{`No one you can share with matches “${q}”.`}
+          elseif q === '' && access?.length === 0
+            p(className='px-5 py-6 text-center text-sm text-muted-foreground') No one to share with yet. When you and someone follow each other, they show up here.
+
+// Choosing who can open your "Only you" post: who has access now, with Remove, and the people
+// you follow who follow you back, with Share.
+props { postId, open, onOpenChange }: SharePrivatelyDialogProps
+
+Dialog(open={open} onOpenChange={onOpenChange} title='Share with someone' description='Only people you follow who follow you back. Everyone with access can see the comments.')
+  People(postId={postId})

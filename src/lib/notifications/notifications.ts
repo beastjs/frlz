@@ -52,6 +52,8 @@ export function notificationAction(view: Pick<NotificationView, 'type' | 'reply'
       return 'reposted your post'
     case 'live_started':
       return 'went live'
+    case 'post_share':
+      return 'shared a private post with you'
   }
 }
 
@@ -72,6 +74,7 @@ const ICONS = {
   mention: 'message-circle',
   repost: 'repeat-2',
   live_started: 'broadcast',
+  post_share: 'lock',
 } as const satisfies Record<NotificationType, IconName>
 
 export function notificationIcon(type: NotificationType): IconName {
@@ -87,6 +90,7 @@ const PREFERENCE_COPY = {
   mention: { title: 'Mentions', hint: 'Someone @mentions you in a post or comment' },
   repost: { title: 'Reposts', hint: 'Someone reposts your post' },
   live_started: { title: 'Live broadcasts', hint: 'Someone you follow goes live' },
+  post_share: { title: 'Private posts', hint: 'Someone shares an “Only you” post with you' },
 } as const satisfies Record<NotificationType, { title: string; hint: string }>
 
 /** The notification settings, in display order. */

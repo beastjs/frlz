@@ -181,7 +181,7 @@ describe("notify", () => {
     const prefs = await ben.as.query(api.notifications.getPreferences, {});
     expect(prefs.find((p) => p.type === "like")).toMatchObject({ inApp: false });
     expect(prefs.find((p) => p.type === "comment")).toMatchObject({ inApp: true });
-    expect(prefs).toHaveLength(8);
+    expect(prefs).toHaveLength(9);
 
     const postId = await post(ben.as);
     await ana.as.mutation(api.reactions.set, { postId, type: "fire" });

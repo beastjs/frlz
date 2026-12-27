@@ -71,6 +71,8 @@ component EditForm
     div(className='flex flex-wrap items-center justify-between gap-3')
       VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
       CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.counter})
+    if post.sharedWithCount && visibility !== 'private'
+      p(role='status' className='text-[13px] leading-5 text-muted-foreground') Saving clears the list of people you shared this with.
     if shownError
       p(role='alert' className='text-sm text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{shownError}
     div(className='flex justify-end gap-2')

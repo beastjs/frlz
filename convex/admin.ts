@@ -60,7 +60,7 @@ export type AdminReport = Infer<typeof vReportRow>;
 export type AdminAccount = Infer<typeof vAccount>;
 export type AdminStream = Infer<typeof vStream>;
 
-async function preview(ctx: QueryCtx, report: Doc<"reports">, name: ReturnType<typeof usernames>): Promise<Infer<typeof vPreview> | null> {
+async function preview(ctx: QueryCtx, staff: Doc<"users">, report: Doc<"reports">, name: ReturnType<typeof usernames>): Promise<Infer<typeof vPreview> | null> {
   const target = await reportTarget(ctx, report.targetType, report.targetId);
   if (target === null) return null;
   const base = { username: await name(target.userId), text: null, images: [], postId: null, sessionId: null };
@@ -73,7 +73,8 @@ async function preview(ctx: QueryCtx, report: Doc<"reports">, name: ReturnType<t
       const post = target.row;
       const attachments = post.deletedAt !== undefined || post.status === "removed" ? [] : await ctx.db.query("post_media")
         .withIndex("by_post", (q) => q.eq("postId", post._id)).take(POST_MEDIA_MAX);
-      const images = await Promise.all(attachments.sort((a, b) => a.order - b.order).map(({ assetId }) => postImageUrl(ctx, assetId)));
+      const reader = post.visibility === "private" ? ({ userId: staff._id, as: "staff" } as const) : undefined;
+      const images = await Promise.all(attachments.sort((a, b) => a.order - b.order).map(({ assetId }) => postImageUrl(ctx, assetId, reader)));
       return { ...base, text: post.text ?? null, images: images.filter((url) => url !== null), postId: post._id };
     }
     case "comment":
@@ -105,14 +106,14 @@ export const listReports = query({
   args: { status: vReportStatus, paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(vReportRow),
   handler: async (ctx, args) => {
-    await requireRole(ctx, "moderator");
+    const staff = await requireRole(ctx, "moderator");
     const result = await ctx.db.query("reports").withIndex("by_status_and_created", (q) => q.eq("status", args.status))
       .order("desc").paginate(args.paginationOpts);
     const name = usernames(ctx);
     const page = await Promise.all(result.page.map(async (report) => ({
       reportId: report._id, targetType: report.targetType, targetId: report.targetId, reason: report.reason,
       details: report.details ?? null, reporter: await name(report.reporterId), status: report.status,
-      action: report.action ?? null, createdAt: report.createdAt, preview: await preview(ctx, report, name),
+      action: report.action ?? null, createdAt: report.createdAt, preview: await preview(ctx, staff, report, name),
     })));
     return { ...result, page };
   },

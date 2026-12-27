@@ -33,3 +33,15 @@ export async function requireVisibleTarget(ctx: QueryCtx, viewerId: Id<"users">,
   if (post.repostOfId === undefined) return post;
   return await requireVisiblePost(ctx, viewerId, post.repostOfId);
 }
+
+/**
+ * The caller's own post, live (not deleted or removed), for changing it. Someone else's
+ * post is `FORBIDDEN` when the caller can see it, and `NOT_FOUND` when they can't (so
+ * a hidden post's existence doesn't leak).
+ */
+export async function requireOwnLivePost(ctx: QueryCtx, user: Doc<"users">, postId: Id<"posts">): Promise<Doc<"posts">> {
+  const post = await ctx.db.get("posts", postId);
+  if (post === null || post.deletedAt !== undefined || post.status === "removed") return fail("NOT_FOUND");
+  if (post.authorId !== user._id) return fail((await canViewPost(ctx, user._id, post)) ? "FORBIDDEN" : "NOT_FOUND");
+  return post;
+}

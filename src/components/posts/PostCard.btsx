@@ -82,7 +82,7 @@ setup
   const author = card?.author ?? post.author
   const href = postPath(card?.postId ?? post.postId)
   const profileHref = profilePath(author.username)
-  const audience = card ? audienceLabel(card.visibility) : null
+  const audience = card ? audienceLabel(card) : null
   const createdAt = card?.createdAt ?? post.createdAt
   const fullTime = fullPostTime(createdAt)
   const datetime = new Date(createdAt).toISOString()
@@ -170,8 +170,10 @@ div(className={initialPosition === undefined ? LEAVING_ROW_CLASS : FOLDING_ROW_C
                   Link(href={href} className={MUTED_LINK_CLASS} title={fullTime})
                     time(dateTime={datetime}) #{relativePostTime(createdAt, now)}
               if audience
-                span(className='shrink-0 text-muted-foreground' title={audience.label})
+                span(className='flex shrink-0 items-center gap-0.5 text-muted-foreground' title={audience.label})
                   Icon(name={audience.icon} size={13} label={audience.label})
+                  if card.sharedWithCount
+                    span(aria-hidden={true} className='text-xs tabular-nums') #{card.sharedWithCount}
               if author.isSelf || me !== null
                 Menu.Root
                   Menu.Trigger(className={MENU_TRIGGER_CLASS} aria-label='Post options')
@@ -205,6 +207,8 @@ div(className={initialPosition === undefined ? LEAVING_ROW_CLASS : FOLDING_ROW_C
                 time(dateTime={datetime}) #{fullTime}
                 if card.editedAt !== null
                   span(title={fullPostTime(card.editedAt)}) #{' · Edited'}
+                if audience?.shared
+                  span #{` · ${audience.label}`}
             elseif card.editedAt !== null
               p(className='mt-1 text-xs text-muted-foreground' title={fullPostTime(card.editedAt)}) Edited
             if card.status === 'published'

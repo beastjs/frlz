@@ -14,16 +14,31 @@ import { reactionOf } from "../reactions/read";
 import { repostCount } from "../reposts/counters";
 import { repostOf } from "../reposts/read";
 import { POST_MEDIA_MAX } from "./rules";
+import { shareOf, sharesOf } from "./shares";
 import type { LivePostInfo, PostMediaView, PostView } from "./types";
 import { videoViewOf } from "./video";
 
-async function mediaFor(ctx: QueryCtx, postId: Id<"posts">): Promise<PostMediaView[]> {
+/** An "Only you" post's image addresses are each viewer's own, checked whenever one is opened (media/tokens.ts). */
+async function mediaFor(ctx: QueryCtx, post: Doc<"posts">, viewerId: Id<"users"> | null): Promise<PostMediaView[]> {
+  if (post.visibility === "private" && viewerId === null) return [];
+  const reader = post.visibility === "private" && viewerId !== null ? ({ userId: viewerId, as: "viewer" } as const) : undefined;
   const rows = await ctx.db
     .query("post_media")
-    .withIndex("by_post", (q) => q.eq("postId", postId))
+    .withIndex("by_post", (q) => q.eq("postId", post._id))
     .take(POST_MEDIA_MAX);
   rows.sort((a, b) => a.order - b.order);
-  return await Promise.all(rows.map(async (row) => ({ assetId: row.assetId, url: await postImageUrl(ctx, row.assetId) })));
+  return await Promise.all(rows.map(async (row) => ({ assetId: row.assetId, url: await postImageUrl(ctx, row.assetId, reader) })));
+}
+
+/** Whether an "Only you" post is shared, as far as this viewer may know: its author the number, a person it is shared with that it is. */
+async function sharingFor(
+  ctx: QueryCtx,
+  post: Doc<"posts">,
+  viewerId: Id<"users"> | null,
+): Promise<Pick<PostView, "sharedWithCount" | "sharedWithViewer">> {
+  if (post.visibility !== "private" || viewerId === null) return {};
+  if (viewerId === post.authorId) return { sharedWithCount: (await sharesOf(ctx, post._id)).length };
+  return (await shareOf(ctx, post._id, viewerId)) === null ? {} : { sharedWithViewer: true };
 }
 
 async function linkPreviewFor(ctx: QueryCtx, preview: NonNullable<Doc<"posts">["linkPreview"]>): Promise<LinkPreview> {
@@ -112,9 +127,9 @@ export async function toPostView(
 
   // The reaction total only (the per-type split is reactions.summary's); the viewer's own
   // reaction, bookmark and repost are one indexed lookup each, and only when signed in.
-  const [author, media, reactions, comments, reposts, own, bookmark, reposted, live, linkPreview] = await Promise.all([
+  const [author, media, reactions, comments, reposts, own, bookmark, reposted, live, linkPreview, sharing] = await Promise.all([
     profileCard(ctx, post.authorId, viewerId),
-    mediaFor(ctx, post._id),
+    mediaFor(ctx, post, viewerId),
     reactionTotal(ctx, post._id),
     postCommentCount(ctx, post._id),
     repostCount(ctx, post._id),
@@ -123,6 +138,7 @@ export async function toPostView(
     viewerId === null ? null : repostOf(ctx, viewerId, post._id),
     post.liveSessionId === undefined ? undefined : liveFor(ctx, post.liveSessionId, viewerId, access),
     post.linkPreview === undefined ? undefined : linkPreviewFor(ctx, post.linkPreview),
+    sharingFor(ctx, post, viewerId),
   ]);
   // A video post's one asset is its video, not an image: it has no image URL.
   const video = post.type === "video" ? await videoViewOf(ctx, post._id) : undefined;
@@ -142,6 +158,7 @@ export async function toPostView(
     ...(own === null ? {} : { viewerReaction: own.type }),
     bookmarked: bookmark !== null,
     viewerReposted: reposted !== null,
+    ...sharing,
     ...(live === undefined ? {} : { live }),
     ...(video === undefined ? {} : { video }),
   };

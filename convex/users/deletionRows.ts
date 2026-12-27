@@ -61,6 +61,7 @@ export async function purgePost(ctx: MutationCtx, post: Doc<"posts">): Promise<v
   if (await drainRows(ctx, "feed_items", ctx.db.query("feed_items").withIndex("by_post", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "reactions", ctx.db.query("reactions").withIndex("by_post_and_user", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "bookmarks", ctx.db.query("bookmarks").withIndex("by_post", (q) => q.eq("postId", id)))) return;
+  if (await drainRows(ctx, "post_shares", ctx.db.query("post_shares").withIndex("by_post_and_user", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "post_media", ctx.db.query("post_media").withIndex("by_post", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "mentions", ctx.db.query("mentions").withIndex("by_post_and_comment", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "notifications", ctx.db.query("notifications").withIndex("by_post", (q) => q.eq("postId", id)))) return;
@@ -124,6 +125,8 @@ export async function purgeAccountRows(ctx: MutationCtx, id: Id<"users">): Promi
     || await drainRows(ctx, "muted_users", ctx.db.query("muted_users").withIndex("by_muter", (q) => q.eq("muterId", id)))
     || await drainRows(ctx, "muted_users", ctx.db.query("muted_users").withIndex("by_muted", (q) => q.eq("mutedId", id)))
     || await drainRows(ctx, "bookmarks", ctx.db.query("bookmarks").withIndex("by_user_and_created", (q) => q.eq("userId", id)))
+    || await drainRows(ctx, "post_shares", ctx.db.query("post_shares").withIndex("by_owner_and_user", (q) => q.eq("ownerId", id)))
+    || await drainRows(ctx, "post_shares", ctx.db.query("post_shares").withIndex("by_user", (q) => q.eq("userId", id)))
     || await drainRows(ctx, "feed_items", ctx.db.query("feed_items").withIndex("by_user_and_created", (q) => q.eq("userId", id)))
     || await drainRows(ctx, "feed_items", ctx.db.query("feed_items").withIndex("by_author", (q) => q.eq("authorId", id)))
     || await drainRows(ctx, "mentions", ctx.db.query("mentions").withIndex("by_user", (q) => q.eq("userId", id)))

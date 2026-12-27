@@ -11,8 +11,8 @@
 // - the recipient's in-app preference for the type is off;
 // - the recipient can't see the post, comment or session it is about (`canViewPost`,
 //   `sessionAccess`), so a mention in a followers-only post never tells a non-follower;
-// - dedupe (`by_user_type_actor_target`): a like, repost, follow or follow request from
-//   the same actor on the same target within DEDUPE_WINDOW_MS, and a mention or a
+// - dedupe (`by_user_type_actor_target`): a like, repost, follow, follow request or
+//   private share from the same actor on the same target within DEDUPE_WINDOW_MS, and a mention or a
 //   live_started for the same post, comment or session ever.
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -38,7 +38,7 @@ export type NotifyArgs = {
 
 /** Toggling these (react, clear, react) is told once a week at most. */
 export const DEDUPE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const WINDOWED: ReadonlySet<NotificationType> = new Set(["like", "repost", "follow", "follow_request"]);
+const WINDOWED: ReadonlySet<NotificationType> = new Set(["like", "repost", "follow", "follow_request", "post_share"]);
 /** Told once per post, comment or session, ever. */
 const ONCE: ReadonlySet<NotificationType> = new Set(["mention", "live_started"]);
 

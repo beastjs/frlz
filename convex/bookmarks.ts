@@ -8,7 +8,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { bookmarkOf } from "./bookmarks/read";
 import { requireSignedIn, requireUser } from "./lib/auth";
-import { authorAccessCache, canViewPostWith } from "./lib/visibility";
+import { authorAccessCache, canViewPostWith, isSharedWith } from "./lib/visibility";
 import { requireVisibleTarget } from "./posts/access";
 import type { PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
@@ -57,7 +57,8 @@ export const list = query({
     const views = await Promise.all(
       result.page.map(async (bookmark): Promise<PostView | null> => {
         const post = await ctx.db.get("posts", bookmark.postId);
-        if (post === null || !canViewPostWith(await access(post.authorId), viewerId, post)) return null;
+        if (post === null) return null;
+        if (!canViewPostWith(await access(post.authorId), viewerId, post) && !(await isSharedWith(ctx, viewerId, post))) return null;
         return await toPostView(ctx, post, viewerId);
       }),
     );

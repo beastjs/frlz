@@ -15,7 +15,20 @@ export default defineConfig({
         },
       },
       {
-        resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+        resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)), "@@": fileURLToPath(new URL(".", import.meta.url)) } },
+        // Render authored components with Octane's in-memory object host in Node.
+        plugins: [{
+          name: "test-btsx",
+          async transform(source, filename) {
+            if (!filename.endsWith(".btsx")) return;
+            const { compileBeastResult } = await import("beast-tsrx");
+            const { compile } = await import("octane/compiler");
+            const { code } = compileBeastResult(source, { filename });
+            return compile(code, filename + ".tsrx", {
+              renderer: { id: "object", module: "octane/universal", target: "universal", text: "host" },
+            }).code;
+          },
+        }],
         test: {
           // Frontend modules and server handlers that don't need a DOM.
           name: "src",

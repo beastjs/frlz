@@ -38,7 +38,8 @@ export const feed = query({
 
 /** One reel, by the same rules as `feed`; null once it is no longer in Reels for the caller. Public. */
 export const get = query({
-  args: { postId: v.id("posts") },
+  // requestId separates fresh subscriptions in the client cache. Only auth decides access.
+  args: { postId: v.id("posts"), requestId: v.optional(v.number()) },
   returns: v.union(v.null(), vOriginalPostView),
   handler: async (ctx, { postId }): Promise<PostView | null> => {
     const [post, row] = await Promise.all([ctx.db.get("posts", postId), reelOf(ctx, postId)]);

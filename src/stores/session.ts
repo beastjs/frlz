@@ -10,6 +10,7 @@ import { auth, getCurrentUser, subscribeToAuthState } from '@/lib/firebase'
 import { rememberAccount } from '@/lib/firebase/accounts'
 import { signInWithGoogle as firebaseGoogleSignIn, signOutUser } from '@/lib/firebase/auth'
 import { toast } from '@/lib/toast'
+import { followViewer } from './viewer'
 import { createSession, type SessionState } from './sessionCore'
 
 export type { MeResult, SessionState, SessionStatus } from './sessionCore'
@@ -31,6 +32,13 @@ const session = createSession({
 
 /** The vanilla store, for code outside components. */
 export const sessionStore = session.store
+
+export const viewerStore = followViewer(sessionStore)
+
+/** Null until the Firebase and Convex accounts agree, or sign-out has cleared auth. */
+export function useViewer() {
+  return useSyncExternalStore(viewerStore.subscribe, viewerStore.getState, viewerStore.getInitialState)
+}
 
 let started = false
 

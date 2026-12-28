@@ -18,6 +18,7 @@ function fakePages() {
     const sub: Sub = { ...request, onResult, onError, stopped: false }
     subs.push(sub)
     return () => {
+      if (sub.stopped) throw new Error('duplicate unsubscribe')
       sub.stopped = true
     }
   }
@@ -265,7 +266,11 @@ describe('PaginatedQueryStore', () => {
     const { fake, store } = threePages()
     // Pinned, so it claims its whole range, though it stopped before row 5.
     fake.at('c1').onResult({ ...split([3, 4], 'c2', 'mid'), pageStatus: 'SplitRequired' })
+    expect(store.getSnapshot()).toEqual({ results: [1, 2], status: 'loadingMore', error: null })
+    store.loadMore(10)
+    expect(fake.live()).toHaveLength(4)
     fake.at('c1').onResult(page([3], 'mid'))
+    expect(store.getSnapshot()).toEqual({ results: [1, 2], status: 'loadingMore', error: null })
     fake.at('mid').onResult(page([4, 5], 'c2'))
     expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 5, 6])
   })
@@ -273,8 +278,14 @@ describe('PaginatedQueryStore', () => {
   test('a half can be split again', () => {
     const { fake, store } = threePages()
     fake.at('c1').onResult(split([3, 4, 5], 'c2', 'mid'))
-    fake.at('c1').onResult(split([3, 4], 'mid', 'quarter'))
+    fake.at('c1').onResult({ ...split([3, 4], 'mid', 'quarter'), pageStatus: 'SplitRequired' })
+    // Its sibling hasn't answered yet. The nested required split already
+    // blocks more loads, even though the parent's split was only recommended.
+    expect(store.getSnapshot()).toEqual({ results: [1, 2], status: 'loadingMore', error: null })
+    store.loadMore(2)
+    expect(fake.live()).toHaveLength(4)
     fake.at('mid').onResult(page([5], 'c2'))
+    expect(store.getSnapshot().status).toBe('loadingMore')
     fake.at('c1').onResult(page([3], 'quarter'))
     fake.at('quarter').onResult(page([4], 'mid'))
     expect(ranges(fake)).toEqual([[null, 'c1'], ['c2', null], ['mid', 'c2'], ['c1', 'quarter'], ['quarter', 'mid']])
@@ -298,9 +309,17 @@ describe('PaginatedQueryStore', () => {
     }
   })
 
-  test('a page without a place to split, or split at its own edge, is left whole', () => {
+  test.each([undefined, null, '', 'c1', 'c2'])('an unusable required cursor %s fails closed and can recover', (splitCursor) => {
     const { fake, store } = threePages()
-    fake.at('c1').onResult({ ...page([3, 4, 5], 'c2'), pageStatus: 'SplitRequired', splitCursor: null })
+    fake.at('c1').onResult({ ...page([3], 'c2'), pageStatus: 'SplitRequired', splitCursor })
+    expect(store.getSnapshot()).toEqual({ results: [1, 2], status: 'loadingMore', error: expect.any(Error) })
+    fake.at('c1').onResult(page([3, 4, 5], 'c2'))
+    expect(store.getSnapshot()).toEqual({ results: [1, 2, 3, 4, 5, 6], status: 'canLoadMore', error: null })
+  })
+
+  test('a recommendation without a usable cursor is left whole', () => {
+    const { fake, store } = threePages()
+    fake.at('c1').onResult({ ...page([3, 4, 5], 'c2'), pageStatus: 'SplitRecommended', splitCursor: null })
     fake.at('c1').onResult(split([3, 4, 5], 'c2', 'c2'))
     fake.at('c1').onResult(split([3, 4, 5], 'c2', 'c1'))
     expect(fake.live()).toHaveLength(3)
@@ -329,6 +348,84 @@ describe('PaginatedQueryStore', () => {
     other.at(null).onResult(split([1, 2], 'c1', 'mid'))
     off()
     expect(other.live()).toHaveLength(0)
+  })
+
+  test('mid-split teardown consumes only its own handles and ignores delayed callbacks', () => {
+    const fake = fakePages()
+    const first = new PaginatedQueryStore(fake.watchPage, 2)
+    const other = new PaginatedQueryStore(fake.watchPage, 2)
+    const off = first.subscribe(() => {})
+    const also = first.subscribe(() => {})
+    const parent = fake.at(null)
+    const leave = other.subscribe(() => {})
+    const shared = fake.live()[1]!
+    parent.onResult(split([1], 'end', 'mid'))
+    const late = fake.at('mid')
+    off()
+    expect(fake.live()).toHaveLength(3)
+    also()
+    expect(fake.live()).toEqual([shared])
+    late.onResult(page([99], 'end'))
+    late.onError(new Error('late'))
+    shared.onResult(page([2], 'end', true))
+    expect(first.getSnapshot()).toEqual({ results: [], status: 'loading', error: null })
+    expect(other.getSnapshot().results).toEqual([2])
+    leave()
+    expect(fake.live()).toHaveLength(0)
+  })
+
+  test('required splits hold Back restoration until both halves settle, even if the parent said done', () => {
+    const fake = fakePages()
+    const store = new PaginatedQueryStore(fake.watchPage, 24, 2)
+    store.subscribe(() => {})
+    fake.at(null).onResult({ ...split([9], 'end', 'mid', true), pageStatus: 'SplitRequired' })
+    expect(store.getSnapshot()).toEqual({ results: [], status: 'loading', error: null })
+    fake.at('mid').onResult(page([2], 'end'))
+    expect(store.getSnapshot().status).toBe('loading')
+    fake.at(null).onResult(page([1], 'mid'))
+    expect(store.getSnapshot()).toEqual({ results: [1, 2], status: 'loadingMore', error: null })
+    fake.at('end').onResult(page([3], 'done', true))
+    expect(store.getSnapshot()).toEqual({ results: [1, 2, 3], status: 'exhausted', error: null })
+  })
+
+  test('moving a cursor re-keys a completed split as one original page, keeping its target', () => {
+    const { fake, store } = threePages()
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'mid'))
+    fake.at('c1').onResult(page([3], 'mid'))
+    fake.at('mid').onResult(page([4, 5], 'c2'))
+    fake.at(null).onResult(page([1, 2], 'new'))
+    expect(fake.at('new').numItems).toBe(3)
+    fake.at('new').onResult(page([3, 4, 5], 'next'))
+    expect(fake.at('next').numItems).toBe(1)
+    fake.at('next').onResult(page([6], 'end'))
+    expect(store.getSnapshot()).toEqual({ results: [1, 2, 3, 4, 5, 6], status: 'canLoadMore', error: null })
+  })
+
+  test('sparse recommendations retain the original target and stop at two live ranges', () => {
+    const fake = fakePages()
+    const store = new PaginatedQueryStore(fake.watchPage, 24)
+    store.subscribe(() => {})
+    fake.at(null).onResult(split([], '1000', '500'))
+    fake.at(null).onResult(split([], '500', '250'))
+    fake.at('500').onResult(split([], '1000', '750'))
+    expect(fake.subs.map((sub) => sub.numItems)).toEqual([24, 24, 24])
+    expect(ranges(fake)).toEqual([[null, '500'], ['500', '1000']])
+    expect(store.getSnapshot().status).toBe('canLoadMore')
+  })
+
+  test('even repeated mandatory splits have a per-load ceiling and fail visibly', () => {
+    const fake = fakePages()
+    const store = new PaginatedQueryStore(fake.watchPage, 24)
+    const off = store.subscribe(() => {})
+    for (let i = 0; i < 70 && i < fake.subs.length; i++) {
+      const sub = fake.subs[i]!
+      sub.onResult({ ...split([], sub.endCursor ?? 'end', 'mid' + i), pageStatus: 'SplitRequired' })
+    }
+    expect(fake.live()).toHaveLength(32)
+    expect(fake.subs).toHaveLength(63)
+    expect(store.getSnapshot()).toEqual({ results: [], status: 'loading', error: expect.any(Error) })
+    off()
+    expect(fake.live()).toHaveLength(0)
   })
 
   test('starting with several pages loads each in turn, at its own size', () => {

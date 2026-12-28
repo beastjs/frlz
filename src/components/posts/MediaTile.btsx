@@ -30,7 +30,7 @@ setup
   const playable = tile.type === 'video' && !tile.processing
   const [near, setNear] = useState(false)
   const [still, setStill] = useState<string | null>(null)
-  const tokens = useVideoPlaybackTokens(tile.postId, playable && near && still === null)
+  const tokens = useVideoPlaybackTokens(tile.postId, playable && near && still === null, 'thumbnail')
   const url = tile.type === 'video' ? still : tile.imageUrl
   const [status, setStatus] = useLinkedState(url, (): 'loading' | 'loaded' | 'failed' => 'loading')
   const length = videoLength(tile.durationSeconds)

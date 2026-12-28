@@ -31,16 +31,18 @@ import { listView } from '@/lib/listView'
 import { rememberSharedPages, sharedPages } from '@/lib/profile/sharedPages'
 import { currentEntry } from '@/lib/router'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import { useViewer } from '@/stores/session'
 
 // What others shared with you (postShares.listMedia, which answers for you alone), each
 // covered until you open it. Back returns to as many pages as were open.
 component SharedMedia
+  props { generation }: { generation: number }
   setup
     // Read once: when the page goes, the browser is already on the next entry.
-    const [entry] = useState(currentEntry)
+    const [entry] = useState(() => `${generation}:${currentEntry()}`)
     const [initialPages] = useState(() => sharedPages(entry))
     const opened = useRef(initialPages)
-    const shared = usePaginatedQuery(api.postShares.listMedia, {}, { initialNumItems: SHARED_PAGE_SIZE, initialPages })
+    const shared = usePaginatedQuery(api.postShares.listMedia, {}, { initialNumItems: SHARED_PAGE_SIZE, initialPages, fresh: true })
     const hasShared = shared.results.length > 0
     const view = listView(shared.status, shared.results.length)
     const showMore = useEffectEvent(() => {
@@ -78,12 +80,14 @@ component SharedMedia
 props { userId, username, isSelf, showShared, onShowShared }: ProfileMediaProps
 
 setup
-  const media = usePaginatedQuery(api.posts.listMediaByAuthor, { userId }, { initialNumItems: PAGE_SIZE })
+  const viewer = useViewer()
+  const own = isSelf && viewer?.userId === userId
+  const media = usePaginatedQuery(api.posts.listMediaByAuthor, { userId }, { initialNumItems: PAGE_SIZE, fresh: true })
   const sentinelRef = useLoadMoreOnScroll(media.status, media.loadMore, PAGE_SIZE)
   const view = listView(media.status, media.results.length)
 
 fragment
-  if isSelf
+  if own
     div(className='flex items-center justify-between py-1 pl-4 pr-2')
       h2(className='text-sm font-semibold') #{showShared ? 'Shared with you' : 'Your media'}
       button(
@@ -96,8 +100,8 @@ fragment
         ~ className={buttonClass('ghost', 'icon', 'text-muted-foreground hover:text-foreground aria-expanded:bg-surface-2 aria-expanded:text-foreground')}
         ~ )
         Icon(name='shh' className='size-8')
-  if showShared
-    SharedMedia
+  if own && showShared && viewer !== null
+    SharedMedia(key={viewer.generation} generation={viewer.generation})
   if view === 'loading'
     div(aria-busy={true} aria-label='Loading media' className={[GRID_CLASS, LOADING_CLASS]})
       each tile in [0, 1, 2, 3, 4, 5, 6, 7, 8] key tile
@@ -107,10 +111,10 @@ fragment
       div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
         Icon(name='image' size={22})
       p(className='mt-4 text-sm font-medium') No media yet
-      p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{isSelf ? 'Photos and videos you post show up here.' : `When @${username} posts photos or videos, they show up here.`}
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{own ? 'Photos and videos you post show up here.' : `When @${username} posts photos or videos, they show up here.`}
   else
     ul(aria-label='Media' className={GRID_CLASS})
-      each tile in media.results key tile.postId
+      each tile in media.results key `${viewer?.generation}:${tile.postId}`
         li
           MediaTile(tile={tile})
   div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')

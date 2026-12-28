@@ -9,7 +9,7 @@ import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import type { PlaybackTokens } from '../../../convex/live/types'
 import { useAction } from '../convex/hooks'
-import { isPermanentTokenError, playbackErrorMessage, tokenRefreshDelay, tokenRetryDelay } from './viewer'
+import { TOKEN_RETRY_MS, isPermanentTokenError, playbackErrorMessage, tokenRefreshDelay, tokenRetryDelay } from './viewer'
 
 export interface PlaybackTokenState {
   value: PlaybackTokens | null
@@ -21,7 +21,7 @@ export interface PlaybackTokenState {
  * Tokens from `fetchTokens` while `target` is set (a key naming what is being played: a
  * new one asks again); nothing while it is null.
  */
-export function usePlaybackTokensFor(target: string | null, fetchTokens: () => Promise<PlaybackTokens>): PlaybackTokenState {
+export function usePlaybackTokensFor(target: string | null, fetchTokens: () => Promise<PlaybackTokens>, mode: 'playback' | 'thumbnail' = 'playback'): PlaybackTokenState {
   const [state, setState] = useState<(PlaybackTokenState & { for: string }) | null>(null)
   const fetchLatest = useEffectEvent(() => fetchTokens())
 
@@ -39,6 +39,7 @@ export function usePlaybackTokensFor(target: string | null, fetchTokens: () => P
         latest = value
         failures = 0
         setState({ for: target, value, error: null })
+        if (mode === 'thumbnail') return
         timer = setTimeout(() => void run(), tokenRefreshDelay(value.expiresAt, Date.now()))
       } catch (error) {
         if (cancelled) return
@@ -50,6 +51,9 @@ export function usePlaybackTokensFor(target: string | null, fetchTokens: () => P
         const wait = isPermanentTokenError(error) ? null : tokenRetryDelay(failures++, now, latest?.expiresAt ?? null)
         const stillValid = latest !== null && latest.expiresAt > now
         if (!stillValid) setState({ for: target, value: null, error: playbackErrorMessage(error) })
+        // A tile without IntersectionObserver can remain enabled forever.
+        // One pass through the backoff is enough for a still.
+        if (mode === 'thumbnail' && failures > TOKEN_RETRY_MS.length) return
         if (wait !== null) timer = setTimeout(() => void run(), wait)
       }
     }
@@ -58,7 +62,7 @@ export function usePlaybackTokensFor(target: string | null, fetchTokens: () => P
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [target])
+  }, [target, mode])
 
   // A set kept from an earlier mount of the same target (a video card that unmounted its
   // player far away) is used only while it is still valid; otherwise the fresh fetch decides.
@@ -77,7 +81,7 @@ export function usePlaybackTokens(sessionId: Id<'live_stream_sessions'>, key: st
 }
 
 /** Tokens for a video post while `enabled` (its card is near the viewport); nothing before. */
-export function useVideoPlaybackTokens(postId: Id<'posts'>, enabled: boolean): PlaybackTokenState {
+export function useVideoPlaybackTokens(postId: Id<'posts'>, enabled: boolean, mode: 'playback' | 'thumbnail' = 'playback'): PlaybackTokenState {
   const getPlayback = useAction(api.posts.getVideoPlayback)
-  return usePlaybackTokensFor(enabled ? `post:${postId}` : null, () => getPlayback({ postId }))
+  return usePlaybackTokensFor(enabled ? `post:${postId}` : null, () => getPlayback({ postId }), mode)
 }

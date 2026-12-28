@@ -381,8 +381,10 @@ export const listMediaByAuthor = query({
       result.page.map(async (post) => (canViewPostWith(access, viewerId, post) ? await toMediaTile(ctx, post, viewerId) : null)),
     );
     const page = tiles.filter((tile) => tile !== null);
-    // Where to split says something was read, so it is told only when the page must be split.
-    return result.pageStatus ? { ...result, page } : { page, isDone: result.isDone, continueCursor: result.continueCursor };
+    // A recommendation can reveal even a small scan of filtered rows. Only forward
+    // mandatory splits. At the scan limit the cursor still reveals generic post activity
+    // (text and hidden media alike), never which kinds of rows were skipped.
+    return result.pageStatus === "SplitRequired" ? { ...result, page } : { page, isDone: result.isDone, continueCursor: result.continueCursor };
   },
 });
 

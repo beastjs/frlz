@@ -8,6 +8,8 @@ module
     distance: ReelDistance
     /** It is no longer in Reels for this viewer. */
     onGone: (postId: Id<'posts'>) => void
+    onReady: (slide: HTMLElement) => void
+    onRetryFocus: () => void
     onControls: (controls: ReelControls | null) => void
   }
 
@@ -18,11 +20,11 @@ module
   /** What holds the video and what is over it. Always dark, in either theme. */
   export const REEL_FRAME_CLASS = 'dark absolute inset-0 overflow-hidden text-foreground [container-type:size] md:rounded-2xl'
 
-import { useEffect, useEffectEvent, useState } from 'octane'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
 import Button from '@/components/ui/Button.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
-import { useQueryState } from '@/lib/convex/hooks'
+import { useFreshQueryState } from '@/lib/convex/hooks'
 import Icon from '@/lib/icons/Icon.btsx'
 import { allowedReel } from '@/lib/reels/order'
 import ReelActions from './ReelActions.btsx'
@@ -32,21 +34,30 @@ import ReelPlayer from './ReelPlayer.btsx'
 // One reel, as tall as the stage. Near the one in view it follows its post, so it shows
 // the latest and leaves when the post does; further away it is only its place in the list.
 // One that came back with the visit shows nothing of its post until the server allows it.
-props { reel, distance, onGone, onControls }: ReelProps
+props { reel, distance, onGone, onControls, onReady, onRetryFocus }: ReelProps
 
 setup
   const near = distance !== 'far'
   // Counted up by Retry, to ask again.
   const [attempt, setAttempt] = useState(0)
-  const answer = useQueryState(api.reels.get, near ? { postId: reel.postId } : 'skip', attempt)
+  const answer = useFreshQueryState(api.reels.get, near ? { postId: reel.postId } : 'skip', attempt)
   const post = allowedReel(reel.post, answer)
+  const slide = useRef<HTMLElement | null>(null)
+  const ready = distance === 'active' && (post !== null || answer.error !== null)
+  useLayoutEffect(() => {
+    if (ready && slide.current) onReady(slide.current)
+  }, [ready])
+  const retry = () => {
+    onRetryFocus()
+    setAttempt((count) => count + 1)
+  }
   const gone = useEffectEvent(() => onGone(reel.postId))
 
   useEffect(() => {
     if (answer.value === null) gone()
   }, [answer.value])
 
-article(aria-label={post === null ? 'Video' : `Video by @${post.author.username}`} inert={distance !== 'active'} className={['snap-start snap-always', REEL_PLACE_CLASS]})
+article(ref={slide} aria-label={post === null ? 'Video' : `Video by @${post.author.username}`} inert={distance !== 'active'} className={['snap-start snap-always', REEL_PLACE_CLASS]})
   div(className={REEL_BOX_CLASS})
     div(className={[REEL_FRAME_CLASS, 'bg-black']})
       if near && post !== null
@@ -59,7 +70,7 @@ article(aria-label={post === null ? 'Video' : `Video by @${post.author.username}
         div(role='alert' className='absolute inset-0 flex flex-col items-center justify-center gap-3 p-8 text-center text-sm text-white')
           Icon(name='circle-alert' size={24})
           p This reel didn't load
-          Button(variant='secondary' className='h-11' onClick={() => setAttempt((count) => count + 1)}) Retry
+          Button(variant='secondary' className='h-11' onClick={retry}) Retry
       elseif distance === 'active'
         div(className='absolute inset-0 grid place-items-center text-white/90 opacity-100 transition-opacity delay-500 duration-200 ease-out starting:opacity-0')
           Spinner(size={24} label='Loading video')

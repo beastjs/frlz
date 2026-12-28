@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { PaginatedQueryStore } from "../../src/lib/convex/paginated";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
@@ -129,19 +130,27 @@ describe("posts.listMediaByAuthor", () => {
     expect(await tiles(t, ana.userId)).toEqual([]);
   });
 
-  test("hidden media leaves no trace: the first page is empty and done, as for someone with none", async () => {
+  test("below the scan limit, hidden media and text give the complete empty-profile response", async () => {
     const t = setup();
     const ana = await signUp(t, "ana");
     const stranger = await signUp(t, "stranger");
     const fan = await signUp(t, "fan");
     await follow(t, fan.userId, ana.userId);
+    const first = (as: TestAs | Test, userId = ana.userId) => as.query(api.posts.listMediaByAuthor, { userId, paginationOpts: { numItems: 1, cursor: null } });
+    const empty = await first(t);
+    expect(empty).toStrictEqual({ page: [], isDone: true, continueCursor: expect.any(String) });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 6; i++) {
+        await ctx.db.insert("posts", { authorId: fan.userId, type: "text", text: "t", visibility: "public", status: "published", createdAt: Date.now() });
+      }
+    });
+    expect(await first(t, fan.userId)).toStrictEqual(empty);
     for (let i = 0; i < 3; i++) await photoPost(ana.as, "private");
     const followers = await photoPost(ana.as, "followers");
     await photoPost(ana.as, "followers");
     await t.run((ctx) => ctx.db.insert("posts", { authorId: ana.userId, type: "video", visibility: "public", status: "processing", createdAt: Date.now() }));
-    const first = (as: TestAs | Test) => as.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 1, cursor: null } });
-    expect(await first(t)).toMatchObject({ page: [], isDone: true });
-    expect(await first(stranger.as)).toMatchObject({ page: [], isDone: true });
+    expect(await first(t)).toStrictEqual(empty);
+    expect(await first(stranger.as)).toStrictEqual(empty);
     // A follower's pages are full, and nothing says there is more than they may see.
     const one = await first(fan.as);
     expect(one).toMatchObject({ isDone: false });
@@ -169,14 +178,12 @@ describe("posts.listMediaByAuthor", () => {
     const t = setup();
     const ana = await signUp(t, "ana");
     const { postId: oldest } = await photoPost(ana.as);
-    const texts = async (count: number) =>
-      await t.run(async (ctx) => {
-        const from = Date.now() + 1_000_000 + (await ctx.db.query("posts").collect()).length;
-        for (let i = 0; i < count; i++) {
-          await ctx.db.insert("posts", { authorId: ana.userId, type: "text", text: "t", visibility: "public", status: "published", createdAt: from + i });
-        }
-      });
-    await texts(MEDIA_SCAN_MAX + 10);
+    await t.run(async (ctx) => {
+      const from = Date.now() + 1_000_000;
+      for (let i = 0; i < MEDIA_SCAN_MAX + 10; i++) {
+        await ctx.db.insert("posts", { authorId: ana.userId, type: "text", text: "t", visibility: "public", status: "published", createdAt: from + i });
+      }
+    });
     const list = (cursor: string | null, endCursor?: string) =>
       t.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 24, cursor, endCursor } });
     const first = await list(null);
@@ -188,5 +195,36 @@ describe("posts.listMediaByAuthor", () => {
     expect([upper.page, lower.page]).toEqual([[], []]);
     expect(upper.continueCursor).toBe(first.splitCursor);
     expect(lower.continueCursor).toBe(first.continueCursor);
+
+    // Exercise all replacement subscriptions, including pinned ranges, through the
+    // real frontend store. Tiny caller budgets must not change the server's ranges.
+    const pending: (() => Promise<void>)[] = [];
+    let active = 0;
+    let started = 0;
+    const store = new PaginatedQueryStore<MediaTileView>((request, answer) => {
+      active++;
+      started++;
+      pending.push(async () => {
+        expect(request.numItems).toBe(24);
+        const result = await t.query(api.posts.listMediaByAuthor, {
+          userId: ana.userId,
+          paginationOpts: { ...request, id: 1, maximumRowsRead: 1, maximumBytesRead: 1 },
+        });
+        if (request.endCursor) expect(result.continueCursor).toBe(request.endCursor);
+        answer(result);
+      });
+      return () => { active--; };
+    }, 24, 2);
+    const stop = store.subscribe(() => {});
+    while (pending.length) {
+      expect(started).toBeLessThanOrEqual(4);
+      await pending.shift()!();
+    }
+    expect(started).toBe(4); // original, two halves, then the page containing the photo
+    expect(active).toBe(3);
+    expect(store.getSnapshot()).toMatchObject({ status: "exhausted", error: null });
+    expect(ids(store.getSnapshot().results)).toEqual([oldest]);
+    stop();
+    expect(active).toBe(0);
   });
 });

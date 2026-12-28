@@ -7,20 +7,20 @@ module
   /** `gone`: reels that left while being watched, so a feed that hasn't caught up can't bring them back. */
   type Visit = { reels: ReelPlace[]; activeId: Id<'posts'> | null; gone: ReadonlySet<Id<'posts'>> }
 
-import { useEffect, useEffectEvent, useLinkedState, useMemo, useState } from 'octane'
+import { useEffect, useEffectEvent, useLinkedState, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
 import { REEL_BOX_CLASS, REEL_PLACE_CLASS } from '@/components/reels/Reel.btsx'
 import ReelStage from '@/components/reels/ReelStage.btsx'
 import ReelsSwitch from '@/components/reels/ReelsSwitch.btsx'
 import Button from '@/components/ui/Button.btsx'
-import { usePaginatedQuery, useQueryState } from '@/lib/convex/hooks'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
 import Icon from '@/lib/icons/Icon.btsx'
 import { listView } from '@/lib/listView'
 import { requestComposer } from '@/lib/posts/openComposer'
 import { settle, wantsMore, without } from '@/lib/reels/order'
 import { forgetSignIn, noteSignIn, saveVisit, startVisit } from '@/lib/reels/visit'
 import { currentEntry } from '@/lib/router'
-import { useSession } from '@/stores/session'
+import { useViewer } from '@/stores/session'
 
 component ReelsLoading
   // The shape of what is coming, after a moment, so a quick answer doesn't flash it.
@@ -31,26 +31,25 @@ component ReelsLoading
 component ReelsFeed
   props { entry, viewerId }: { entry: string; viewerId: Id<'users'> | null }
   setup
-    const feed = usePaginatedQuery(api.reels.feed, {}, { initialNumItems: PAGE_SIZE })
-    const [start] = useState(() => startVisit(entry, viewerId))
-    // The reel they left to sign in, if they may see it now that they have. Nothing shows until that is known.
-    const returning = useQueryState(api.reels.get, start.returnTo === null ? 'skip' : { postId: start.returnTo })
-    const asking = start.returnTo !== null && returning.value === undefined && returning.error === null
-    const incoming = useMemo(() => {
-      if (asking) return []
-      return returning.value ? [returning.value, ...feed.results] : feed.results
-    }, [asking, returning.value, feed.results])
-    const [visit, setVisit] = useLinkedState(incoming, (results, previous?: { value: Visit }): Visit => {
+    const feed = usePaginatedQuery(api.reels.feed, {}, { initialNumItems: PAGE_SIZE, fresh: true })
+    const [start] = useState(() => {
+      const { visit, returnTo } = startVisit(entry, viewerId)
+      const saved = visit ?? { order: returnTo === null ? [] : [returnTo], activeId: returnTo }
+      return { ...saved, restored: new Set(saved.order) }
+    })
+    // A sign-in return is also just a place. Restored IDs rely on Reel's own
+    // fresh check, even if a feed page arrived before a refusal or error.
+    const [visit, setVisit] = useLinkedState(feed.results, (results, previous?: { value: Visit }): Visit => {
       const { reels, activeId, gone } = previous?.value ?? {
-        reels: (start.visit?.order ?? []).map((postId) => ({ postId, post: null })),
-        activeId: start.visit?.activeId ?? null,
+        reels: start.order.map((postId) => ({ postId, post: null })),
+        activeId: start.activeId,
         gone: new Set(),
       }
-      const next = settle(reels, results.filter((reel) => !gone.has(reel.postId)))
+      const next = settle(reels, results.filter(({ postId }) => !gone.has(postId) && !start.restored.has(postId)))
       return { reels: next, activeId: activeId ?? next[0]?.postId ?? null, gone }
     })
     const { reels, activeId } = visit
-    const view = asking ? 'loading' : listView(feed.status, reels.length)
+    const view = listView(feed.status, reels.length)
 
     useEffect(() => {
       if (reels.length > 0) saveVisit(entry, viewerId, { order: reels.map((reel) => reel.postId), activeId })
@@ -58,10 +57,9 @@ component ReelsFeed
 
     // `feed` changes with every page, one that adds nothing included.
     useEffect(() => {
-      if (asking) return
       const activeIndex = Math.max(0, reels.findIndex((reel) => reel.postId === activeId))
       if (wantsMore(feed.status, activeIndex, reels.length)) feed.loadMore(PAGE_SIZE)
-    }, [feed, reels, activeId, asking])
+    }, [feed, reels, activeId])
 
     const leave = useEffectEvent(() => noteSignIn(window.location.pathname, activeId))
     useEffect(() => {
@@ -89,19 +87,18 @@ component ReelsFeed
 setup
   // Read once: when the page goes, the browser is already on the next entry.
   const [entry] = useState(currentEntry)
-  const { status, me } = useSession()
-  const viewerId = me?.user._id ?? null
+  const viewer = useViewer()
 
 section(className='relative flex min-h-0 flex-1 flex-col')
   h1(tabIndex={-1} className='sr-only outline-none') Reels
-  if status === 'loading'
+  if viewer === null
     // Who is watching decides what they may see, so the order waits for it.
     fragment
       ReelsSwitch(active='reels')
       ReelsLoading
   else
     try
-      ReelsFeed(key={viewerId ?? 'signed-out'} entry={entry} viewerId={viewerId})
+      ReelsFeed(key={viewer.generation} entry={entry} viewerId={viewer.userId})
     catch error, reset
       fragment
         ReelsSwitch(active='reels')

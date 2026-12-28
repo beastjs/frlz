@@ -53,6 +53,7 @@ setup
   // Its comments count as part of it, though the dialog is elsewhere in the page.
   const notingFocus = () => {
     const focused = document.activeElement
+    if (passFocus.current && focused === document.body) return
     passFocus.current = focused !== null && (scroller.current?.contains(focused) === true || focused.closest('[data-reel-comments]') !== null)
   }
 
@@ -63,12 +64,9 @@ setup
     const index = reelAt(element.scrollTop, element.clientHeight)
     if (index === null || (heading.current !== null && index !== heading.current)) return
     heading.current = null
+    if (index === activeIndex) return
     notingFocus()
     setPastLast(index >= reels.length)
-    if (index === activeIndex) {
-      passFocus.current = false
-      return
-    }
     const reel = reels[index]
     if (reel !== undefined) onActive(reel.postId)
   })
@@ -130,6 +128,10 @@ setup
     if (element === null) return
     const listeners = new AbortController()
     const { signal } = listeners
+    // Don't take focus back if the user left while waiting for access.
+    window.addEventListener('focusin', (event) => {
+      if (!element.contains(event.target as Node)) passFocus.current = false
+    }, { signal })
     window.addEventListener('keydown', (event) => press(event), { signal })
     element.addEventListener('scroll', () => track(), { signal, passive: true })
     // A finger or the wheel takes over from a key press.
@@ -161,11 +163,15 @@ setup
     if (before === null || (before.reels !== reels && (before.top !== top || before.activeId !== activeId))) hold()
   }, [reels, activeId, activeIndex])
 
-  useLayoutEffect(() => {
+  // A restored slide can spend several commits without a control. The active
+  // Reel calls this after rendering its player or Retry button.
+  const focusControl = (slide: HTMLElement) => {
     if (!passFocus.current) return
+    const button = slide.querySelector('button')
+    if (!button) return
     passFocus.current = false
-    scroller.current?.children[activeIndex]?.querySelector('button')?.focus({ preventScroll: true })
-  }, [activeId, activeIndex])
+    button.focus({ preventScroll: true })
+  }
 
   // What is really heard: a browser that refused sound leaves the video muted.
   const media = controls?.media ?? null
@@ -200,7 +206,14 @@ div(className='relative min-h-0 flex-1 max-md:bg-black')
   // With nothing in it to focus (at the end), the browser would make the scroller a tab stop.
   div(ref={scroller} tabIndex={-1} className='relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:none]')
     each reel, index in reels key reel.postId
-      Reel(reel={reel} distance={reelDistance(index, activeIndex)} onGone={(postId) => { if (index === activeIndex) notingFocus(); onGone(postId) }} onControls={setControls})
+      Reel(
+        ~ reel={reel}
+        ~ distance={reelDistance(index, activeIndex)}
+        ~ onGone={(postId) => { if (index === activeIndex) notingFocus(); onGone(postId) }}
+        ~ onControls={setControls}
+        ~ onReady={focusControl}
+        ~ onRetryFocus={() => { passFocus.current = true }}
+        ~ )
     if ended
       div(className='grid h-full snap-start snap-always place-items-center px-6 text-center text-sm font-medium max-md:text-white')
         p You're all caught up

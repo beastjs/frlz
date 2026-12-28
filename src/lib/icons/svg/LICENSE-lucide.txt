@@ -1,5 +1,6 @@
 home, compass, broadcast (Lucide "radio"), bell, bookmark, user ("user-round"),
-plus-square ("square-plus"), video and settings use path data from Lucide
+plus-square ("square-plus"), video, settings, dashboard ("layout-dashboard"), log-out
+and shield use path data from Lucide
 (https://lucide.dev), licensed under the ISC License:
 
 ISC License

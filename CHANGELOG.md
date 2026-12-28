@@ -4,6 +4,7 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- The account menu has icons and shows who is signed in. On desktop it leaves out the pages the side rail already links to; phones keep them.
 - Profiles have three tabs: Posts, Media and Streaming. Media is a grid of someone's photo and video posts. Streaming brings Live and Replays together: the stream on air first, then past streams. Each tab has its own link, and going back from a post returns to the tab you were on.
 - Photos and videos shared privately with you are on your own Media tab, behind the "sshh" button at the top right. Each stays covered until you open it, and is covered again each time you come back.
 - Going back or forward returns to exactly where you were on the page, long lists included.

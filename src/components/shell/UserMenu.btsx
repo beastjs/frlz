@@ -1,9 +1,11 @@
 module
+  import type { IconName } from '@/lib/icons/icons'
+
   export interface UserMenuProps {
     /** `rail`: bottom of the NavRail (768 px and up). `bar`: the phone top bar. */
     placement?: 'rail' | 'bar'
   }
-  const BOOKMARKS_PATH='/bookmarks'
+  const BOOKMARKS_PATH = '/bookmarks'
 
   // Rail: matches the rail's items, 44 px square, a full-width row from 1280 px.
   // Bar: a 40 px avatar button like the bar's icons; the ::after hit area reaches 44 px.
@@ -27,10 +29,20 @@ module
   // Menu motion: scale from the trigger (Base UI's --transform-origin) and fade. Opened a
   // few times a session, so it animates: 150 ms in, 100 ms out, strong ease-out.
   // Reduced motion keeps the fade only.
-  const POPUP_CLASS = 'min-w-56 max-w-72 origin-(--transform-origin) rounded-md border border-border bg-surface p-1 text-foreground shadow-xl outline-none transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100'
+  // As wide as the labelled rail trigger (224 px), a little wider on phones.
+  // The 16 px corner less the 8 px padding leaves the items' 8 px corner concentric.
+  const POPUP_CLASS = 'max-h-(--available-height) w-56 origin-(--transform-origin) overflow-y-auto overscroll-contain rounded-lg max-md:w-64 border border-border bg-popover p-2 text-popover-foreground shadow-xl shadow-black/10 outline-none transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.96] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 motion-reduce:transition-opacity motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100 dark:shadow-black/40'
 
   // Highlight is instant: menu items are scanned quickly with keys and pointer.
-  const ITEM_CLASS = 'flex h-11 cursor-default select-none items-center rounded-sm px-3 text-sm outline-none data-[highlighted]:bg-surface-2'
+  // 44 px rows for fingers on phones, 40 px beside the rail.
+  const ITEM_CLASS = 'group flex h-10 cursor-default select-none items-center gap-3 rounded-sm px-2.5 text-sm font-medium tracking-tight outline-none max-md:h-11 data-[highlighted]:bg-foreground/5'
+  const SEPARATOR_CLASS = 'mx-2.5 my-2 h-px bg-border'
+
+  interface MenuRowProps {
+    icon: IconName
+    label: string
+    onSelect: VoidFunction
+  }
 
 import { Menu } from '@octanejs/base-ui/menu'
 import Icon from '@/lib/icons/Icon.btsx'
@@ -41,7 +53,7 @@ import { accountName } from '@/lib/auth/account'
 import { ADMIN_PATH, isStaff } from '@/lib/admin/console'
 import { signInPath } from '@/lib/auth/guard'
 import { CREATOR_PATH, GO_LIVE_PATH } from '@/lib/live/creatorPaths'
-import { ONBOARDING_PATH, PROFILE_SETTINGS_PATH, profilePath } from '@/lib/profile/paths'
+import { ONBOARDING_PATH, profilePath } from '@/lib/profile/paths'
 import { navigate, useRoute } from '@/lib/router'
 import { toast } from '@/lib/toast'
 import { signOut, useSession } from '@/stores/session'
@@ -49,9 +61,16 @@ import { SETTINGS_PATH } from '@/lib/settings/paths';
 import { EXPLORE_PATH } from '@/lib/discovery';
 import { SEARCH_PATH } from '@/lib/search/search';
 
+component MenuRow
+  props { icon, label, onSelect }: MenuRowProps
+  Menu.Item(className={ITEM_CLASS} onClick={onSelect})
+    Icon(name={icon} size={18} className='text-muted-foreground group-data-[highlighted]:text-foreground')
+    span(className='truncate') #{label}
+
 // The signed-in account (avatar, menu with sign out), a Sign in button when signed out,
 // and a quiet placeholder while the session loads. Rendered in the NavRail and, on
-// phones, in the top bar.
+// phones, in the top bar. The rail already links to the main pages, so only the phone
+// menu lists them.
 props { placement = 'rail' }: UserMenuProps
 
 setup
@@ -59,6 +78,7 @@ setup
   const { path } = useRoute()
   const name = me ? accountName(me) : ''
   const username = me?.profile?.username ?? null
+  const handle = username ? `@${username}` : me?.user.email
   const handleSignOut = () => {
     signOut().catch((error: unknown) => toast.error(error))
   }
@@ -70,29 +90,33 @@ if me
       if placement === 'rail'
         span(className='hidden min-w-0 flex-1 truncate font-[600] text-[15px] text-left tracking-tight xl:block' aria-hidden={true}) #{name}
     Menu.Portal
-      Menu.Positioner(side={placement === 'rail' ? 'top' : 'bottom'} align={placement === 'rail' ? 'start' : 'end'} sideOffset={8} className='z-50 outline-none')
+      Menu.Positioner(side={placement === 'rail' ? 'top' : 'bottom'} align='start' sideOffset={8} collisionPadding={8} className='z-50 outline-none')
         Menu.Popup(className={POPUP_CLASS})
-          div(className='px-3 py-2')
-            if username
-              p(className='truncate text-[13px] text-muted-foreground') #{`@${username}`}
-            elseif me.user.email
-              p(className='truncate text-[13px] text-muted-foreground') #{me.user.email}
-          Menu.Separator(className='mx-1 my-1 h-px bg-border')
+          div(className='flex items-center gap-3 px-2.5 py-2')
+            Avatar(src={me.profile?.avatarUrl} name={name} size='md' decorative={true})
+            div(className='min-w-0 flex-1')
+              p(className='truncate text-[15px] font-semibold leading-5 tracking-tight') #{name}
+              if handle
+                p(className='truncate text-[13px] leading-5 text-muted-foreground') #{handle}
+          Menu.Separator(className={SEPARATOR_CLASS})
           if username
             fragment
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(profilePath(username))}) Profile
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(EXPLORE_PATH)}) Explore
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(CREATOR_PATH)}) Creator
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(GO_LIVE_PATH)}) Go Live
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(BOOKMARKS_PATH)}) Bookmarks
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SEARCH_PATH)}) Search
-              Menu.Item(className={ITEM_CLASS} onClick={() => navigate(SETTINGS_PATH)}) Settings
+              if placement === 'bar'
+                fragment
+                  MenuRow(icon='user' label='Profile' onSelect={() => navigate(profilePath(username))})
+                  MenuRow(icon='explore' label='Explore' onSelect={() => navigate(EXPLORE_PATH)})
+                  MenuRow(icon='search' label='Search' onSelect={() => navigate(SEARCH_PATH)})
+                  MenuRow(icon='bookmark' label='Bookmarks' onSelect={() => navigate(BOOKMARKS_PATH)})
+                  MenuRow(icon='video' label='Go Live' onSelect={() => navigate(GO_LIVE_PATH)})
+                  Menu.Separator(className={SEPARATOR_CLASS})
+              MenuRow(icon='dashboard' label='Creator' onSelect={() => navigate(CREATOR_PATH)})
+              MenuRow(icon='settings' label='Settings' onSelect={() => navigate(SETTINGS_PATH)})
           else
-            Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ONBOARDING_PATH)}) Choose a username
+            MenuRow(icon='user' label='Choose a username' onSelect={() => navigate(ONBOARDING_PATH)})
           if isStaff(me)
-            Menu.Item(className={ITEM_CLASS} onClick={() => navigate(ADMIN_PATH)}) Admin
-          Menu.Separator(className='mx-1 my-1 h-px bg-border')
-          Menu.Item(className={ITEM_CLASS} onClick={handleSignOut}) Sign out
+            MenuRow(icon='shield' label='Admin' onSelect={() => navigate(ADMIN_PATH)})
+          Menu.Separator(className={SEPARATOR_CLASS})
+          MenuRow(icon='log-out' label='Sign out' onSelect={handleSignOut})
 elseif status === 'signedOut'
   if placement === 'rail'
     Link(href={signInPath(path)} className={buttonClass('secondary', 'md', SIGN_IN_CLASS.rail)} title='Sign in')

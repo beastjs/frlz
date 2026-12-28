@@ -4,7 +4,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Id } from '../../../convex/_generated/dataModel'
 import type { PostType, PostVisibility } from '../../../convex/lib/validators'
-import type { SessionStatus } from '../auth/guard'
 import { errorCodeOf } from '../errors'
 import { draftNeedsReset, postErrorMessage } from './composer'
 import type { MediaUpload } from './mediaUpload'
@@ -17,7 +16,9 @@ export interface CreatePostArgs {
 }
 
 export interface OutboxDraft {
-  /** The account that wrote it: it is only ever posted as them. */
+  /** The Firebase account that wrote it: it goes as soon as anyone else signs in. */
+  ownerUid: string
+  /** Their user id: it is only ever posted as them. */
   ownerId: string
   type: PostType
   /** Trimmed. */
@@ -38,7 +39,8 @@ export interface OutboxItem extends OutboxDraft {
 export interface OutboxDeps {
   /** `posts.create`. */
   create(args: CreatePostArgs): Promise<Id<'posts'>>
-  session(): { status: SessionStatus; userId: string | null }
+  /** Who is signed in. `userId` is null until their account has loaded. */
+  session(): { uid: string | null; userId: string | null }
   onPosted(postId: Id<'posts'>, type: PostType): void
 }
 
@@ -47,6 +49,13 @@ export interface Outbox {
   add(draft: OutboxDraft): void
   /** Sends what failed again: the files that didn't upload, or the post itself. */
   retry(key: string): void
+  /**
+   * Keeps the post from going out by itself while the person is asked whether to discard it;
+   * its files carry on uploading. False when there is nothing to ask: it is being posted, or gone.
+   */
+  hold(key: string): boolean
+  /** They kept it: it goes out as soon as its files are ready, which may be now. */
+  resume(key: string): void
   /** Throws the post away. Does nothing once it is being posted. */
   discard(key: string): void
   /** Call when the session changes: a post never outlives its author's session. */
@@ -60,12 +69,15 @@ export function createOutbox(deps: OutboxDeps): Outbox {
   const store = createStore<{ items: OutboxItem[] }>()(() => ({ items: [] }))
   /** Posts whose files the server refused: Retry uploads them all again. */
   const refused = new Set<string>()
+  /** Posts the person is being asked about (`hold`). */
+  const held = new Set<string>()
 
   const find = (key: string) => store.getState().items.find((item) => item.key === key)
   const update = (key: string, change: Partial<OutboxItem>) =>
     store.setState(({ items }) => ({ items: items.map((item) => (item.key === key ? { ...item, ...change } : item)) }))
   const remove = (key: string) => {
     refused.delete(key)
+    held.delete(key)
     store.setState(({ items }) => ({ items: items.filter((item) => item.key !== key) }))
   }
 
@@ -100,8 +112,8 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     const sent = item.uploads.reduce((sum, upload, index) => sum + upload.size * states[index]!.progress, 0)
     update(key, { status: 'uploading', error: null, progress: bytes === 0 ? 0 : sent / bytes })
     const mediaIds = states.flatMap((state) => (state.status === 'ready' && state.assetId !== null ? [state.assetId] : []))
-    // While the session loads, who is signed in isn't known: sessionChanged comes back here.
-    if (mediaIds.length === states.length && deps.session().userId === item.ownerId) void post(item, mediaIds)
+    // Held, or its author's account is still loading: resume or sessionChanged comes back here.
+    if (mediaIds.length === states.length && !held.has(key) && deps.session().userId === item.ownerId) void post(item, mediaIds)
   }
 
   const discard = (item: OutboxItem, tellServer: boolean) => {
@@ -119,21 +131,31 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     },
     retry(key) {
       const item = find(key)
-      if (item?.status !== 'failed') return
+      if (item?.status !== 'failed' || draftNeedsReset(item.ownerUid, deps.session().uid)) return
       const resendAll = refused.delete(key)
       for (const upload of item.uploads) {
         if (resendAll || upload.getState().status === 'error') upload.restart()
       }
       refresh(key)
     },
+    hold(key) {
+      const item = find(key)
+      if (item === undefined || item.status === 'posting') return false
+      held.add(key)
+      return true
+    },
+    resume(key) {
+      // One that failed waits for Retry.
+      if (held.delete(key) && find(key)?.status === 'uploading') refresh(key)
+    },
     discard(key) {
       const item = find(key)
       if (item !== undefined && item.status !== 'posting') discard(item, true)
     },
     sessionChanged() {
-      const { status, userId } = deps.session()
+      const { uid, userId } = deps.session()
       for (const item of store.getState().items) {
-        if (draftNeedsReset(item.ownerId, userId, status)) discard(item, false)
+        if (draftNeedsReset(item.ownerUid, uid) || (userId !== null && userId !== item.ownerId)) discard(item, false)
         else if (item.status === 'uploading') refresh(item.key)
       }
     },

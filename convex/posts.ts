@@ -345,7 +345,8 @@ export const listByAuthor = query({
  * `userId`'s image, carousel and video posts the caller may see, newest first, as tiles
  * (the profile's Media tab), by the same rules as `listByAuthor`. Reposts, live
  * announcements and replays are left out, and so is the author's failed video, which stays
- * on the Posts tab. A page can come back short while more follow. Public.
+ * on the Posts tab. A page can come back short while more follow, but only when it had read
+ * MEDIA_SCAN_MAX posts of any kind, never because of media the caller may not see. Public.
  */
 export const listMediaByAuthor = query({
   args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
@@ -356,7 +357,11 @@ export const listMediaByAuthor = query({
     if (!access.canViewContent) {
       return { page: [], isDone: true, continueCursor: args.paginationOpts.cursor ?? "" };
     }
-    // Filtered while paginating, so posts without media don't use up the page.
+    const isAuthor = viewerId === args.userId;
+    const { numItems, cursor, endCursor } = args.paginationOpts;
+    // Filtered while paginating, so posts without media don't use up the page, and so an
+    // empty page can't give away media the caller may not see: the same rules as
+    // `canViewPostWith`, which still checks each post below.
     const result = await ctx.db
       .query("posts")
       .withIndex("by_author_and_created", (q) => q.eq("authorId", args.userId))
@@ -364,16 +369,20 @@ export const listMediaByAuthor = query({
       .filter((q) =>
         q.and(
           q.or(q.eq(q.field("type"), "image"), q.eq(q.field("type"), "carousel"), q.eq(q.field("type"), "video")),
-          q.or(q.eq(q.field("status"), "published"), q.eq(q.field("status"), "processing")),
+          q.or(q.eq(q.field("status"), "published"), isAuthor && q.eq(q.field("status"), "processing")),
+          q.or(isAuthor, q.eq(q.field("visibility"), "public"), access.follows && q.eq(q.field("visibility"), "followers")),
           q.eq(q.field("repostOfId"), undefined),
           q.eq(q.field("deletedAt"), undefined),
         ),
       )
-      .paginate({ maximumRowsRead: MEDIA_SCAN_MAX, ...args.paginationOpts });
+      // Only these: the caller's own read limits would let them step through what is filtered out.
+      .paginate({ numItems, cursor, endCursor, maximumRowsRead: MEDIA_SCAN_MAX });
     const tiles = await Promise.all(
       result.page.map(async (post) => (canViewPostWith(access, viewerId, post) ? await toMediaTile(ctx, post, viewerId) : null)),
     );
-    return { ...result, page: tiles.filter((tile) => tile !== null) };
+    const page = tiles.filter((tile) => tile !== null);
+    // Where to split says something was read, so it is told only when the page must be split.
+    return result.pageStatus ? { ...result, page } : { page, isDone: result.isDone, continueCursor: result.continueCursor };
   },
 });
 

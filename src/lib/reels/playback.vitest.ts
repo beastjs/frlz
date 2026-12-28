@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { playReel, reelSound, setSound } from './playback'
+import { playReel, reelPreload, reelSound, setSound } from './playback'
 
 /** A video whose browser refuses some plays, noting each try and whether it had sound. */
 function video(refuse: (muted: boolean) => string | null) {
@@ -15,6 +15,19 @@ function video(refuse: (muted: boolean) => string | null) {
     },
   }
 }
+
+describe('reelPreload', () => {
+  test('loads the reel in view, and enough of its neighbours to start at once', () => {
+    expect(reelPreload({ active: true, saveData: false, asked: false })).toBe('auto')
+    expect(reelPreload({ active: false, saveData: false, asked: false })).toBe('metadata')
+  })
+
+  test('saving data, loads no video until they press play', () => {
+    expect(reelPreload({ active: true, saveData: true, asked: false })).toBe('none')
+    expect(reelPreload({ active: false, saveData: true, asked: false })).toBe('none')
+    expect(reelPreload({ active: true, saveData: true, asked: true })).toBe('auto')
+  })
+})
 
 describe('setSound', () => {
   test('sound on is never silent', () => {

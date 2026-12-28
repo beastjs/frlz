@@ -67,8 +67,17 @@ component PostList
 setup
   const items = usePostQueue()
   const [asking, setAsking] = useState<string | null>(null)
-  // A post that goes out while we ask closes the question by itself.
-  const asked = items.find((item) => item.key === asking && item.status !== 'posting')
+  // Gone while we ask (signed out): the question goes with it.
+  const asked = items.find((item) => item.key === asking)
+  // It waits for the answer, so what they are withdrawing can't go out meanwhile. One that
+  // is already being posted can't be called back, so there is nothing to ask.
+  const ask = (key: string) => {
+    if (postQueue.hold(key)) setAsking(key)
+  }
+  const keep = () => {
+    if (asking !== null) postQueue.resume(asking)
+    setAsking(null)
+  }
   const discard = () => {
     if (asking !== null) postQueue.discard(asking)
     setAsking(null)
@@ -76,5 +85,5 @@ setup
 
 fragment
   if items.length > 0
-    PostList(items={items} onCancel={setAsking})
-  ConfirmDialog(open={asked !== undefined} onOpenChange={(open) => { if (!open) setAsking(null) }} title='Discard this post?' description="It won't be posted, and what you wrote will be lost." confirmLabel='Discard' tone='danger' onConfirm={discard})
+    PostList(items={items} onCancel={ask})
+  ConfirmDialog(open={asked !== undefined} onOpenChange={(open) => { if (!open) keep() }} title='Discard this post?' description="It won't be posted, and what you wrote will be lost." confirmLabel='Discard' tone='danger' onConfirm={discard})

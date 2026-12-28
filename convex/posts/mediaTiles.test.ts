@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { setup, signUp, type Test, type TestAs } from "../test/helpers.testing";
+import { MEDIA_SCAN_MAX } from "./mediaTiles";
 import type { MediaTileView } from "./types";
 
 // Fake R2 credentials and image secret: signing is local HMAC work, nothing leaves the test.
@@ -126,5 +127,66 @@ describe("posts.listMediaByAuthor", () => {
     expect(ids(await tiles(fan.as, ana.userId))).toEqual([postId]);
     expect(await tiles(ben.as, ana.userId)).toEqual([]);
     expect(await tiles(t, ana.userId)).toEqual([]);
+  });
+
+  test("hidden media leaves no trace: the first page is empty and done, as for someone with none", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const stranger = await signUp(t, "stranger");
+    const fan = await signUp(t, "fan");
+    await follow(t, fan.userId, ana.userId);
+    for (let i = 0; i < 3; i++) await photoPost(ana.as, "private");
+    const followers = await photoPost(ana.as, "followers");
+    await photoPost(ana.as, "followers");
+    await t.run((ctx) => ctx.db.insert("posts", { authorId: ana.userId, type: "video", visibility: "public", status: "processing", createdAt: Date.now() }));
+    const first = (as: TestAs | Test) => as.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 1, cursor: null } });
+    expect(await first(t)).toMatchObject({ page: [], isDone: true });
+    expect(await first(stranger.as)).toMatchObject({ page: [], isDone: true });
+    // A follower's pages are full, and nothing says there is more than they may see.
+    const one = await first(fan.as);
+    expect(one).toMatchObject({ isDone: false });
+    expect(one.page).toHaveLength(1);
+    const two = await fan.as.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 2, cursor: one.continueCursor } });
+    expect(ids(two.page)).toEqual([followers.postId]);
+    expect(two.isDone).toBe(true);
+    // The author's own still has the lot, the processing video included.
+    expect(await tiles(ana.as, ana.userId, 1)).toHaveLength(6);
+  });
+
+  test("the caller can't set how much is read: a small limit would step through what they may not see", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    await photoPost(ana.as);
+    for (let i = 0; i < 2; i++) await photoPost(ana.as, "private");
+    for (const limit of [{ maximumRowsRead: 1 }, { maximumBytesRead: 1 }]) {
+      const first = await t.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 5, cursor: null, ...limit } });
+      expect(first.page).toHaveLength(1);
+      expect(first.isDone).toBe(true);
+    }
+  });
+
+  test("a mostly text profile past the scan limit: the page is cut short, and splits, without losing media", async () => {
+    const t = setup();
+    const ana = await signUp(t, "ana");
+    const { postId: oldest } = await photoPost(ana.as);
+    const texts = async (count: number) =>
+      await t.run(async (ctx) => {
+        const from = Date.now() + 1_000_000 + (await ctx.db.query("posts").collect()).length;
+        for (let i = 0; i < count; i++) {
+          await ctx.db.insert("posts", { authorId: ana.userId, type: "text", text: "t", visibility: "public", status: "published", createdAt: from + i });
+        }
+      });
+    await texts(MEDIA_SCAN_MAX + 10);
+    const list = (cursor: string | null, endCursor?: string) =>
+      t.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 24, cursor, endCursor } });
+    const first = await list(null);
+    expect(first).toMatchObject({ page: [], isDone: false, pageStatus: "SplitRequired" });
+    expect(ids((await list(first.continueCursor)).page)).toEqual([oldest]);
+    // Its two halves cover the same stretch.
+    const upper = await list(null, first.splitCursor!);
+    const lower = await list(first.splitCursor!, first.continueCursor);
+    expect([upper.page, lower.page]).toEqual([[], []]);
+    expect(upper.continueCursor).toBe(first.splitCursor);
+    expect(lower.continueCursor).toBe(first.continueCursor);
   });
 });

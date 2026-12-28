@@ -238,4 +238,118 @@ describe('PaginatedQueryStore', () => {
     expect(fake.live()).toHaveLength(1)
     expect(store.getSnapshot()).toMatchObject({ results: [], status: 'loading' })
   })
+
+  /** An answer that asks to be split in two at `splitCursor`. */
+  const split = (items: number[], continueCursor: string, splitCursor: string, isDone = false): PageResult<number> => ({
+    ...page(items, continueCursor, isDone),
+    pageStatus: 'SplitRecommended',
+    splitCursor,
+  })
+  const ranges = (fake: ReturnType<typeof fakePages>) => fake.live().map((s) => [s.cursor, s.endCursor])
+
+  test('a page the server asks to split becomes two, its rows staying until both have answered', () => {
+    const { fake, store } = threePages()
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'mid'))
+    expect(ranges(fake)).toEqual([[null, 'c1'], ['c2', null], ['c1', 'mid'], ['mid', 'c2']])
+    expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 5, 6])
+    fake.at('c1').onResult(page([3], 'mid'))
+    expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 5, 6])
+    fake.at('mid').onResult(page([4, 5], 'c2'))
+    expect(store.getSnapshot()).toMatchObject({ results: [1, 2, 3, 4, 5, 6], status: 'canLoadMore' })
+    // Both halves are ordinary live pages from here.
+    fake.at('mid').onResult(page([4, 4.5, 5], 'c2'))
+    expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 4.5, 5, 6])
+  })
+
+  test('rows missing from a page that was too much to read come back once it is split', () => {
+    const { fake, store } = threePages()
+    // Pinned, so it claims its whole range, though it stopped before row 5.
+    fake.at('c1').onResult({ ...split([3, 4], 'c2', 'mid'), pageStatus: 'SplitRequired' })
+    fake.at('c1').onResult(page([3], 'mid'))
+    fake.at('mid').onResult(page([4, 5], 'c2'))
+    expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  test('a half can be split again', () => {
+    const { fake, store } = threePages()
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'mid'))
+    fake.at('c1').onResult(split([3, 4], 'mid', 'quarter'))
+    fake.at('mid').onResult(page([5], 'c2'))
+    fake.at('c1').onResult(page([3], 'quarter'))
+    fake.at('quarter').onResult(page([4], 'mid'))
+    expect(ranges(fake)).toEqual([[null, 'c1'], ['c2', null], ['mid', 'c2'], ['c1', 'quarter'], ['quarter', 'mid']])
+    expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  test('splitting the last page: more still loads after it, during the split or later', () => {
+    for (const early of [true, false]) {
+      const fake = fakePages()
+      const store = new PaginatedQueryStore(fake.watchPage, 2)
+      store.subscribe(() => {})
+      fake.at(null).onResult(split([1, 2], 'c1', 'mid'))
+      if (early) store.loadMore(2)
+      fake.at(null).onResult(page([1], 'mid'))
+      fake.at('mid').onResult(page([2], 'c1'))
+      if (!early) store.loadMore(2)
+      expect(store.getSnapshot()).toMatchObject({ results: [1, 2], status: 'loadingMore' })
+      fake.at('c1').onResult(page([3], 'c2', true))
+      expect(store.getSnapshot()).toMatchObject({ results: [1, 2, 3], status: 'exhausted' })
+      expect(ranges(fake)).toHaveLength(3)
+    }
+  })
+
+  test('a page without a place to split, or split at its own edge, is left whole', () => {
+    const { fake, store } = threePages()
+    fake.at('c1').onResult({ ...page([3, 4, 5], 'c2'), pageStatus: 'SplitRequired', splitCursor: null })
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'c2'))
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'c1'))
+    expect(fake.live()).toHaveLength(3)
+    expect(store.getSnapshot().results).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  test('an error in a half shows until that half answers', () => {
+    const { fake, store } = threePages()
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'mid'))
+    const error = new Error('half')
+    fake.at('mid').onError(error)
+    expect(store.getSnapshot().error).toBe(error)
+    fake.at('mid').onResult(page([4, 5], 'c2'))
+    expect(store.getSnapshot().error).toBeNull()
+  })
+
+  test('nothing is left running when a page is dropped, or everyone leaves, mid-split', () => {
+    const { fake } = threePages()
+    fake.at('c1').onResult(split([3, 4, 5], 'c2', 'mid'))
+    fake.at(null).onResult(page([1, 2], 'c1b'))
+    expect(ranges(fake)).toEqual([[null, 'c1b'], ['c1b', null]])
+
+    const other = fakePages()
+    const store = new PaginatedQueryStore(other.watchPage, 2)
+    const off = store.subscribe(() => {})
+    other.at(null).onResult(split([1, 2], 'c1', 'mid'))
+    off()
+    expect(other.live()).toHaveLength(0)
+  })
+
+  test('starting with several pages loads each in turn, at its own size', () => {
+    const fake = fakePages()
+    const store = new PaginatedQueryStore(fake.watchPage, 2, 3)
+    store.subscribe(() => {})
+    expect(ranges(fake)).toEqual([[null, null]])
+    fake.at(null).onResult(page([1, 2], 'c1'))
+    expect(store.getSnapshot()).toMatchObject({ results: [1, 2], status: 'loadingMore' })
+    fake.at('c1').onResult(page([3], 'c2'))
+    fake.at('c2').onResult(page([4, 5], 'c3'))
+    expect(fake.live().map((s) => s.numItems)).toEqual([2, 2, 2])
+    expect(store.getSnapshot()).toMatchObject({ results: [1, 2, 3, 4, 5], status: 'canLoadMore' })
+  })
+
+  test('starting with several pages stops at the end of a list that has shrunk', () => {
+    const fake = fakePages()
+    const store = new PaginatedQueryStore(fake.watchPage, 2, 3)
+    store.subscribe(() => {})
+    fake.at(null).onResult(page([1], 'c1', true))
+    expect(fake.live()).toHaveLength(1)
+    expect(store.getSnapshot()).toMatchObject({ results: [1], status: 'exhausted' })
+  })
 })

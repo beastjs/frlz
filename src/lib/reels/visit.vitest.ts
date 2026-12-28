@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Id } from '../../../convex/_generated/dataModel'
-import type { PostView } from '../../../convex/posts/types'
 import { forgetSignIn, noteSignIn, readVisit, saveVisit, startVisit } from './visit'
 
 const ana = 'ana' as Id<'users'>
 const ben = 'ben' as Id<'users'>
-const visit = (id: string) => ({ reels: [{ postId: id } as PostView], activeId: id as Id<'posts'> })
+const visit = (id: string) => ({ order: [id as Id<'posts'>], activeId: id as Id<'posts'> })
 
 test('Back finds the visit it left, and a later save replaces it', () => {
   expect(readVisit('e1', ana)).toBeNull()

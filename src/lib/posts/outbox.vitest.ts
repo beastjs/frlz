@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values'
 import { describe, expect, test } from 'vitest'
 import type { Id } from '../../../convex/_generated/dataModel'
-import type { SessionStatus } from '../auth/guard'
+import { createSession, type MeResult, type SessionState } from '../../stores/sessionCore'
 import { ERROR_MESSAGES } from '../errors'
 import { PutFailedError } from '../media/imageUpload'
 import { startMediaUpload, type MediaUpload } from './mediaUpload'
@@ -30,7 +30,7 @@ function setup() {
       createPreview: () => `blob:${++previews}`,
       releasePreview: (url) => released.push(url),
     })
-  const session: { status: SessionStatus; userId: string | null } = { status: 'ready', userId: 'ana' }
+  const session: { uid: string | null; userId: string | null } = { uid: 'uid-ana', userId: 'ana' }
   const created: CreatePostArgs[] = []
   const posted: [string, string][] = []
   const server = { answer: (): Promise<Id<'posts'>> => Promise.resolve(POST) }
@@ -43,6 +43,7 @@ function setup() {
     onPosted: (postId, type) => posted.push([postId, type]),
   })
   const draft = (uploads: MediaUpload[], change: Partial<OutboxDraft> = {}): OutboxDraft => ({
+    ownerUid: 'uid-ana',
     ownerId: 'ana',
     type: uploads[0]!.kind === 'video' ? 'video' : uploads.length > 1 ? 'carousel' : 'image',
     text: 'Hello',
@@ -171,7 +172,7 @@ describe('outbox', () => {
     outbox.add(draft([pick()]))
     sent[0]!.resolve(asset(1))
     await settle()
-    Object.assign(session, { status: 'signedOut', userId: null })
+    Object.assign(session, { uid: null, userId: null })
     outbox.sessionChanged()
     expect(items()).toEqual([])
     answer(POST)
@@ -190,7 +191,7 @@ describe('outbox', () => {
   })
 
   test("signing out, or another account, throws the posts away without telling the server", async () => {
-    for (const next of [{ status: 'signedOut', userId: null }, { status: 'ready', userId: 'ben' }] as const) {
+    for (const next of [{ uid: null, userId: null }, { uid: 'uid-ben', userId: 'ben' }] as const) {
       const { outbox, pick, draft, items, sent, session, created, cancelled } = setup()
       outbox.add(draft([pick('video')]))
       Object.assign(session, next)
@@ -207,16 +208,160 @@ describe('outbox', () => {
   test('uploads that finish while the session loads wait until the author is back', async () => {
     const { outbox, pick, draft, items, sent, session, created } = setup()
     outbox.add(draft([pick()]))
-    Object.assign(session, { status: 'loading', userId: null })
+    Object.assign(session, { userId: null })
     outbox.sessionChanged()
     sent[0]!.resolve(asset(1))
     await settle()
     expect(created).toEqual([])
     expect(items()).toHaveLength(1)
-    Object.assign(session, { status: 'ready', userId: 'ana' })
+    Object.assign(session, { userId: 'ana' })
     outbox.sessionChanged()
     await settle()
     expect(created).toHaveLength(1)
+  })
+
+  test('switching accounts throws the posts away before the next account is connected, however its sign-in ends', async () => {
+    const { outbox, pick, draft, items, sent, session, created, cancelled, released } = setup()
+    // The session as the app runs it, over a fake Firebase and Convex.
+    let uid = 'uid-ana'
+    let authChanged = () => {}
+    let answerMe = (_me: MeResult) => {}
+    let failMe = (_error: Error) => {}
+    const atConnect: number[] = []
+    const app = createSession({
+      subscribeToAuthState: (listener) => {
+        authChanged = listener
+        return () => {}
+      },
+      currentUid: () => uid,
+      connect: () => atConnect.push(outbox.store.getState().items.length),
+      disconnect: () => {},
+      ensureCurrent: async () => null,
+      watchMe: (onResult, onError) => {
+        answerMe = onResult
+        failMe = onError
+        return () => {}
+      },
+      signOut: async () => {},
+      onError: () => {},
+      log: () => {},
+    })
+    const states: SessionState['status'][] = []
+    app.store.subscribe(({ status, uid: owner, me }) => {
+      states.push(status)
+      Object.assign(session, { uid: owner, userId: me?.user._id ?? null })
+      outbox.sessionChanged()
+    })
+    app.start()
+    authChanged()
+    await settle()
+    answerMe({ user: { _id: 'ana' }, profile: {} } as unknown as MeResult)
+    outbox.add(draft([pick()]))
+    outbox.add(draft([pick('video')]))
+    sent[0]!.reject(new PutFailedError(0))
+    await settle()
+    const [failed] = items()
+    expect(items()).toMatchObject([{ status: 'failed' }, { status: 'uploading' }])
+
+    uid = 'uid-ben'
+    authChanged()
+    expect(states.at(-1)).toBe('loading')
+    expect(atConnect).toEqual([0, 0])
+    expect(items()).toEqual([])
+    expect(released).toEqual(['blob:1', 'blob:2'])
+    expect(sent[1]!.signal.aborted).toBe(true)
+    await settle()
+    failMe(new Error('offline'))
+    expect(states.at(-1)).toBe('error')
+    outbox.retry(failed!.key)
+    await settle()
+    expect(sent).toHaveLength(2)
+    expect(created).toEqual([])
+    expect(cancelled).toEqual([])
+  })
+
+  test("Retry never sends another account's files, even before the queue hears of the switch", async () => {
+    const { outbox, pick, draft, items, sent, session } = setup()
+    outbox.add(draft([pick()]))
+    sent[0]!.reject(new PutFailedError(0))
+    await settle()
+    Object.assign(session, { uid: 'uid-ben', userId: null })
+    outbox.retry(items()[0]!.key)
+    expect(sent).toHaveLength(1)
+  })
+
+  test('the same account loading again keeps its posts, failed ones too', async () => {
+    const { outbox, pick, draft, items, sent, session } = setup()
+    outbox.add(draft([pick()]))
+    sent[0]!.reject(new PutFailedError(0))
+    await settle()
+    Object.assign(session, { userId: null })
+    outbox.sessionChanged()
+    expect(items()).toMatchObject([{ status: 'failed' }])
+  })
+
+  test('while they are asked whether to discard it, a post waits; confirming never posts it', async () => {
+    const { outbox, pick, draft, items, sent, created, released } = setup()
+    outbox.add(draft([pick(), pick()]))
+    const { key } = items()[0]!
+    sent[0]!.resolve(asset(1))
+    await settle()
+    expect(outbox.hold(key)).toBe(true)
+    sent[1]!.resolve(asset(2))
+    await settle()
+    // Nor does anything else that would let it go.
+    outbox.sessionChanged()
+    await settle()
+    expect(created).toEqual([])
+    expect(items()).toMatchObject([{ status: 'uploading', progress: 1 }])
+    outbox.discard(key)
+    await settle()
+    expect(created).toEqual([])
+    expect(items()).toEqual([])
+    expect(released).toEqual(['blob:1', 'blob:2'])
+  })
+
+  test('keeping it after all posts it, once, as soon as its files are ready', async () => {
+    const { outbox, pick, draft, items, sent, created } = setup()
+    outbox.add(draft([pick()], { text: 'Ready' }))
+    outbox.add(draft([pick()], { text: 'Not yet' }))
+    const [ready, waiting] = items()
+    outbox.hold(ready!.key)
+    outbox.hold(waiting!.key)
+    sent[0]!.resolve(asset(1))
+    await settle()
+    outbox.resume(ready!.key)
+    outbox.resume(waiting!.key)
+    await settle()
+    expect(created).toMatchObject([{ text: 'Ready' }])
+    sent[1]!.resolve(asset(2))
+    await settle()
+    expect(created).toMatchObject([{ text: 'Ready' }, { text: 'Not yet' }])
+  })
+
+  test('a post that did not go out only waits for Retry, whatever they answer', async () => {
+    const { outbox, pick, draft, items, sent, created, server } = setup()
+    server.answer = () => Promise.reject(new ConvexError({ code: 'RATE_LIMITED' }))
+    outbox.add(draft([pick()]))
+    sent[0]!.resolve(asset(1))
+    await settle()
+    const { key } = items()[0]!
+    expect(outbox.hold(key)).toBe(true)
+    outbox.resume(key)
+    await settle()
+    expect(created).toHaveLength(1)
+    expect(items()).toMatchObject([{ status: 'failed' }])
+  })
+
+  test('there is nothing to ask once it is being posted, or gone', async () => {
+    const { outbox, pick, draft, items, sent, server } = setup()
+    server.answer = () => new Promise(() => {})
+    outbox.add(draft([pick()]))
+    const { key } = items()[0]!
+    sent[0]!.resolve(asset(1))
+    await settle()
+    expect(outbox.hold(key)).toBe(false)
+    expect(outbox.hold('gone')).toBe(false)
   })
 })
 

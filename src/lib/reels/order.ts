@@ -9,20 +9,42 @@ const LOAD_AHEAD = 4
 /** Share of a reel that must be on screen for it to be the one in view. */
 const ACTIVE_SHARE = 0.6
 
-/** `shown` in its order, with fresher copies swapped in, then the reels not shown yet, each once. */
-export function settle(shown: readonly PostView[], incoming: readonly PostView[]): PostView[] {
-  const reels = new Map(shown.map((reel) => [reel.postId, reel]))
+/** A reel's place in the visit. Its place stays; its post is there only while the live feed shows it to this viewer. */
+export interface ReelPlace {
+  postId: Id<'posts'>
+  post: PostView | null
+}
+
+/**
+ * `shown` in its order, then the reels not shown yet, each once. `live` is what the feed
+ * shows this viewer now. A reel it no longer has keeps its place and nothing else: its
+ * author may have deleted it or closed it to them, so `reels.get` decides (`allowedReel`).
+ */
+export function settle(shown: readonly ReelPlace[], live: readonly PostView[]): ReelPlace[] {
+  const reels = new Map(shown.map(({ postId }): [Id<'posts'>, ReelPlace] => [postId, { postId, post: null }]))
   // Setting a key that is already there keeps its place.
-  for (const reel of incoming) reels.set(reel.postId, reel)
+  for (const post of live) reels.set(post.postId, { postId: post.postId, post })
   return [...reels.values()]
+}
+
+/**
+ * What a reel may show now: the server's own answer about it (`reels.get`), else what the
+ * live feed has. Null when neither allows it: still asking, refused, or the asking failed.
+ */
+export function allowedReel(
+  fromFeed: PostView | null,
+  { value, error }: { value: PostView | null | undefined; error: Error | null },
+): PostView | null {
+  if (error !== null || value === undefined) return fromFeed
+  return value
 }
 
 /** The list once `postId` is gone. The reel in view, if it went, gives way to the next one, or the previous at the end. */
 export function without(
-  shown: readonly PostView[],
+  shown: readonly ReelPlace[],
   postId: Id<'posts'>,
   activeId: Id<'posts'> | null,
-): { reels: PostView[]; activeId: Id<'posts'> | null } {
+): { reels: ReelPlace[]; activeId: Id<'posts'> | null } {
   const index = shown.findIndex((reel) => reel.postId === postId)
   const reels = shown.filter((reel) => reel.postId !== postId)
   if (postId !== activeId) return { reels, activeId }

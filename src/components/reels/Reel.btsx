@@ -1,11 +1,10 @@
 module
   import type { Id } from '@@/convex/_generated/dataModel'
-  import type { PostView } from '@@/convex/posts/types'
-  import type { ReelDistance } from '@/lib/reels/order'
+  import type { ReelDistance, ReelPlace } from '@/lib/reels/order'
   import type { ReelControls } from '@/lib/reels/playback'
 
   export interface ReelProps {
-    reel: PostView
+    reel: ReelPlace
     distance: ReelDistance
     /** It is no longer in Reels for this viewer. */
     onGone: (postId: Id<'posts'>) => void
@@ -19,35 +18,50 @@ module
   /** What holds the video and what is over it. Always dark, in either theme. */
   export const REEL_FRAME_CLASS = 'dark absolute inset-0 overflow-hidden text-foreground [container-type:size] md:rounded-2xl'
 
-import { useEffect, useEffectEvent } from 'octane'
+import { useEffect, useEffectEvent, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
+import Button from '@/components/ui/Button.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
 import { useQueryState } from '@/lib/convex/hooks'
+import Icon from '@/lib/icons/Icon.btsx'
+import { allowedReel } from '@/lib/reels/order'
 import ReelActions from './ReelActions.btsx'
 import ReelCaption from './ReelCaption.btsx'
 import ReelPlayer from './ReelPlayer.btsx'
 
 // One reel, as tall as the stage. Near the one in view it follows its post, so it shows
 // the latest and leaves when the post does; further away it is only its place in the list.
+// One that came back with the visit shows nothing of its post until the server allows it.
 props { reel, distance, onGone, onControls }: ReelProps
 
 setup
   const near = distance !== 'far'
-  const { value: latest } = useQueryState(api.reels.get, near ? { postId: reel.postId } : 'skip')
-  const post = latest ?? reel
+  // Counted up by Retry, to ask again.
+  const [attempt, setAttempt] = useState(0)
+  const answer = useQueryState(api.reels.get, near ? { postId: reel.postId } : 'skip', attempt)
+  const post = allowedReel(reel.post, answer)
   const gone = useEffectEvent(() => onGone(reel.postId))
 
   useEffect(() => {
-    if (latest === null) gone()
-  }, [latest])
+    if (answer.value === null) gone()
+  }, [answer.value])
 
-article(aria-label={`Video by @${post.author.username}`} inert={distance !== 'active'} className={['snap-start snap-always', REEL_PLACE_CLASS]})
+article(aria-label={post === null ? 'Video' : `Video by @${post.author.username}`} inert={distance !== 'active'} className={['snap-start snap-always', REEL_PLACE_CLASS]})
   div(className={REEL_BOX_CLASS})
     div(className={[REEL_FRAME_CLASS, 'bg-black']})
-      if near
+      if near && post !== null
         fragment
           ReelPlayer(post={post} active={distance === 'active'} onControls={onControls})
           // Behind the actions, where they are over the video.
           div(aria-hidden={true} className='pointer-events-none absolute right-0 bottom-0 h-100 w-28 bg-[linear-gradient(to_left,rgb(0_0_0/0.58)_45%,transparent)] [mask-image:linear-gradient(to_top,black_72%,transparent)] md:hidden')
           ReelCaption(post={post} active={distance === 'active'})
-    if near
+      elseif near && answer.error !== null
+        div(role='alert' className='absolute inset-0 flex flex-col items-center justify-center gap-3 p-8 text-center text-sm text-white')
+          Icon(name='circle-alert' size={24})
+          p This reel didn't load
+          Button(variant='secondary' className='h-11' onClick={() => setAttempt((count) => count + 1)}) Retry
+      elseif distance === 'active'
+        div(className='absolute inset-0 grid place-items-center text-white/90 opacity-100 transition-opacity delay-500 duration-200 ease-out starting:opacity-0')
+          Spinner(size={24} label='Loading video')
+    if near && post !== null
       ReelActions(post={post} active={distance === 'active'})

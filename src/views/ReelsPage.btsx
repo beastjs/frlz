@@ -1,11 +1,11 @@
 module
   import type { Id } from '@@/convex/_generated/dataModel'
-  import type { ReelsVisit } from '@/lib/reels/visit'
+  import type { ReelPlace } from '@/lib/reels/order'
 
   const PAGE_SIZE = 12
 
   /** `gone`: reels that left while being watched, so a feed that hasn't caught up can't bring them back. */
-  type Visit = ReelsVisit & { gone: ReadonlySet<Id<'posts'>> }
+  type Visit = { reels: ReelPlace[]; activeId: Id<'posts'> | null; gone: ReadonlySet<Id<'posts'>> }
 
 import { useEffect, useEffectEvent, useLinkedState, useMemo, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
@@ -41,7 +41,11 @@ component ReelsFeed
       return returning.value ? [returning.value, ...feed.results] : feed.results
     }, [asking, returning.value, feed.results])
     const [visit, setVisit] = useLinkedState(incoming, (results, previous?: { value: Visit }): Visit => {
-      const { reels, activeId, gone } = previous?.value ?? { ...(start.visit ?? { reels: [], activeId: null }), gone: new Set() }
+      const { reels, activeId, gone } = previous?.value ?? {
+        reels: (start.visit?.order ?? []).map((postId) => ({ postId, post: null })),
+        activeId: start.visit?.activeId ?? null,
+        gone: new Set(),
+      }
       const next = settle(reels, results.filter((reel) => !gone.has(reel.postId)))
       return { reels: next, activeId: activeId ?? next[0]?.postId ?? null, gone }
     })
@@ -49,7 +53,7 @@ component ReelsFeed
     const view = asking ? 'loading' : listView(feed.status, reels.length)
 
     useEffect(() => {
-      if (reels.length > 0) saveVisit(entry, viewerId, { reels, activeId })
+      if (reels.length > 0) saveVisit(entry, viewerId, { order: reels.map((reel) => reel.postId), activeId })
     }, [reels, activeId])
 
     // `feed` changes with every page, one that adds nothing included.

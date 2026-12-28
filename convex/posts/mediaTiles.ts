@@ -8,8 +8,9 @@ import { mediaFor } from "./view";
 
 /**
  * How many of an author's posts one page may read while it looks for media, so a profile
- * of mostly text can't run into the query's limits. A page cut short here just comes back
- * with fewer tiles, and the next one carries on.
+ * of mostly text can't run into the query's limits. A page cut short here comes back with
+ * fewer tiles, and the next one carries on; Convex also asks for it to be split in two,
+ * which the client does (src/lib/convex/paginated.ts).
  */
 export const MEDIA_SCAN_MAX = 1_000;
 

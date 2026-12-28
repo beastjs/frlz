@@ -10,7 +10,7 @@ Approved in chat on 2026-12-28.
 - A **status card** on every page shows each post on its way: progress and Cancel. It sits above the bottom nav on phones and in a corner on desktop.
 - When the last upload finishes, the post is created with the text and audience chosen when Post was pressed. A toast says "Posted" (or "Posted. Your video is processing.") with a **View** link. Nobody is moved to the post.
 - If an upload or the post fails, the card stays with the reason, **Retry** and **Discard**. The text and files are kept until then.
-- **Cancel** asks before throwing the post away.
+- **Cancel** asks before throwing the post away. The post waits for the answer: its files carry on uploading, but it isn't posted meanwhile.
 - New posts can be written, and posted, while others upload.
 - The browser warns before the tab is closed or reloaded while a post is on its way.
 - Signing out or switching accounts stops the uploads and discards the posts, as it does the composer's draft. A post never goes out from another account.

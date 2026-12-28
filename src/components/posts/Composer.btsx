@@ -65,7 +65,7 @@ props { open, onOpenChange }: ComposerProps
 
 setup
   const { path } = useRoute()
-  const { status, me } = useSession()
+  const { status, uid, me } = useSession()
   const profile = me?.profile ?? null
   const userId = me?.user._id ?? null
   const [text, setText] = useState('')
@@ -184,19 +184,20 @@ setup
     if (open) inlineVideoPlayback.pauseAll()
   }, [open])
 
-  // Another account, or nobody: the draft (text, images, uploads, audience) goes, and
-  // an open dialog closes. The first account to appear just takes the empty draft over.
+  // Another account, or nobody: the draft (text, images, uploads, audience) goes at once,
+  // without waiting for the new account to load, and an open dialog closes. The first
+  // account to appear just takes the empty draft over.
   useEffect(() => {
-    if (!draftNeedsReset(draftOwner.current, userId, status)) return
+    if (!draftNeedsReset(draftOwner.current, uid)) return
     const previous = draftOwner.current
-    draftOwner.current = userId
+    draftOwner.current = uid
     if (previous === null) return
     // Signed out or someone else now: the server wouldn't take the cancel from them.
     for (const upload of getUploads()) upload.stop({ tellServer: false })
     clear()
     setVisibility('public')
     onOpenChange(false)
-  }, [userId, status])
+  }, [uid])
 
   const pick = () => {
     if (!full && video === null) fileInputRef.current?.click()
@@ -239,7 +240,7 @@ setup
       return
     }
     const trimmed = text.trim()
-    if (summary.uploading && userId !== null) {
+    if (summary.uploading && uid !== null && userId !== null) {
       // The server would refuse this only once the upload is done; say so while the text
       // can still be changed.
       if (looksLikeSpam(trimmed, [])) {
@@ -247,7 +248,7 @@ setup
         shake(formRef.current)
         return
       }
-      postQueue.add({ ownerId: userId, type: summary.type, text: trimmed, visibility, uploads })
+      postQueue.add({ ownerUid: uid, ownerId: userId, type: summary.type, text: trimmed, visibility, uploads })
       clear()
       onOpenChange(false)
       return

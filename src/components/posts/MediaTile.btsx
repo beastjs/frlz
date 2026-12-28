@@ -14,6 +14,7 @@ import { useEffect, useLinkedState, useRef, useState } from 'octane'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import Icon from '@/lib/icons/Icon.btsx'
+import { watchInView } from '@/lib/inView'
 import { useVideoPlaybackTokens } from '@/lib/live/usePlaybackTokens'
 import { TOKEN_ROOT_MARGIN } from '@/lib/posts/inlineVideo'
 import { mediaTileLabel, videoLength, videoStillUrl } from '@/lib/posts/mediaTile'
@@ -21,7 +22,7 @@ import { postPath } from '@/lib/posts/paths'
 
 // One square on the profile's Media tab, linking to its post. A video has no stored image:
 // near the viewport the tile asks for playback tokens, which check access again, and shows
-// a frame with the thumbnail one. It asks once: the address is kept, never refreshed.
+// a frame with the thumbnail one. Once it has the address it keeps it, and never asks again.
 props { tile }: MediaTileProps
 
 setup
@@ -36,24 +37,11 @@ setup
   // Nothing to wait for: no address, or one that didn't load.
   const missing = status === 'failed' || (tile.type === 'video' ? tokens.error !== null : url === null)
 
+  // Away from the viewport it stops asking, so a request that keeps failing isn't retried there.
   useEffect(() => {
-    const element = boxRef.current
-    if (element === null || !playable) return
-    if (typeof IntersectionObserver === 'undefined') {
-      setNear(true)
-      return
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return
-        setNear(true)
-        observer.disconnect()
-      },
-      { rootMargin: TOKEN_ROOT_MARGIN },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [playable])
+    if (boxRef.current === null || !playable || still !== null) return
+    return watchInView(boxRef.current, TOKEN_ROOT_MARGIN, setNear)
+  }, [playable, still === null])
 
   useEffect(() => {
     if (tokens.value !== null) setStill(videoStillUrl(tokens.value))

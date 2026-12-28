@@ -66,11 +66,12 @@ export function useQuery<Q extends FunctionReference<'query'>>(
 /**
  * `useQuery` for a page that handles a failure itself: the error is returned, not
  * thrown (`value` keeps the last good result). For checks that are optional, such as
- * a live username availability hint.
+ * a live username availability hint. Another `attempt` asks the server again.
  */
 export function useQueryState<Q extends FunctionReference<'query'>>(
   query: Q,
   args: FunctionArgs<Q> | 'skip',
+  attempt = 0,
 ): { value: FunctionReturnType<Q> | undefined; error: Error | null } {
   const key = args === 'skip' ? 'skip' : queryKey(query, args)
   const watch = useMemo((): QueryWatch<FunctionReturnType<Q>> => {
@@ -80,7 +81,7 @@ export function useQueryState<Q extends FunctionReference<'query'>>(
       cachedResult(query, args),
     )
     // `key` captures query + args by value; new object literals each render do not resubscribe.
-  }, [key])
+  }, [key, attempt])
   return useSyncExternalStore(watch.subscribe, watch.getSnapshot)
 }
 
@@ -91,21 +92,21 @@ const SKIPPED_PAGES = new PaginatedQueryStore<never>(() => () => {}, 0)
  * Every loaded page stays live (its own subscription, keyed by cursor, pinned at its end
  * cursor once a later page exists) and results concatenate in order. Status: `loading`
  * (first page) → `canLoadMore` ⇄ `loadingMore` → `exhausted`. Pass `'skip'` to not
- * subscribe. A failing page's error is thrown during render until that page answers again.
+ * subscribe. `initialPages` starts with that many pages, for a list returned to. A failing page's error is thrown during render until that page answers again.
  */
 export function usePaginatedQuery<Q extends PaginatedQueryReference>(
   query: Q,
   args: PaginatedQueryArgs<Q> | 'skip',
-  opts: { initialNumItems: number },
+  opts: { initialNumItems: number; initialPages?: number },
 ): UsePaginatedQueryResult<PaginatedQueryItem<Q>> {
-  const key = args === 'skip' ? 'skip' : `${queryKey(query, args as Record<string, Value>)}:${opts.initialNumItems}`
+  const key = args === 'skip' ? 'skip' : `${queryKey(query, args as Record<string, Value>)}:${opts.initialNumItems}:${opts.initialPages ?? 1}`
   const store = useMemo((): PaginatedQueryStore<PaginatedQueryItem<Q>> => {
     if (args === 'skip') return SKIPPED_PAGES
     return new PaginatedQueryStore<PaginatedQueryItem<Q>>(({ cursor, numItems, endCursor }, onResult, onError) => {
       const paginationOpts = endCursor === null ? { cursor, numItems } : { cursor, numItems, endCursor }
       const pageArgs = { ...args, paginationOpts } as FunctionArgs<Q>
       return convex.onUpdate(query, pageArgs, (result) => onResult(result as FunctionReturnType<Q>), onError)
-    }, opts.initialNumItems)
+    }, opts.initialNumItems, opts.initialPages)
   }, [key])
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (snapshot.error !== null) throw snapshot.error

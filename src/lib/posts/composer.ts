@@ -167,13 +167,12 @@ export function postErrorMessage(error: unknown): string {
 }
 
 /**
- * Whether a Composer draft written by `owner` (a user id; null before anyone wrote one)
- * must be discarded now that the session shows `current` (null when signed out). A draft
- * belongs to the account that wrote it: on a shared device, the next account must never
- * see it, its image previews or its uploads. While the session is still loading or
- * failed, who is signed in isn't known yet, so nothing is discarded.
+ * Whether what `owner` wrote (a Firebase uid; null before anyone wrote anything) must be
+ * discarded now that `current` is signed in (null when nobody is). A draft belongs to the
+ * account that wrote it: on a shared device, the next account must never see it, its image
+ * previews or its uploads. The uid changes the moment someone else signs in, before their
+ * account loads (or fails to), and stays the same while one account loads again.
  */
-export function draftNeedsReset(owner: string | null, current: string | null, status: SessionStatus): boolean {
-  if (status === 'loading' || status === 'error') return false
+export function draftNeedsReset(owner: string | null, current: string | null): boolean {
   return owner !== current
 }

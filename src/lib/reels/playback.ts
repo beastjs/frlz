@@ -4,6 +4,15 @@ import { createStore } from 'zustand/vanilla'
 /** Whether the person wants sound. Off at each app load; once on, it stays on for the next reels. */
 export const reelSound = createStore<{ on: boolean }>()(() => ({ on: false }))
 
+/**
+ * How much of a reel's video to load ahead: the one in view all it can, a neighbour enough
+ * to start at once. Saving data, none of it until the person has pressed play.
+ */
+export function reelPreload({ active, saveData, asked }: { active: boolean; saveData: boolean; asked: boolean }): 'none' | 'metadata' | 'auto' {
+  if (saveData && !asked) return 'none'
+  return active ? 'auto' : 'metadata'
+}
+
 /** What the page can do with the reel in view: Space toggles it, the sound button mutes its video. */
 export interface ReelControls {
   /** Null until its player exists. */

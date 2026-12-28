@@ -29,7 +29,7 @@ import { loadMuxPlayer } from '@/lib/live/muxPlayer'
 import { usePlaybackTokensFor } from '@/lib/live/usePlaybackTokens'
 import { autoplayPrefs, canAutoplay, inlineVideoPlayback } from '@/lib/posts/inlineVideo'
 import { videoStillUrl } from '@/lib/posts/mediaTile'
-import { playReel, reelSound, setSound } from '@/lib/reels/playback'
+import { playReel, reelPreload, reelSound, setSound } from '@/lib/reels/playback'
 
 // A reel's video: the whole of it, over a dim, blurred still of itself. In view it plays
 // and loops, unless the person asked for less motion or data; a tap pauses and plays.
@@ -52,6 +52,8 @@ setup
   // Frames are moving; until they do, a reel that should play shows it is loading.
   const [moving, setMoving] = useState(false)
   const [failed, setFailed] = useState(false)
+  // They pressed play, on this visit to the reel.
+  const [asked, setAsked] = useState(false)
   const progress = useRef<HTMLDivElement | null>(null)
   // Whether it should be playing. Leaving the reel clears it, and so forgets a pause.
   const wanted = useRef(false)
@@ -82,6 +84,7 @@ setup
       return
     }
     wanted.current = true
+    setAsked(true)
     setResting(false)
     void start()
   })
@@ -104,6 +107,7 @@ setup
     if (wanted.current) inlineVideoPlayback.claim(turn)
     return () => {
       wanted.current = false
+      setAsked(false)
       inlineVideoPlayback.release(turn)
     }
   }, [active])
@@ -200,7 +204,7 @@ fragment
         ~ tokens={playback.tokens}
         ~ loop={true}
         ~ bare={true}
-        ~ preload={active ? 'auto' : autoplayPrefs().saveData ? 'none' : 'metadata'}
+        ~ preload={reelPreload({ active, saveData: autoplayPrefs().saveData, asked })}
         ~ onPlayer={(element) => setMedia(element as HTMLMediaElement | null)}
         ~ )
   if problem

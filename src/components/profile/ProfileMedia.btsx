@@ -18,7 +18,7 @@ module
   const HEADING_CLASS = 'px-4 pb-3 pt-4 text-sm font-semibold'
   const LOADING_CLASS = 'opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0'
 
-import { useEffect } from 'octane'
+import { useEffect, useEffectEvent, useRef, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
 import MediaTile from '@/components/posts/MediaTile.btsx'
 import SharedMediaTile from '@/components/posts/SharedMediaTile.btsx'
@@ -28,27 +28,59 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { usePaginatedQuery } from '@/lib/convex/hooks'
 import { listView } from '@/lib/listView'
+import { rememberSharedPages, sharedPages } from '@/lib/profile/sharedPages'
+import { currentEntry } from '@/lib/router'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// What others shared with you (postShares.listMedia, which answers for you alone), each
+// covered until you open it. Back returns to as many pages as were open.
+component SharedMedia
+  setup
+    // Read once: when the page goes, the browser is already on the next entry.
+    const [entry] = useState(currentEntry)
+    const [initialPages] = useState(() => sharedPages(entry))
+    const opened = useRef(initialPages)
+    const shared = usePaginatedQuery(api.postShares.listMedia, {}, { initialNumItems: SHARED_PAGE_SIZE, initialPages })
+    const hasShared = shared.results.length > 0
+    const view = listView(shared.status, shared.results.length)
+    const showMore = useEffectEvent(() => {
+      if (shared.status !== 'canLoadMore') return
+      rememberSharedPages(entry, ++opened.current)
+      shared.loadMore(SHARED_PAGE_SIZE)
+    })
+
+    // A page of shares without any media: keep looking.
+    useEffect(() => {
+      if (shared.status === 'canLoadMore' && !hasShared) showMore()
+    }, [shared.status, shared.loadMore, hasShared])
+  section(id='shared-media' aria-label='Shared with you' className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
+    if view === 'loading'
+      div(aria-busy={true} aria-label='Loading media shared with you' className={[GRID_CLASS, LOADING_CLASS]})
+        each tile in [0, 1, 2] key tile
+          div(className='aspect-square bg-surface-2 motion-safe:animate-pulse')
+    elseif view === 'empty'
+      p(className='px-4 pb-6 pt-4 text-center text-sm text-muted-foreground') Nothing shared with you right now.
+    else
+      fragment
+        ul(className={GRID_CLASS})
+          each tile in shared.results key tile.postId
+            li
+              SharedMediaTile(tile={tile})
+        if shared.status !== 'exhausted'
+          div(className='flex justify-center pt-3')
+            Button(variant='ghost' size='sm' pending={shared.status === 'loadingMore'} onClick={() => showMore()}) Show more
+    h2(className={HEADING_CLASS}) Your media
 
 // The profile's Media tab: the author's photo and video posts you may see
 // (posts.listMediaByAuthor), newest first, loading more as you scroll. On your own, the
-// "sshh" button shows and hides what others shared with you (postShares.listMedia, which
-// answers for you alone and isn't asked until then), each covered until you open it. A page
+// "sshh" button shows and hides what others shared with you, not asked for until then. A page
 // of either can come back short while more follow, so the empty states wait for the last page.
 props { userId, username, isSelf, showShared, onShowShared }: ProfileMediaProps
 
 setup
   const media = usePaginatedQuery(api.posts.listMediaByAuthor, { userId }, { initialNumItems: PAGE_SIZE })
-  const shared = usePaginatedQuery(api.postShares.listMedia, showShared ? {} : 'skip', { initialNumItems: SHARED_PAGE_SIZE })
   const sentinelRef = useLoadMoreOnScroll(media.status, media.loadMore, PAGE_SIZE)
   const view = listView(media.status, media.results.length)
-  const hasShared = shared.results.length > 0
-  const sharedView = listView(shared.status, shared.results.length)
-
-  // A page of shares without any media: keep looking.
-  useEffect(() => {
-    if (shared.status === 'canLoadMore' && !hasShared) shared.loadMore(SHARED_PAGE_SIZE)
-  }, [shared.status, shared.loadMore, hasShared])
 
 fragment
   if isSelf
@@ -65,23 +97,7 @@ fragment
         ~ )
         Icon(name='shh' className='size-8')
   if showShared
-    section(id='shared-media' aria-label='Shared with you' className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
-      if sharedView === 'loading'
-        div(aria-busy={true} aria-label='Loading media shared with you' className={[GRID_CLASS, LOADING_CLASS]})
-          each tile in [0, 1, 2] key tile
-            div(className='aspect-square bg-surface-2 motion-safe:animate-pulse')
-      elseif sharedView === 'empty'
-        p(className='px-4 pb-6 pt-4 text-center text-sm text-muted-foreground') Nothing shared with you right now.
-      else
-        fragment
-          ul(className={GRID_CLASS})
-            each tile in shared.results key tile.postId
-              li
-                SharedMediaTile(tile={tile})
-          if shared.status !== 'exhausted'
-            div(className='flex justify-center pt-3')
-              Button(variant='ghost' size='sm' pending={shared.status === 'loadingMore'} onClick={() => shared.loadMore(SHARED_PAGE_SIZE)}) Show more
-      h2(className={HEADING_CLASS}) Your media
+    SharedMedia
   if view === 'loading'
     div(aria-busy={true} aria-label='Loading media' className={[GRID_CLASS, LOADING_CLASS]})
       each tile in [0, 1, 2, 3, 4, 5, 6, 7, 8] key tile

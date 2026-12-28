@@ -11,8 +11,8 @@ import { postPath } from './paths'
 export const postQueue = createOutbox({
   create: (args) => convex.mutation(api.posts.create, args),
   session: () => {
-    const { status, me } = sessionStore.getState()
-    return { status, userId: me?.user._id ?? null }
+    const { uid, me } = sessionStore.getState()
+    return { uid, userId: me?.user._id ?? null }
   },
   onPosted: (postId, type) =>
     toast.success(type === 'video' ? 'Posted. Your video is processing.' : 'Posted', undefined, { label: 'View', href: postPath(postId) }),

@@ -54,7 +54,7 @@ export function startSession(): void {
   session.start()
 }
 
-/** `{ status, me }`, re-rendering on every change. */
+/** `{ status, uid, me }`, re-rendering on every change. */
 export function useSession(): SessionState {
   return useSyncExternalStore(sessionStore.subscribe, sessionStore.getState, sessionStore.getState)
 }

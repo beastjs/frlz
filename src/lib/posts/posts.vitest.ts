@@ -179,18 +179,12 @@ describe('postErrorMessage', () => {
 
 describe('draftNeedsReset', () => {
   test("a draft belongs to the account that wrote it: another account, or signing out, discards it", () => {
-    expect(draftNeedsReset('ana', 'ana', 'ready')).toBe(false)
-    expect(draftNeedsReset('ana', 'ben', 'ready')).toBe(true)
-    expect(draftNeedsReset('ana', null, 'signedOut')).toBe(true)
-    expect(draftNeedsReset('ana', 'ben', 'needsUsername')).toBe(true)
+    expect(draftNeedsReset('uid-ana', 'uid-ana')).toBe(false)
+    expect(draftNeedsReset('uid-ana', 'uid-ben')).toBe(true)
+    expect(draftNeedsReset('uid-ana', null)).toBe(true)
     // The first account to appear takes over the (empty) draft.
-    expect(draftNeedsReset(null, 'ana', 'ready')).toBe(true)
-    expect(draftNeedsReset(null, null, 'signedOut')).toBe(false)
-  })
-
-  test('while the session is still being worked out, nothing is discarded', () => {
-    expect(draftNeedsReset('ana', null, 'loading')).toBe(false)
-    expect(draftNeedsReset('ana', null, 'error')).toBe(false)
+    expect(draftNeedsReset(null, 'uid-ana')).toBe(true)
+    expect(draftNeedsReset(null, null)).toBe(false)
   })
 })
 

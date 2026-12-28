@@ -1,10 +1,10 @@
 module
   import type { Id } from '@@/convex/_generated/dataModel'
-  import type { PostView } from '@@/convex/posts/types'
+  import type { ReelPlace } from '@/lib/reels/order'
   import type { ReelControls } from '@/lib/reels/playback'
 
   export interface ReelStageProps {
-    reels: readonly PostView[]
+    reels: readonly ReelPlace[]
     activeId: Id<'posts'> | null
     /** Nothing more to load: the last reel is followed by "You're all caught up". */
     ended: boolean
@@ -39,7 +39,7 @@ setup
   const heading = useRef<number | null>(null)
   // The stage's height when the active reel was last put in place.
   const placedHeight = useRef(0)
-  const placed = useRef<{ reels: readonly PostView[]; activeId: Id<'posts'> | null; top: number } | null>(null)
+  const placed = useRef<{ reels: readonly ReelPlace[]; activeId: Id<'posts'> | null; top: number } | null>(null)
   // The reel that is leaving had the focus, so the next one takes it.
   const passFocus = useRef(false)
 

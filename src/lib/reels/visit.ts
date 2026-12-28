@@ -2,10 +2,10 @@
 // reel in the same order. In memory only: a reload starts afresh, but for the one reel a
 // person left to sign in.
 import type { Id } from '../../../convex/_generated/dataModel'
-import type { PostView } from '../../../convex/posts/types'
 
+/** Only which reels, never what they showed: by the time the person is back they may not be allowed to see them. */
 export interface ReelsVisit {
-  reels: PostView[]
+  order: Id<'posts'>[]
   activeId: Id<'posts'> | null
 }
 

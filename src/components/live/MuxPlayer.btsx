@@ -14,6 +14,8 @@ module
     /** How much media to load ahead (a video post's card: `none` until it is in view). */
     preload?: 'none' | 'metadata' | 'auto'
     onDownload?: () => Promise<VideoDownload>
+    /** The video alone, without the player's own controls or messages (a reel, which has its own). */
+    bare?: boolean
 
     /** The <mux-player> element once it exists, then null when it goes: for a caller that plays, pauses or mutes it. */
     onPlayer?: (element: HTMLElement | null) => void
@@ -30,7 +32,7 @@ import { bindPlayerDownload } from '@/lib/live/playerDownload'
 // playback ID). A new playback ID or stream type makes a fresh player; fresh tokens are
 // set on the running one, which then resumes where it was. Leaving the page (or losing access, which unmounts this)
 // removes it, so playback stops at once.
-props { playbackId, streamType, title, tokens, loop = false, preload, onPlayer, onDownload }: MuxPlayerProps
+props { playbackId, streamType, title, tokens, loop = false, preload, bare = false, onPlayer, onDownload }: MuxPlayerProps
 
 setup
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -43,7 +45,7 @@ setup
   // The latest props, read when the player is made and whenever tokens are refreshed.
   const apply = useEffectEvent((element: HTMLElement, holdAutoplay = false) => {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--live').trim()
-    const attrs = playerAttributes({ playbackId, streamType, title, accentColor: accent === '' ? null : accent, tokens, holdAutoplay, loop, preload, download: canDownload })
+    const attrs = playerAttributes({ playbackId, streamType, title, accentColor: accent === '' ? null : accent, tokens, holdAutoplay, loop, preload, download: canDownload, bare })
     for (const [name, value] of Object.entries(attrs)) {
       if (value === null) element.removeAttribute(name)
       else if (element.getAttribute(name) !== value) element.setAttribute(name, value)
@@ -104,7 +106,7 @@ setup
 
 div(className='relative size-full')
   div(ref={hostRef} className='size-full')
-  if failed
+  if failed && !bare
     div(className='absolute inset-0 grid place-items-center p-6 text-center')
       div(className='flex flex-col items-center gap-2 text-sm text-muted-foreground')
         Icon(name='circle-alert' size={20})

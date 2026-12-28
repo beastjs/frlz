@@ -16,6 +16,7 @@ import { guardBlocksPage, guardRedirect } from './lib/auth/guard'
 import { componentLoader } from './lib/componentLoader'
 import { CREATOR_ANALYTICS_PATH } from './lib/live/creatorPaths'
 import { MESSAGES_PATH } from './lib/messages/paths'
+import { REELS_PATH } from './lib/reels/paths'
 import { navigate, useRoute } from './lib/router'
 import { createRouteFocus } from './lib/routeFocus'
 import { usePageTitleOverride } from './lib/pageTitle'
@@ -47,6 +48,7 @@ setup
   const { status, me } = useSession()
   const username = me?.profile?.username ?? null
   const showMessages = route?.path === MESSAGES_PATH
+  const showReels = route?.path === REELS_PATH
   const blocked = guardBlocksPage(route, status)
   const desktopRail = useDesktopRail()
   const rightRail = showMessages && desktopRail && !blocked && status !== 'error' ? inbox : undefined
@@ -70,7 +72,7 @@ setup
     if (target !== null) navigate(target, { replace: true })
   }, [path, route, status, username])
 
-AppShell(wide={route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH} fitViewport={showMessages} rightRail={rightRail})
+AppShell(wide={showReels || route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_PATH} fitViewport={showMessages || showReels} immersive={showReels} rightRail={rightRail})
   if status === 'error'
     SessionError
   elseif blocked

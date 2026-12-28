@@ -5,6 +5,8 @@ module
   export interface CommentThreadProps {
     /** The post the thread is under (a repost's original). */
     post: PostView
+    /** In a dialog (a reel's comments): the heading serves as its title, and stays put while the comments scroll. */
+    dialog?: boolean
   }
 
   const PAGE_SIZE = 20
@@ -46,7 +48,7 @@ import CommentThreadEntry from './CommentThreadEntry.btsx'
 // comment shows at the top as soon as you send it. Signed out, the box is a way to sign
 // in. The server leaves out what you may not see (blocks either way, people you muted),
 // so a page can come back short: the empty state waits for the last page.
-props { post }: CommentThreadProps
+props { post, dialog = false }: CommentThreadProps
 
 setup
   const { status, me } = useSession()
@@ -77,11 +79,11 @@ setup
     if (window.location.hash === '#comments') sectionRef.current?.scrollIntoView({ block: 'start' })
   }, [])
 
-section#comments(ref={sectionRef} aria-labelledby='comments-heading' className='scroll-mt-16 border-t border-border')
-  div(className='flex items-center gap-2 p-4')
-    h2#comments-heading(className='grid min-w-0 flex-1 grid-cols-1 items-center text-[13px]')
+section#comments(ref={sectionRef} aria-labelledby='comments-heading' className={dialog ? undefined : 'scroll-mt-16 border-t border-border'})
+  div(className={['flex items-center gap-2', dialog ? 'sticky top-0 z-10 h-14 bg-background pr-13 pl-4' : 'p-4']})
+    h2#comments-heading(className={['grid min-w-0 flex-1 grid-cols-1 items-center', dialog ? 'text-[15px] font-semibold tracking-tight' : 'text-[13px]']})
       span(className={HEADING_LABEL_CLASS} aria-hidden={replying})
-        | Replies
+        | #{dialog ? 'Comments' : 'Replies'}
         if count > 0
           span(className='ml-1.75 font-normal tabular-nums text-muted-foreground') #{countLabel(count)}
       span(className={HEADING_LABEL_CLASS} aria-hidden={!replying})

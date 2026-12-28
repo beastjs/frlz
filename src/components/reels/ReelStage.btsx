@@ -1,0 +1,206 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+  import type { PostView } from '@@/convex/posts/types'
+  import type { ReelControls } from '@/lib/reels/playback'
+
+  export interface ReelStageProps {
+    reels: readonly PostView[]
+    activeId: Id<'posts'> | null
+    /** Nothing more to load: the last reel is followed by "You're all caught up". */
+    ended: boolean
+    onActive: (postId: Id<'posts'>) => void
+    onGone: (postId: Id<'posts'>) => void
+  }
+
+  /** A turn of the wheel has ended after this long without another. */
+  const WHEEL_REST_MS = 150
+
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import { autoplayPrefs } from '@/lib/posts/inlineVideo'
+import { keyPlace, reelKey } from '@/lib/reels/keys'
+import { reelAt, reelDistance } from '@/lib/reels/order'
+import { reelSound, setSound } from '@/lib/reels/playback'
+import { wheelMove } from '@/lib/reels/wheel'
+import Reel, { REEL_BOX_CLASS, REEL_FRAME_CLASS, REEL_PLACE_CLASS } from './Reel.btsx'
+
+// The reels in their own scroller, one to a screen. The browser settles each swipe on a
+// reel; this keeps track of which one is in view, moves with the arrow keys, and holds it
+// in place when the list or the stage changes size.
+props { reels, activeId, ended, onActive, onGone }: ReelStageProps
+
+setup
+  const scroller = useRef<HTMLDivElement | null>(null)
+  const [pastLast, setPastLast] = useState(false)
+  const [controls, setControls] = useState<ReelControls | null>(null)
+  const atEnd = ended && pastLast
+  const activeIndex = atEnd ? reels.length : Math.max(0, reels.findIndex((reel) => reel.postId === activeId))
+  // Where a key press is scrolling to, until it gets there.
+  const heading = useRef<number | null>(null)
+  // The stage's height when the active reel was last put in place.
+  const placedHeight = useRef(0)
+  const placed = useRef<{ reels: readonly PostView[]; activeId: Id<'posts'> | null; top: number } | null>(null)
+  // The reel that is leaving had the focus, so the next one takes it.
+  const passFocus = useRef(false)
+
+  const slideTop = (index: number) => (scroller.current?.children[index] as HTMLElement | undefined)?.offsetTop ?? 0
+  const hold = useEffectEvent(() => {
+    heading.current = null
+    const top = slideTop(activeIndex)
+    if (placed.current !== null) placed.current.top = top
+    scroller.current?.scrollTo({ top, behavior: 'instant' })
+  })
+  // Its comments count as part of it, though the dialog is elsewhere in the page.
+  const notingFocus = () => {
+    const focused = document.activeElement
+    passFocus.current = focused !== null && (scroller.current?.contains(focused) === true || focused.closest('[data-reel-comments]') !== null)
+  }
+
+  const track = useEffectEvent(() => {
+    const element = scroller.current
+    // Right after a resize the position is still the old height's; the observer puts it right.
+    if (element === null || element.clientHeight !== placedHeight.current) return
+    const index = reelAt(element.scrollTop, element.clientHeight)
+    if (index === null || (heading.current !== null && index !== heading.current)) return
+    heading.current = null
+    notingFocus()
+    setPastLast(index >= reels.length)
+    if (index === activeIndex) {
+      passFocus.current = false
+      return
+    }
+    const reel = reels[index]
+    if (reel !== undefined) onActive(reel.postId)
+  })
+
+  const move = (by: 1 | -1) => {
+    const from = heading.current ?? activeIndex
+    const last = ended ? reels.length : reels.length - 1
+    const to = Math.min(last, Math.max(0, from + by))
+    if (to === from) return
+    heading.current = to
+    scroller.current?.scrollTo({ top: slideTop(to), behavior: autoplayPrefs().reducedMotion ? 'instant' : 'smooth' })
+  }
+
+  const wheel = useRef<{ from: number; distance: number; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const endWheel = () => {
+    if (wheel.current !== null) clearTimeout(wheel.current.timer)
+    wheel.current = null
+  }
+
+  const press = useEffectEvent((event: KeyboardEvent) => {
+    const action = reelKey(event, keyPlace(event.target))
+    if (action === null) return
+    event.preventDefault()
+    if (action === 'toggle') {
+      if (!event.repeat) controls?.toggle()
+      return
+    }
+    endWheel()
+    // Held down, a key moves one reel at a time.
+    if (event.repeat && heading.current !== null) return
+    move(action === 'next' ? 1 : -1)
+  })
+
+  const letGo = useEffectEvent(() => {
+    heading.current = null
+    track()
+  })
+
+  const wheelRests = useEffectEvent(() => {
+    const by = wheel.current === null ? null : wheelMove(wheel.current, activeIndex)
+    wheel.current = null
+    if (by !== null) move(by)
+  })
+  const turnWheel = useEffectEvent((event: WheelEvent) => {
+    if (event.ctrlKey) return
+    letGo()
+    const turn = wheel.current
+    endWheel()
+    wheel.current = {
+      from: turn?.from ?? activeIndex,
+      // Firefox counts a mouse wheel in lines.
+      distance: (turn?.distance ?? 0) + event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 40),
+      timer: setTimeout(() => wheelRests(), WHEEL_REST_MS),
+    }
+  })
+
+  useEffect(() => {
+    const element = scroller.current
+    if (element === null) return
+    const listeners = new AbortController()
+    const { signal } = listeners
+    window.addEventListener('keydown', (event) => press(event), { signal })
+    element.addEventListener('scroll', () => track(), { signal, passive: true })
+    // A finger or the wheel takes over from a key press.
+    for (const type of ['scrollend', 'touchstart', 'pointerdown']) element.addEventListener(type, () => letGo(), { signal, passive: true })
+    element.addEventListener('wheel', (event) => turnWheel(event), { signal, passive: true })
+    return () => {
+      listeners.abort()
+      endWheel()
+    }
+  }, [])
+
+  // The upload card, a rotation and the browser's own bars all change the height.
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element === null) return
+    const observer = new ResizeObserver(() => {
+      placedHeight.current = element.clientHeight
+      hold()
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // Only when the change moved the reel in view: more reels after it mustn't cut a swipe short.
+  useLayoutEffect(() => {
+    const top = slideTop(activeIndex)
+    const before = placed.current
+    placed.current = { reels, activeId, top }
+    if (before === null || (before.reels !== reels && (before.top !== top || before.activeId !== activeId))) hold()
+  }, [reels, activeId, activeIndex])
+
+  useLayoutEffect(() => {
+    if (!passFocus.current) return
+    passFocus.current = false
+    scroller.current?.children[activeIndex]?.querySelector('button')?.focus({ preventScroll: true })
+  }, [activeId, activeIndex])
+
+  // What is really heard: a browser that refused sound leaves the video muted.
+  const media = controls?.media ?? null
+  const watchSound = useCallback((changed: () => void) => {
+    const stop = reelSound.subscribe(changed)
+    media?.addEventListener('volumechange', changed)
+    return () => {
+      stop()
+      media?.removeEventListener('volumechange', changed)
+    }
+  }, [media])
+  const muted = useSyncExternalStore(watchSound, () => media?.muted ?? !reelSound.getState().on)
+  const toggleSound = () => {
+    reelSound.setState({ on: muted })
+    if (media !== null) setSound(media, muted)
+  }
+
+div(className='relative min-h-0 flex-1 max-md:bg-black')
+  if !atEnd
+    // Before the reels, so it comes first with the keyboard, as it does to the eye.
+    div(className={['pointer-events-none absolute inset-0 z-10', REEL_PLACE_CLASS]})
+      div(className={REEL_BOX_CLASS})
+        div(className={REEL_FRAME_CLASS})
+          div(className='absolute inset-x-0 top-0 h-28 bg-linear-to-b from-black/45 to-transparent')
+          button(
+            ~ type='button'
+            ~ onClick={toggleSound}
+            ~ aria-label={muted ? 'Turn on sound' : 'Turn off sound'}
+            ~ className='pointer-events-auto absolute right-1.5 top-[calc(env(safe-area-inset-top)+2px)] grid size-11 place-items-center rounded-full text-white outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white active:scale-[0.94] motion-reduce:active:scale-100 md:right-2 md:top-2'
+            ~ )
+            Icon(name={muted ? 'volume-x' : 'volume-2'} size={22} className='drop-shadow-[0_1px_3px_rgb(0_0_0/0.5)]')
+  // With nothing in it to focus (at the end), the browser would make the scroller a tab stop.
+  div(ref={scroller} tabIndex={-1} className='relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:none]')
+    each reel, index in reels key reel.postId
+      Reel(reel={reel} distance={reelDistance(index, activeIndex)} onGone={(postId) => { if (index === activeIndex) notingFocus(); onGone(postId) }} onControls={setControls})
+    if ended
+      div(className='grid h-full snap-start snap-always place-items-center px-6 text-center text-sm font-medium max-md:text-white')
+        p You're all caught up

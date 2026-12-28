@@ -227,6 +227,17 @@ async function feedPostIds(as: TestAs): Promise<Id<"posts">[]> {
   return page.page.map((post) => post.postId);
 }
 
+async function reelIds(t: Test): Promise<Id<"posts">[]> {
+  const page = await t.query(api.reels.feed, { paginationOpts: { numItems: 50, cursor: null } });
+  return page.page.map((post) => post.postId);
+}
+
+/** What the processor recorded for one delivered event. */
+async function outcomeOf(t: Test, eventId: string) {
+  const rows = await t.run((ctx) => ctx.db.query("webhook_events").collect());
+  return rows.find((row) => row.eventId === eventId)?.outcome;
+}
+
 async function feedRows(t: Test, userId: Id<"users">): Promise<Id<"posts">[]> {
   const rows = await t.run((ctx) =>
     ctx.db
@@ -560,6 +571,38 @@ describe("video posts", () => {
     // One more published post makes 2, so nothing was counted twice (or below zero).
     await ana.as.mutation(api.posts.create, { type: "text", text: "hello", visibility: "public" });
     expect(await ana.as.query(api.posts.count, { userId: ana.userId })).toBe(2);
+  });
+
+  test("a repeated asset.ready that completes the length and shape puts the video in Reels", async () => {
+    const t = setup();
+    const { ana } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    const complete = assetEvent("ready", assetId, { uploadId });
+    const { duration: _duration, aspect_ratio: _ratio, tracks: _tracks, ...unmeasured } = complete.data;
+    await deliver(t, { ...complete, id: `evt-${++seq}`, data: unmeasured });
+    expect((await postRow(t, postId)).status).toBe("published");
+    expect(await reelIds(t)).toEqual([]);
+
+    await deliver(t, complete);
+    expect(await reelIds(t)).toEqual([postId]);
+    expect(await outcomeOf(t, complete.id)).toBe("no_change");
+  });
+
+  test.each([
+    ["too long", { duration: 120 }],
+    ["landscape", { aspectRatio: "16:9" }],
+  ])("a repeated asset.ready that is %s takes the video out of Reels", async (_, change) => {
+    const t = setup();
+    const { ana } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    await muxFinishes(t, assetId, uploadId);
+    expect(await reelIds(t)).toEqual([postId]);
+
+    const again = assetEvent("ready", assetId, { uploadId, ...change });
+    await deliver(t, again);
+    expect(await reelIds(t)).toEqual([]);
+    expect(await outcomeOf(t, again.id)).toBe("no_change");
+    expect((await postRow(t, postId)).status).toBe("published");
   });
 
   test("a deleted processing post is never published", async () => {

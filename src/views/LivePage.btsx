@@ -4,6 +4,7 @@ module
 import { api } from '@@/convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
+import ReelsSwitch from '@/components/reels/ReelsSwitch.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
@@ -15,9 +16,9 @@ import { listView } from '@/lib/listView'
 import { categoryPath } from '@/lib/live/categories'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 
-// /live — what's live right now (live.listLive): public broadcasts on air, most watched
-// first, leaving out creators you can't see. Live, so a stream that starts or ends
-// appears or leaves without a reload. One column on a phone, two from `sm`.
+// /live — Reels' second section: what's live right now (live.listLive). Public broadcasts
+// on air, most watched first, leaving out creators you can't see. Live, so a stream that
+// starts or ends appears or leaves without a reload. One column on a phone, two from `sm`.
 setup
   const { value: categories, error: categoriesError } = useQueryState(api.categories.list, {})
   const streams = usePaginatedQuery(api.live.listLive, {}, { initialNumItems: PAGE_SIZE })
@@ -25,6 +26,7 @@ setup
   const view = listView(streams.status, streams.results.length)
   const now = useNow()
 
+ReelsSwitch(active='live')
 PageHeader(title='Live')
 if categories === undefined && categoriesError !== null
   p(role='status' className='border-b border-border px-4 py-3 text-sm text-muted-foreground') Live categories couldn't load.

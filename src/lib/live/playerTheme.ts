@@ -2,6 +2,7 @@ import { ICON_VIEWBOX, icons } from '../icons/icons'
 
 export const PLAYER_THEME_ID = 'super-crush-player-theme'
 export const DOWNLOAD_PLAYER_THEME_ID = 'super-crush-download-player-theme'
+export const BARE_PLAYER_THEME_ID = 'super-crush-bare-player-theme'
 
 function icon(slot: string, paths: string) {
   return `<svg slot="${slot}" viewBox="${ICON_VIEWBOX}" aria-hidden="true" focusable="false">${paths}</svg>`
@@ -269,12 +270,30 @@ const markup = (download: boolean) => `
   </media-controller>
 `
 
+// The video alone, on whatever is behind it. The page has its own controls, so it neither
+// takes nor changes the sound and volume remembered for the app's other players: at a
+// remembered volume of 0 a reel would be silent, with nothing here to turn it up.
+const bareMarkup = `
+  <style>
+    media-controller { --media-background-color: transparent; }
+  </style>
+  <media-controller defaultstreamtype="{{defaultstreamtype ?? 'on-demand'}}" gesturesdisabled nohotkeys nomutedpref novolumepref>
+    <slot name="media" slot="media"></slot>
+    <slot name="poster" slot="poster"></slot>
+  </media-controller>
+`
+
 export function registerPlayerTheme(): void {
-  for (const id of [PLAYER_THEME_ID, DOWNLOAD_PLAYER_THEME_ID]) {
+  const themes = {
+    [PLAYER_THEME_ID]: markup(false),
+    [DOWNLOAD_PLAYER_THEME_ID]: markup(true),
+    [BARE_PLAYER_THEME_ID]: bareMarkup,
+  }
+  for (const [id, html] of Object.entries(themes)) {
     if (document.getElementById(id)) continue
     const template = document.createElement('template')
     template.id = id
-    template.innerHTML = markup(id === DOWNLOAD_PLAYER_THEME_ID)
+    template.innerHTML = html
     document.head.append(template)
   }
 }

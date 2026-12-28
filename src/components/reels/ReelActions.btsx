@@ -1,0 +1,185 @@
+module
+  import type { PostView } from '@@/convex/posts/types'
+  import type { IconName } from '@/lib/icons/icons'
+
+  export interface ReelActionsProps {
+    post: PostView
+    /** The reel in view. A neighbour looks the same, without the menus and comments behind the buttons. */
+    active: boolean
+  }
+
+  // White over the video on phones, the page's own colours beside the player from 768 px.
+  // All five are one height, count or not, so a first like moves nothing; lower on a phone held sideways, to clear the sound button.
+  const ACTION_CLASS = 'relative flex h-14 w-12 cursor-pointer select-none flex-col items-center rounded-lg pt-1.5 [@media(max-height:500px)]:h-11 [@media(max-height:500px)]:pt-0 text-white outline-none touch-manipulation [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none] transition-[scale,color] duration-150 ease-out active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white max-md:[&_svg]:drop-shadow-[0_1px_2px_rgb(0_0_0/0.4)] [&_svg]:size-6.5 md:text-foreground/80 md:hover:text-foreground md:focus-visible:ring-accent md:data-[popup-open]:text-foreground'
+  const GLYPH_CLASS = 'grid h-7 place-items-center text-2xl leading-none'
+  // Over the video on phones, the dark theme's accent, as on Follow; beside the player, the page's own (--page-accent, set outside `dark`).
+  const LIKED_CLASS = 'dark text-accent md:text-(--page-accent) [&_path]:fill-current'
+  const COUNT_CLASS = 'text-xs leading-4 font-semibold tabular-nums max-md:[text-shadow:0_1px_2px_rgb(0_0_0/0.4)]'
+
+import { useLayoutEffect, useRef, useState } from 'octane'
+import { Menu } from '@octanejs/base-ui/menu'
+import { api } from '@@/convex/_generated/api'
+import ShareButton from '@/components/posts/ShareButton.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { MENU_ITEM_CLASS, MENU_POPUP_CLASS } from '@/components/ui/variants'
+import { signInPath } from '@/lib/auth/guard'
+import { commentCountLabel } from '@/lib/comments/comments'
+import { useMutation } from '@/lib/convex/hooks'
+import { countLabel } from '@/lib/graph/follow'
+import Icon from '@/lib/icons/Icon.btsx'
+import { openReport } from '@/lib/moderation/report'
+import { popIn } from '@/lib/motion'
+import { reactionButtonLabel, reactionCountLabel, reactionMeta, tapReaction } from '@/lib/posts/reactions'
+import { useBookmark, useReaction } from '@/lib/posts/usePostActions'
+import { reelMenu } from '@/lib/reels/actions'
+import { REELS_PATH } from '@/lib/reels/paths'
+import { toast } from '@/lib/toast'
+import { useSession } from '@/stores/session'
+import ReelComments from './ReelComments.btsx'
+
+component Face
+  props { icon, count = 0 }: { icon: IconName; count?: number }
+  fragment
+    // The bubble is drawn larger and fainter than the other icons.
+    span(aria-hidden={true} className={[GLYPH_CLASS, icon === 'message-circle' && 'scale-90 [&_path]:[fill-opacity:1]']})
+      Icon(name={icon})
+    if count > 0
+      span(aria-hidden={true} className={COUNT_CLASS}) #{countLabel(count)}
+
+component LikeButton
+  props { post, signedIn, signIn }: { post: PostView; signedIn: boolean; signIn: string }
+  setup
+    const { reaction, count, choose } = useReaction(post)
+    const glyph = useRef<HTMLSpanElement | null>(null)
+    // Your own tap pops; a like that arrives with fresher data doesn't.
+    const tapped = useRef(false)
+
+    // Before paint, so the liked icon never shows a frame at full size first.
+    useLayoutEffect(() => {
+      if (tapped.current && reaction === 'like') popIn(glyph.current)
+      tapped.current = false
+    }, [reaction])
+
+    const tap = () => {
+      tapped.current = true
+      choose(tapReaction(reaction))
+    }
+  if signedIn
+    button(
+      ~ type='button'
+      ~ aria-pressed={reaction !== null}
+      ~ aria-label={`${reactionButtonLabel(reaction)}, ${reactionCountLabel(count)}`}
+      ~ title={reaction === null ? 'Like' : 'Remove your reaction'}
+      ~ onClick={tap}
+      ~ className={[ACTION_CLASS, '[--page-accent:var(--accent)]']}
+      ~ )
+      span(ref={glyph} aria-hidden={true} className={[GLYPH_CLASS, reaction === 'like' && LIKED_CLASS]})
+        if reaction === null || reaction === 'like'
+          Icon(name='thumbs-up')
+        else
+          | #{reactionMeta(reaction).emoji}
+      if count > 0
+        span(aria-hidden={true} className={COUNT_CLASS}) #{countLabel(count)}
+  else
+    Link(href={signIn} className={ACTION_CLASS} aria-label={`Sign in to react, ${reactionCountLabel(count)}`})
+      Face(icon='thumbs-up' count={count})
+
+component CommentButton
+  props { post }: { post: PostView }
+  setup
+    const [open, setOpen] = useState(false)
+    const button = useRef<HTMLButtonElement | null>(null)
+  fragment
+    button(ref={button} type='button' aria-haspopup='dialog' aria-label={commentCountLabel(post.counts.comments)} title='Comment' onClick={() => setOpen(true)} className={ACTION_CLASS})
+      Face(icon='message-circle' count={post.counts.comments})
+    ReelComments(post={post} open={open} onOpenChange={setOpen} opener={button})
+
+component SaveButton
+  props { post, signedIn, signIn }: { post: PostView; signedIn: boolean; signIn: string }
+  setup const { bookmarked, toggle } = useBookmark(post)
+  if signedIn
+    button(type='button' aria-pressed={bookmarked} aria-label='Bookmark' title={bookmarked ? 'Remove from bookmarks' : 'Save to bookmarks'} onClick={toggle} className={ACTION_CLASS})
+      Face(icon={bookmarked ? 'bookmark-filled' : 'bookmark'})
+  else
+    Link(href={signIn} className={ACTION_CLASS} aria-label='Sign in to bookmark')
+      Face(icon='bookmark')
+
+// Report, or Delete with the post card's words. A deleted reel leaves by itself: Reel follows its post.
+component MoreButton
+  props { post, menu }: { post: PostView; menu: 'delete' | 'report' }
+  setup
+    const [confirming, setConfirming] = useState(false)
+    const [deleting, setDeleting] = useState(false)
+    const trigger = useRef<HTMLButtonElement | null>(null)
+    const remove = useMutation(api.posts.remove)
+
+    const handleDelete = async () => {
+      if (deleting) return
+      setDeleting(true)
+      setConfirming(false)
+      // Now, not when the dialog has faded: the reel can be gone by then, and pass the focus on.
+      trigger.current?.focus()
+      try {
+        await remove({ postId: post.postId })
+        toast.success('Post deleted')
+      } catch (error) {
+        toast.error(error)
+      } finally {
+        setDeleting(false)
+      }
+    }
+  fragment
+    Menu.Root
+      Menu.Trigger(ref={trigger} className={ACTION_CLASS} aria-label='Post options')
+        Face(icon='ellipsis')
+      Menu.Portal
+        Menu.Positioner(side='top' align='end' sideOffset={6} className='z-50 outline-none')
+          Menu.Popup(className={MENU_POPUP_CLASS})
+            if menu === 'delete'
+              Menu.Item(className={MENU_ITEM_CLASS} onClick={() => setConfirming(true)})
+                Icon(name='trash' size={16} className='text-destructive')
+                | Delete
+            else
+              Menu.Item(className={MENU_ITEM_CLASS} onClick={() => openReport('post', post.postId)}) Report post
+    if menu === 'delete'
+      ConfirmDialog(
+        ~ open={confirming}
+        ~ onOpenChange={setConfirming}
+        ~ title='Delete this post?'
+        ~ description="It disappears from your profile and from everyone's feeds. This can't be undone."
+        ~ confirmLabel='Delete'
+        ~ tone='danger'
+        ~ pending={deleting}
+        ~ onConfirm={handleDelete}
+        ~ )
+
+// What you can do with a reel, as under a post: like, comment, share, save, more. Signed
+// out, like and save lead to sign in, and there is no menu.
+props { post, active }: ReelActionsProps
+
+setup
+  const { me } = useSession()
+  const signedIn = me !== null
+  const signIn = signInPath(REELS_PATH)
+  const menu = reelMenu(post.author.isSelf, signedIn)
+
+div(role='group' aria-label='Actions' className='absolute right-1 bottom-1 flex flex-col md:right-auto md:-bottom-3 md:left-full md:ml-3')
+  LikeButton(post={post} signedIn={signedIn} signIn={signIn})
+  if active
+    fragment
+      CommentButton(post={post})
+      ShareButton(post={post} className={ACTION_CLASS})
+  else
+    fragment
+      span(className={ACTION_CLASS})
+        Face(icon='message-circle' count={post.counts.comments})
+      span(className={ACTION_CLASS})
+        Face(icon='share')
+  SaveButton(post={post} signedIn={signedIn} signIn={signIn})
+  if menu !== null
+    if active
+      MoreButton(post={post} menu={menu})
+    else
+      span(className={ACTION_CLASS})
+        Face(icon='ellipsis')

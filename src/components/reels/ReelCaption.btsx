@@ -1,0 +1,112 @@
+module
+  import type { PostView } from '@@/convex/posts/types'
+
+  export interface ReelCaptionProps {
+    post: PostView
+    /** The reel in view: only it asks whether you follow its author. */
+    active: boolean
+  }
+
+  // The shade is part of the block, so the text keeps 4.5:1 on a white video however tall it gets.
+  const BLOCK_CLASS = 'pointer-events-none absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.7),rgb(0_0_0/0.6)_calc(100%-4rem),rgb(0_0_0/0.28)_calc(100%-2rem),transparent)] pt-16 pr-16 pb-4 pl-4 text-white md:px-5 md:pb-5'
+  const AUTHOR_CLASS = 'pointer-events-auto flex min-h-11 min-w-0 items-center gap-2.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-white'
+  // CreatorFollow as it is, but as wide as its word, 44 px to a finger, and quiet once you follow.
+  const FOLLOW_CLASS = 'pointer-events-auto shrink-0 [&_:is(a,button)]:relative [&_:is(a,button)]:min-w-0 [&_:is(a,button)]:rounded-full [&_:is(a,button)]:px-4 [&_:is(a,button)]:after:absolute [&_:is(a,button)]:after:-inset-1.5 [&_.border]:border-transparent [&_.border]:bg-white/20'
+  // PostText in the caption's size and all white: the accent is kept for a like and Follow.
+  const TEXT_CLASS = 'min-w-0 flex-1 rounded-sm text-white/95 outline-none focus-visible:ring-2 focus-visible:ring-white [&>p]:text-sm [&>p]:leading-5 [&_a]:pointer-events-auto [&_a]:text-white [&_a]:underline! [&_a]:decoration-white/50 [&_a]:underline-offset-2 [&_a]:focus-visible:ring-white'
+  const MORE_CLASS = 'pointer-events-auto relative shrink-0 rounded-sm text-sm leading-5 font-semibold outline-none after:absolute after:-inset-3 focus-visible:ring-2 focus-visible:ring-white'
+  const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', ' ']
+
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'octane'
+import CreatorFollow from '@/components/live/CreatorFollow.btsx'
+import PostText from '@/components/posts/PostText.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { profilePath } from '@/lib/profile/paths'
+import { useSession } from '@/stores/session'
+
+component Caption
+  props { text, active }: { text: string; active: boolean }
+  setup
+    const box = useRef<HTMLDivElement | null>(null)
+    const [open, setOpen] = useState(false)
+    // Closed, it has more than its two lines.
+    const [cut, setCut] = useState(false)
+    // Open, it is taller than its share of the reel.
+    const [scrolls, setScrolls] = useState(false)
+
+    const measure = useEffectEvent(() => {
+      const element = box.current
+      const words = element?.firstElementChild
+      if (element === null || !words) return
+      setScrolls(open && element.scrollHeight > element.clientHeight)
+      if (!open) setCut(words.scrollHeight > words.clientHeight)
+    })
+
+    useLayoutEffect(() => {
+      if (box.current === null) return
+      const observer = new ResizeObserver(() => measure())
+      observer.observe(box.current)
+      measure()
+      return () => observer.disconnect()
+    }, [open, text])
+
+    // The app's font can arrive after the first measure and break the lines elsewhere.
+    useEffect(() => {
+      void document.fonts.ready.then(() => measure())
+    }, [])
+
+    useEffect(() => {
+      if (!active) setOpen(false)
+    }, [active])
+
+    // While it scrolls, the wheel and the arrow keys on it are its own, not the reels'.
+    useEffect(() => {
+      const element = box.current
+      if (element === null || !scrolls) return
+      const listeners = new AbortController()
+      element.addEventListener('wheel', (event) => event.stopPropagation(), { signal: listeners.signal, passive: true })
+      element.addEventListener('keydown', (event) => {
+        if (SCROLL_KEYS.includes(event.key)) event.stopPropagation()
+      }, { signal: listeners.signal })
+      return () => listeners.abort()
+    }, [scrolls])
+
+    // A link reached with the keyboard may be in the part that is cut.
+    const showFocused = (event: FocusEvent) => {
+      if (cut && (event.target as Element).matches('a:focus-visible')) setOpen(true)
+    }
+  div(className='mt-1 flex items-end gap-3')
+    div(
+      ~ ref={box}
+      ~ role={scrolls ? 'group' : undefined}
+      ~ aria-label={scrolls ? 'Caption' : undefined}
+      ~ tabIndex={scrolls ? 0 : undefined}
+      ~ onFocus={showFocused}
+      ~ className={[TEXT_CLASS, open ? 'max-h-[40cqh] overflow-y-auto' : '[&>p]:line-clamp-2', scrolls && 'pointer-events-auto overscroll-contain [mask-image:linear-gradient(to_top,transparent,black_1.25rem)] [&>p]:pb-5']}
+      ~ )
+      PostText(text={text})
+    if cut
+      button(type='button' aria-expanded={open} onClick={() => setOpen(!open)} className={MORE_CLASS}) #{open ? 'less' : 'more'}
+
+// Who made the reel, with Follow, and what they wrote: two lines, or all of it. Only the
+// links and buttons take a finger, so a tap beside them still pauses the video.
+props { post, active }: ReelCaptionProps
+
+setup
+  const { me } = useSession()
+  const { author } = post
+
+div(className={BLOCK_CLASS})
+  div(className='flex items-center gap-3')
+    Link(href={profilePath(author.username)} className={AUTHOR_CLASS})
+      Avatar(src={author.avatarUrl} name={author.displayName} size='sm' decorative={true})
+      span(className='truncate text-[15px] font-semibold tracking-tight') #{author.displayName}
+      if author.verified
+        Icon(name='badge-check' size={18} label='Verified')
+    if active
+      div(className={FOLLOW_CLASS})
+        CreatorFollow(creator={author} signedIn={me !== null})
+  if post.text
+    Caption(text={post.text} active={active})

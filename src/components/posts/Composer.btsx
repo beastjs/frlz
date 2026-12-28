@@ -39,7 +39,7 @@ import { errorCodeOf, errorMessage } from '@/lib/errors'
 import { putWithProgress, uploadImage } from '@/lib/media/imageUpload'
 import { isVideoFile, uploadVideo } from '@/lib/media/videoUpload'
 import { shake } from '@/lib/motion'
-import { acceptImageFiles, composerMedia, composerSummary, draftNeedsReset, pickVideoProblem, postErrorMessage, uploadProgressLabel } from '@/lib/posts/composer'
+import { acceptImageFiles, composerMedia, composerSummary, draftNeedsReset, pickVideoProblem, postErrorMessage, reelNote, uploadProgressLabel } from '@/lib/posts/composer'
 import { inlineVideoPlayback } from '@/lib/posts/inlineVideo'
 import { startMediaUpload, type MediaUpload, type MediaUploadDeps } from '@/lib/posts/mediaUpload'
 import { postPath } from '@/lib/posts/paths'
@@ -72,6 +72,8 @@ setup
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   // Images in the order they were added, or one video.
   const [uploads, setUploads, getUploads] = useState<MediaUpload[]>([])
+  // What the browser read in the picked video, and which upload that was.
+  const [measured, setMeasured] = useState<{ key: string; durationSeconds: number; aspectRatio: number } | null>(null)
   const [, showProgress] = useReducer((count: number, _: void) => count + 1, 0)
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -101,6 +103,7 @@ setup
   const shownProblem = notice ?? summary.problem
   const full = images.length >= POST_MEDIA_MAX
   const hasMedia = uploads.length > 0
+  const reelVideo = video !== null && video.status !== 'error' && measured?.key === video.key ? measured : null
 
   // Follow the uploads. One may have moved on between the render and here.
   useEffect(() => {
@@ -136,6 +139,13 @@ setup
     getUploads().find((upload) => upload.key === key)?.stop()
     setUploads((current) => current.filter((upload) => upload.key !== key))
     setNotice(null)
+  }
+
+  const measureVideo = (key: string, event: Event) => {
+    // It may have been removed before the browser had read it.
+    if (!getUploads().some((upload) => upload.key === key)) return
+    const { duration, videoWidth, videoHeight } = event.currentTarget as HTMLVideoElement
+    setMeasured({ key, durationSeconds: duration, aspectRatio: videoWidth / videoHeight })
   }
 
   const addFiles = (files: File[]) => {
@@ -324,7 +334,7 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
       if video
         div(className={VIDEO_TILE_CLASS})
           // The first frame, as a still (#t nudges Safari to draw it).
-          video(src={`${video.previewUrl}#t=0.1`} muted={true} playsInline={true} preload='metadata' aria-label='Video in this post' className={['block max-h-64 w-full object-contain transition-opacity duration-150', video.status === 'ready' ? 'opacity-100' : 'opacity-70']})
+          video(src={`${video.previewUrl}#t=0.1`} muted={true} playsInline={true} preload='metadata' onLoadedMetadata={(event: Event) => measureVideo(video.key, event)} aria-label='Video in this post' className={['block max-h-64 w-full object-contain transition-opacity duration-150', video.status === 'ready' ? 'opacity-100' : 'opacity-70']})
           if video.status === 'uploading'
             div(className='absolute inset-x-0 bottom-0 flex items-center gap-3 bg-black/70 px-3 py-2 text-[13px] text-white')
               // Progress is constant motion: linear, short, keeping up with the bytes.
@@ -354,7 +364,11 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
         Button(variant='ghost' size='icon' onClick={pickVideo} disabled={hasMedia || pending} aria-label='Add a video' title={hasMedia ? 'A post has images or one video' : 'Add a video'})
           Icon(name='video' size={20})
         VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
-        div(className='ml-auto flex items-center gap-3')
+        // On a line of their own, where the note takes only the room left beside Post, so
+        // nothing moves when it comes or goes. It stays mounted while empty, so that its
+        // text is announced.
+        div(className='flex w-full items-center justify-end gap-3')
+          p(role='status' className='w-0 grow text-[13px] leading-[18px] text-balance text-muted-foreground empty:absolute') #{reelNote(reelVideo, visibility, profile.isPrivate)}
           CharacterCount(length={summary.length} remaining={summary.remaining} level={summary.counter})
           Button(type='submit' pending={pending} disabled={!summary.canPost && !pending}) Post
       input(

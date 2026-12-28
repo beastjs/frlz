@@ -66,6 +66,7 @@ export async function purgePost(ctx: MutationCtx, post: Doc<"posts">): Promise<v
   if (await drainRows(ctx, "mentions", ctx.db.query("mentions").withIndex("by_post_and_comment", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "notifications", ctx.db.query("notifications").withIndex("by_post", (q) => q.eq("postId", id)))) return;
   if (await drainRows(ctx, "post_scores", ctx.db.query("post_scores").withIndex("by_post", (q) => q.eq("postId", id)))) return;
+  if (await drainRows(ctx, "reels", ctx.db.query("reels").withIndex("by_post", (q) => q.eq("postId", id)))) return;
   await syncHashtags(ctx, post, "");
   await commentCounter.reset(ctx, postCommentsKey(id));
   await reactionCounter.reset(ctx, reactionTotalKey(id));

@@ -5,6 +5,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import type { PostType, PostVisibility } from '../../../convex/lib/validators'
 import { postTextLength } from '../../../convex/posts/parse'
 import { POST_MEDIA_MAX, POST_TEXT_MAX, postContentProblem, postTextProblem, postTypeFor } from '../../../convex/posts/rules'
+import { isReelVideo } from '../../../convex/reels/rules'
 import type { SessionStatus } from '../auth/guard'
 import { errorCodeOf, errorMessage } from '../errors'
 import { imageFileProblem } from '../media/imageUpload'
@@ -57,6 +58,15 @@ export function pickVideoProblem(file: { type: string; size: number }, imageCoun
 export function uploadProgressLabel(fraction: number): string {
   if (fraction >= 1) return 'Finishing…'
   return `Uploading… ${Math.floor(Math.max(0, fraction) * 100)}%`
+}
+
+/**
+ * Said when the post will be in Reels too. A forecast from what the browser reads in the
+ * file (`video`: null while it hasn't); the server decides once the video is processed.
+ */
+export function reelNote(video: { durationSeconds: number; aspectRatio: number } | null, visibility: PostVisibility, isPrivate: boolean): string | null {
+  if (video === null || visibility !== 'public' || isPrivate) return null
+  return isReelVideo(video) ? 'This will also appear in Reels' : null
 }
 
 export type CounterLevel = 'normal' | 'warn' | 'over'

@@ -77,18 +77,44 @@ test("search restores the query and selected tab through browser history", async
   await expect(field).toHaveValue("ridge walk");
 });
 
-test("mobile navigation opens the public Live page and Back returns to Explore", async ({ page }) => {
+test("mobile navigation opens public Reels, its switch opens Live, and Back returns to Explore", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/explore");
   const primary = page.getByRole("navigation", { name: "Primary" });
+  const reels = primary.getByRole("link", { name: "Reels" });
+  const sections = page.getByRole("navigation", { name: "Reels sections" });
   await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
-  await primary.getByRole("link", { name: "Live" }).click();
+  await expect(primary.getByRole("link", { name: "Live" })).toHaveCount(0);
+
+  await reels.click();
+  await expect(page).toHaveURL("/reels");
+  await expect(page.getByRole("heading", { name: "Reels", exact: true })).toBeAttached();
+  await expect(sections.getByRole("link", { name: "Reels" })).toHaveAttribute("aria-current", "page");
+  await expect(reels).toHaveAttribute("aria-current", "page");
+
+  await sections.getByRole("link", { name: "Live" }).click();
   await expect(page).toHaveURL("/live");
   await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
-  await expect(primary.getByRole("link", { name: "Live" })).toHaveAttribute("aria-current", "page");
+  await expect(sections.getByRole("link", { name: "Live" })).toHaveAttribute("aria-current", "page");
+  await expect(sections.getByRole("link", { name: "Reels" })).not.toHaveAttribute("aria-current");
+  await expect(reels).toHaveAttribute("aria-current", "page");
+
+  await page.goBack();
+  await expect(page).toHaveURL("/reels");
   await page.goBack();
   await expect(page).toHaveURL("/explore");
   await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+  await expect(reels).not.toHaveAttribute("aria-current");
+});
+
+test("the menu's Reels link leaves Live for Reels, though it is highlighted there", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/live");
+  const reels = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Reels" });
+  await expect(reels).toHaveAttribute("aria-current", "page");
+  await reels.click();
+  await expect(page).toHaveURL("/reels");
+  await expect(page.getByRole("navigation", { name: "Reels sections" }).getByRole("link", { name: "Reels" })).toHaveAttribute("aria-current", "page");
 });
 
 test("the post composer prompts signed-out visitors to sign in", async ({ page }) => {

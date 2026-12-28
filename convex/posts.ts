@@ -33,6 +33,7 @@ import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
 import { notifyMentions, syncHashtags, syncMentions } from "./posts/write";
 import { profileForUser } from "./profiles/view";
+import { syncReel } from "./reels/list";
 import { deleteRepost } from "./reposts/write";
 
 /**
@@ -204,6 +205,7 @@ export const getShareMetadata = query({
  * post edited; its hashtags and mentions follow the new text. A post leaving `private`
  * is fanned out to followers' feeds, and the people it was shared with come off its list
  * (posts/shares.ts); a narrower audience is enforced when feeds are read.
+ * A video enters or leaves Reels with its audience (reels/list.ts).
  * A video still `processing` (or `failed`) keeps the changes for when it is published:
  * it counts nowhere and goes to nobody's feed until then.
  */
@@ -232,6 +234,7 @@ export const update = mutation({
       next.linkPreview = undefined;
     }
     await ctx.db.patch("posts", post._id, patch);
+    await syncReel(ctx, post._id);
     await scheduleLinkPreview(ctx, next);
     if (next.visibility === "public") await scheduleShareCard(ctx, post._id);
     else await deleteShareCard(ctx, post._id);
@@ -275,6 +278,7 @@ export const remove = mutation({
     await deleteShareCard(ctx, post._id);
     await clearShares(ctx, post._id);
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now(), linkPreview: undefined });
+    await syncReel(ctx, post._id);
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");
     // Only a published post counts: a processing or failed video never did, and a post a

@@ -1,0 +1,28 @@
+module
+  export interface ReelsSwitchProps {
+    active: 'reels' | 'live'
+    /** On phones, floating over a video: white, with a soft shadow that keeps it readable. */
+    overlay?: boolean
+  }
+
+  const SECTIONS = [
+    { id: 'reels', label: 'Reels', href: REELS_PATH },
+    { id: 'live', label: 'Live', href: LIVE_PATH }
+  ] as const
+
+  // A short line under the current section, in the text's own colour: the accent is kept
+  // for a like and Follow. No motion: the two are pages, and the switch is used often.
+  const LINK_CLASS = 'relative inline-flex min-h-12 min-w-20 items-center justify-center rounded-sm px-4 text-[15px] font-semibold tracking-tight outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset after:absolute after:bottom-2 after:h-0.5 after:w-5 after:rounded-full after:bg-current after:opacity-0 aria-[current=page]:after:opacity-100'
+  const PAGE_CLASS = 'text-muted-foreground hover:text-foreground focus-visible:ring-accent aria-[current=page]:text-foreground'
+  const OVERLAY_CLASS = 'max-md:pointer-events-auto max-md:text-white/75 max-md:[text-shadow:0_1px_3px_rgb(0_0_0/0.5)] max-md:hover:text-white max-md:focus-visible:ring-white max-md:aria-[current=page]:text-white'
+
+import Link from '@/components/ui/Link.btsx'
+import { LIVE_PATH, REELS_PATH } from '@/lib/reels/paths'
+
+// The two sections behind the menu's Reels item, at the top of both pages. Only the links
+// take a finger when it floats, so a swipe can start beside them.
+props { active, overlay = false }: ReelsSwitchProps
+
+nav(aria-label='Reels sections' className={['flex shrink-0 justify-center', active === 'live' ? 'border-b border-border' : 'pt-[env(safe-area-inset-top)]', overlay && 'max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-20']})
+  each section in SECTIONS key section.id
+    Link(href={section.href} aria-current={active === section.id ? 'page' : undefined} className={[LINK_CLASS, PAGE_CLASS, overlay && OVERLAY_CLASS]}) #{section.label}

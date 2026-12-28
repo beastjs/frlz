@@ -1,0 +1,232 @@
+module
+  import type { PostView } from '@@/convex/posts/types'
+  import type { ReelControls } from '@/lib/reels/playback'
+
+  export interface ReelPlayerProps {
+    post: PostView
+    /** The reel in view plays; a neighbour only gets ready. */
+    active: boolean
+    /** While active: what the page can do with it. Null when it leaves. */
+    onControls: (controls: ReelControls | null) => void
+  }
+
+  const FADE_IN_CLASS = 'opacity-100 transition-opacity duration-200 ease-out starting:opacity-0'
+  const CENTER_CLASS = 'pointer-events-none absolute inset-0 grid place-items-center'
+  // The keyboard's ring is drawn over the caption and its shade; dark edges keep it visible on a white video.
+  const TOGGLE_CLASS =
+    'pointer-events-auto absolute inset-0 cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] outline-none ' +
+    'after:pointer-events-none after:absolute after:inset-1.5 after:z-10 after:hidden after:border-2 after:border-white focus-visible:after:block ' +
+    'after:shadow-[0_0_0_1px_rgb(0_0_0/0.6),inset_0_0_0_1px_rgb(0_0_0/0.6)] md:after:rounded-[calc(var(--radius-2xl)-0.375rem)]'
+
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import MuxPlayer from '@/components/live/MuxPlayer.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { useAction } from '@/lib/convex/hooks'
+import Icon from '@/lib/icons/Icon.btsx'
+import { loadMuxPlayer } from '@/lib/live/muxPlayer'
+import { usePlaybackTokensFor } from '@/lib/live/usePlaybackTokens'
+import { autoplayPrefs, canAutoplay, inlineVideoPlayback } from '@/lib/posts/inlineVideo'
+import { videoStillUrl } from '@/lib/posts/mediaTile'
+import { playReel, reelSound, setSound } from '@/lib/reels/playback'
+
+// A reel's video: the whole of it, over a dim, blurred still of itself. In view it plays
+// and loops, unless the person asked for less motion or data; a tap pauses and plays.
+// Hidden (another tab, a locked phone) it pauses, and carries on afterwards unless it had
+// been paused. Playing goes through inlineVideoPlayback, so opening the composer pauses it.
+props { post, active, onControls }: ReelPlayerProps
+
+setup
+  // Counted up by Retry: a new number makes a fresh player, or asks for the tokens again.
+  const [attempt, setAttempt] = useState(0)
+  const [request, setRequest] = useState(0)
+  const getPlayback = useAction(api.posts.getVideoPlayback)
+  const tokens = usePlaybackTokensFor(`post:${post.postId}:${request}`, () => getPlayback({ postId: post.postId }))
+  const playback = tokens.value
+  // Fresh tokens would load the same still again.
+  const still = useMemo(() => (playback === null ? null : videoStillUrl(playback)), [playback?.playbackId])
+  const [media, setMedia] = useState<HTMLMediaElement | null>(null)
+  // Paused with no plan to play by itself: the play button shows.
+  const [resting, setResting] = useState(false)
+  // Frames are moving; until they do, a reel that should play shows it is loading.
+  const [moving, setMoving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const progress = useRef<HTMLDivElement | null>(null)
+  // Whether it should be playing. Leaving the reel clears it, and so forgets a pause.
+  const wanted = useRef(false)
+  const problem = tokens.error ?? (failed ? "This video can't play right now." : null)
+
+  const rest = useEffectEvent(() => {
+    wanted.current = false
+    setResting(true)
+    media?.pause()
+  })
+  const [turn] = useState(() => ({ pause: () => rest() }))
+
+  const start = useEffectEvent(async () => {
+    if (media === null || !wanted.current || document.hidden) return
+    inlineVideoPlayback.claim(turn)
+    setResting(false)
+    const result = await playReel(media, reelSound.getState().on)
+    // It may have been left, paused or hidden while the browser decided.
+    if (!wanted.current || document.hidden) media.pause()
+    // A player that Retry replaced ends its play this way too.
+    else if (result === 'blocked' && media.paused && media.isConnected) setResting(true)
+  })
+
+  const toggle = useEffectEvent(() => {
+    if (problem !== null) return
+    if (media === null ? wanted.current : !media.paused) {
+      rest()
+      return
+    }
+    wanted.current = true
+    setResting(false)
+    void start()
+  })
+
+  const retry = () => {
+    // None, or they ran out while the page slept.
+    if (playback === null || playback.expiresAt <= Date.now()) setRequest((count) => count + 1)
+    // Let go of the old player now, so nothing it still does counts against the new one.
+    setMedia(null)
+    setFailed(false)
+    setResting(!wanted.current)
+    setAttempt((count) => count + 1)
+  }
+
+  useEffect(() => {
+    if (!active) return
+    wanted.current = canAutoplay(autoplayPrefs())
+    setResting(!wanted.current)
+    // Claimed before the player exists, so a composer opened meanwhile still stops it.
+    if (wanted.current) inlineVideoPlayback.claim(turn)
+    return () => {
+      wanted.current = false
+      inlineVideoPlayback.release(turn)
+    }
+  }, [active])
+
+  useEffect(() => {
+    if (!active) return
+    const controls: ReelControls = { media, toggle: () => toggle() }
+    onControls(controls)
+    if (media === null) return () => onControls(null)
+
+    setSound(media, reelSound.getState().on)
+    void start()
+    // A reload (fresh tokens, a dropped connection) can end a play: take it up again.
+    const onReady = () => {
+      if (media.paused) void start()
+    }
+    const onVisibility = () => {
+      if (document.hidden) media.pause()
+      else void start()
+    }
+    media.addEventListener('canplay', onReady)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      media.removeEventListener('canplay', onReady)
+      document.removeEventListener('visibilitychange', onVisibility)
+      media.pause()
+      onControls(null)
+    }
+  }, [active, media])
+
+  useEffect(() => {
+    if (media === null) return
+    const listeners = new AbortController()
+    const on = (type: string, listener: (event: Event) => void) => media.addEventListener(type, listener, { signal: listeners.signal })
+    on('play', () => setResting(false))
+    on('playing', () => {
+      setMoving(true)
+      setFailed(false)
+    })
+    on('waiting', () => setMoving(false))
+    on('pause', () => {
+      setMoving(false)
+      // Hidden, it carries on by itself later.
+      if (media.isConnected && !document.hidden) setResting(true)
+    })
+    on('loadeddata', () => setFailed(false))
+    // Mux reports a lost connection it is still retrying as an error that isn't fatal.
+    const fail = (error: { fatal?: boolean } | null) => {
+      if (error?.fatal !== false) setFailed(true)
+    }
+    on('error', (event) => fail((event as CustomEvent<{ fatal?: boolean } | null>).detail))
+    // It can fail before this listens. The error is on the video inside the player.
+    const { media: video } = media as { media?: { error: { fatal?: boolean } | null } | null }
+    if (video?.error) fail(video.error)
+    return () => {
+      listeners.abort()
+      setMoving(false)
+    }
+  }, [media])
+
+  useEffect(() => {
+    let left = false
+    loadMuxPlayer().catch(() => {
+      if (!left) setFailed(true)
+    })
+    return () => {
+      left = true
+    }
+  }, [attempt])
+
+  useEffect(() => {
+    if (media === null || !moving) return
+    let frame = 0
+    const draw = () => {
+      const share = media.duration > 0 ? media.currentTime / media.duration : 0
+      if (progress.current !== null) progress.current.style.transform = `scaleX(${share})`
+      frame = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(frame)
+  }, [media, moving])
+
+fragment
+  if still
+    img(src={still} alt='' className='absolute inset-0 size-full scale-125 object-cover opacity-65 blur-2xl transition-opacity duration-200 ease-out starting:opacity-0')
+  if playback
+    // Only a picture here: inert, or the player would be a tab stop of its own.
+    div(inert={true} className={['absolute inset-0', FADE_IN_CLASS]})
+      MuxPlayer(
+        ~ key={attempt}
+        ~ playbackId={playback.playbackId}
+        ~ streamType='on-demand'
+        ~ title={`Video by @${post.author.username}`}
+        ~ tokens={playback.tokens}
+        ~ loop={true}
+        ~ bare={true}
+        ~ preload={active ? 'auto' : autoplayPrefs().saveData ? 'none' : 'metadata'}
+        ~ onPlayer={(element) => setMedia(element as HTMLMediaElement | null)}
+        ~ )
+  if problem
+    div(aria-hidden={true} className={['pointer-events-none absolute inset-0 bg-black/50', FADE_IN_CLASS]})
+  // A problem goes over the caption's shade, and above the caption itself where the player is short.
+  div(className={['pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-8', problem && 'z-10 [@container(max-height:400px)]:pt-2 [@container(max-height:400px)]:pb-28']})
+    if problem
+      div(role='status' className={['flex max-w-60 flex-col items-center gap-3 text-center text-sm text-white', FADE_IN_CLASS]})
+        Icon(name='circle-alert' size={24})
+        p #{problem}
+    // The whole video is the button; what it does shows as the play sign in the middle.
+    // With a problem the same button is Retry, so the focus stays on it both ways.
+    button(
+      ~ type='button'
+      ~ onClick={problem ? retry : toggle}
+      ~ aria-label={problem ? undefined : `${resting ? 'Play' : 'Pause'} video by @${post.author.username}`}
+      ~ className={problem ? buttonClass('secondary', 'md', 'pointer-events-auto h-11') : TOGGLE_CLASS}
+      ~ )
+      if problem
+        | Retry
+  if !problem
+    fragment
+      div(aria-hidden={true} data-shown={(active && resting) || undefined} className={[CENTER_CLASS, 'text-white opacity-0 transition-opacity duration-150 ease-out data-[shown]:opacity-100']})
+        Icon(name='play' size={64} className='opacity-90 drop-shadow-[0_2px_12px_rgb(0_0_0/0.45)]')
+      if active && !resting && !moving
+        div(className={[CENTER_CLASS, 'text-white/90 opacity-100 transition-opacity delay-500 duration-200 ease-out starting:opacity-0']})
+          Spinner(size={24} label='Loading video')
+  div(aria-hidden={true} className='pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/20')
+    div(ref={progress} className='h-full origin-left bg-white/90' style={{ transform: 'scaleX(0)' }})

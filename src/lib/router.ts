@@ -19,7 +19,12 @@ export interface RouteDef {
   /** Task 3's sign-in guard reads this. */
   auth: RouteAuth
   /** Present when the route has a navigation item. */
-  nav?: { label: string; icon: IconName }
+  nav?: {
+    label: string
+    icon: IconName
+    /** Other paths that highlight the item: sections of it with a page of their own. */
+    also?: readonly string[]
+  }
 }
 
 export type RouteParams = Record<string, string>
@@ -205,6 +210,11 @@ export function startScrollMemory(): void {
   scrollMemory.enter(entryOf(window.history.state))
   window.addEventListener('scroll', scrollMemory.scrolled, { passive: true })
   window.addEventListener('popstate', (event) => scrollMemory.returnTo(entryOf(event.state)))
+}
+
+/** The id of the history entry the browser is on: the same again after Back or Forward returns to it. */
+export function currentEntry(): string {
+  return entryOf(window.history.state)
 }
 
 const getServerSnapshot = () => '/'

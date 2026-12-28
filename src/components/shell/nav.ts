@@ -4,6 +4,7 @@ import type { IconName } from '@/lib/icons/icons'
 import { isNavActive } from '@/lib/navMatch'
 import { scrollToTop } from '@/lib/pageScroll'
 import { PROFILE_ROUTE, profileNavHref } from '@/lib/profile/paths'
+import { REELS_PATH } from '@/lib/reels/paths'
 import { routes } from '@/routes'
 import { useSession } from '@/stores/session'
 import { useMemo } from 'octane'
@@ -14,6 +15,8 @@ export interface NavItem {
   href: string
   label: string
   icon: IconName
+  /** Other paths where the item is the current one (RouteDef.nav.also). */
+  also?: readonly string[]
 }
 
 // Every item links to its route's path, except Profile, whose link depends on who is
@@ -41,15 +44,16 @@ export function useNavItems(items: readonly NavItem[]): readonly NavItem[] {
   )
 }
 
-/** True when `path` is the page this item links to (Profile's: in any letter case). */
+/** True when `path` is the page this item links to (Profile's: in any letter case), or a section of it. */
 export const isActive: (navItem: NavItem, path: string) => boolean = isNavActive
 
 /**
  * A tap on a nav item (or the logo, for Home) while already on its page: back to the
- * top, as apps do. Elsewhere the link navigates and the new page starts at the top.
+ * top, as apps do. Elsewhere, on a section with its own page too (Reels' Live), the link
+ * navigates and the new page starts at the top.
  */
 export function scrollTopIfActive(navItem: NavItem, path: string): void {
-  if (isActive(navItem, path)) scrollToTop()
+  if (isActive({ ...navItem, also: undefined }, path)) scrollToTop()
 }
 
 export const HOME = item('/')
@@ -60,7 +64,7 @@ export const RAIL_ITEMS = NAV_ITEMS.filter((navItem) => navItem !== GO_LIVE)
 
 /** Phone bottom bar: two items, Create in the middle, two items. */
 export const BOTTOM_LEFT = [HOME, item('/explore')]
-export const BOTTOM_RIGHT = [item('/live'), item('/u/:username')]
+export const BOTTOM_RIGHT = [item(REELS_PATH), item('/u/:username')]
 
 /** Phone top bar icons: what the bottom bar has no room for. */
 export const TOP_BAR_ITEMS = [item('/notifications')] // item('/premium'), item(MESSAGES_PATH),

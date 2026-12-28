@@ -9,9 +9,11 @@ import {
   uploadProgressLabel,
   editSummary,
   postErrorMessage,
+  reelNote,
   type ComposerMedia,
 } from './composer'
 import { mediaGrid } from './mediaGrid'
+import { onComposerRequest, requestComposer } from './openComposer'
 import { hashtagPath, postPath } from './paths'
 import { fullPostTime, relativePostTime } from './time'
 
@@ -189,5 +191,52 @@ describe('draftNeedsReset', () => {
   test('while the session is still being worked out, nothing is discarded', () => {
     expect(draftNeedsReset('ana', null, 'loading')).toBe(false)
     expect(draftNeedsReset('ana', null, 'error')).toBe(false)
+  })
+})
+
+describe('reelNote', () => {
+  const upright = { durationSeconds: 30, aspectRatio: 0.5625 }
+
+  test('a short upright or square public video will be in Reels', () => {
+    expect(reelNote(upright, 'public', false)).toBe('This will also appear in Reels')
+    expect(reelNote({ durationSeconds: 90.9, aspectRatio: 1 }, 'public', false)).toBe('This will also appear in Reels')
+  })
+
+  test('nothing for a smaller audience or a private account', () => {
+    expect(reelNote(upright, 'followers', false)).toBeNull()
+    expect(reelNote(upright, 'private', false)).toBeNull()
+    expect(reelNote(upright, 'public', true)).toBeNull()
+  })
+
+  test('nothing for a long or landscape video, or none', () => {
+    expect(reelNote({ ...upright, durationSeconds: 91 }, 'public', false)).toBeNull()
+    expect(reelNote({ ...upright, aspectRatio: 16 / 9 }, 'public', false)).toBeNull()
+    expect(reelNote(null, 'public', false)).toBeNull()
+  })
+
+  test('nothing when the browser cannot read the length or shape', () => {
+    expect(reelNote({ ...upright, durationSeconds: Infinity }, 'public', false)).toBeNull()
+    expect(reelNote({ ...upright, durationSeconds: NaN }, 'public', false)).toBeNull()
+    // Sound only: 0 / 0.
+    expect(reelNote({ ...upright, aspectRatio: NaN }, 'public', false)).toBeNull()
+  })
+})
+
+describe('composer requests', () => {
+  test('each request is answered once, by whoever listens at that moment', () => {
+    const answered: string[] = []
+    requestComposer()
+    const stopFirst = onComposerRequest(() => answered.push('first'))
+    expect(answered).toEqual([])
+    requestComposer()
+    requestComposer()
+    expect(answered).toEqual(['first', 'first'])
+    stopFirst()
+    requestComposer()
+    const stopSecond = onComposerRequest(() => answered.push('second'))
+    expect(answered).toEqual(['first', 'first'])
+    requestComposer()
+    expect(answered).toEqual(['first', 'first', 'second'])
+    stopSecond()
   })
 })

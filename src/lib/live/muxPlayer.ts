@@ -3,7 +3,7 @@
 // main bundle.
 // Loading registers the <mux-player> custom element.
 
-import { DOWNLOAD_PLAYER_THEME_ID, PLAYER_THEME_ID, registerPlayerTheme } from './playerTheme'
+import { BARE_PLAYER_THEME_ID, DOWNLOAD_PLAYER_THEME_ID, PLAYER_THEME_ID, registerPlayerTheme } from './playerTheme'
 
 let loading: Promise<void> | null = null
 
@@ -39,9 +39,11 @@ export function playerAttributes(opts: {
   /** How much to load before playing; unset leaves the player's default. */
   preload?: 'none' | 'metadata' | 'auto'
   download?: boolean
+  /** The video alone, with no controls or messages of the player's own (a reel). */
+  bare?: boolean
 }): Record<string, string | null> {
   return {
-    theme: opts.streamType === 'on-demand' && opts.download ? DOWNLOAD_PLAYER_THEME_ID : PLAYER_THEME_ID,
+    theme: opts.bare ? BARE_PLAYER_THEME_ID : opts.streamType === 'on-demand' && opts.download ? DOWNLOAD_PLAYER_THEME_ID : PLAYER_THEME_ID,
     'no-tooltips': '',
     'stream-type': opts.streamType,
     'metadata-video-title': opts.title,

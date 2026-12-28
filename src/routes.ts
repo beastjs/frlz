@@ -17,6 +17,7 @@ import { LIVE_SESSION_ROUTE } from '@/lib/live/viewer'
 import { CREATOR_SUBSCRIPTIONS_PATH, MEMBERSHIP_ROUTE, SUBSCRIPTIONS_PATH } from '@/lib/memberships/paths'
 import { MESSAGES_PATH } from '@/lib/messages/paths'
 import { HASHTAG_ROUTE, POST_ROUTE } from '@/lib/posts/paths'
+import { LIVE_PATH, REELS_PATH } from '@/lib/reels/paths'
 import type { RouteDef } from '@/lib/router'
 import { SEARCH_PATH } from '@/lib/search/search'
 import { ACCOUNT_SETTINGS_PATH } from '@/lib/settings/paths'
@@ -50,6 +51,7 @@ const PremiumPage = componentLoader(() => import('@/views/PremiumPage.btsx'))
 const PrivacySettingsPage = componentLoader(() => import('@/views/PrivacySettingsPage.btsx'))
 const ProfilePage = componentLoader(() => import('@/views/ProfilePage.btsx'))
 const ProfileSettingsPage = componentLoader(() => import('@/views/ProfileSettingsPage.btsx'))
+const ReelsPage = componentLoader(() => import('@/views/ReelsPage.btsx'))
 const RegisterPage = componentLoader(() => import('@/views/RegisterPage.btsx'))
 const SearchPage = componentLoader(() => import('@/views/SearchPage.btsx'))
 const SettingsPage = componentLoader(() => import('@/views/SettingsPage.btsx'))
@@ -65,7 +67,14 @@ export const routes: readonly RouteDef[] = [
     nav: { label: 'Explore', icon: 'explore' }
   },
   { path: SEARCH_PATH, page: SearchPage, title: 'Search', auth: 'optional', nav: { label: 'Search', icon: 'search' } },
-  { path: '/live', page: LivePage, title: 'Live', auth: 'optional', nav: { label: 'Live', icon: 'broadcast' } },
+  {
+    path: REELS_PATH,
+    page: ReelsPage,
+    title: 'Reels',
+    auth: 'optional',
+    nav: { label: 'Reels', icon: 'reels', also: [LIVE_PATH] }
+  },
+  { path: LIVE_PATH, page: LivePage, title: 'Live', auth: 'optional' },
   { path: LIVE_SESSION_ROUTE, page: LiveViewerPage, title: 'Live', auth: 'optional' },
   { path: CATEGORY_ROUTE, page: CategoryPage, title: 'Category', auth: 'optional' },
   {

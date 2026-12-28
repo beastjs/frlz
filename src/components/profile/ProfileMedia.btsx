@@ -63,7 +63,7 @@ fragment
         ~ title={showShared ? 'Hide media shared with you' : 'Show media shared with you'}
         ~ className={buttonClass('ghost', 'icon', 'text-muted-foreground hover:text-foreground aria-expanded:bg-surface-2 aria-expanded:text-foreground')}
         ~ )
-        Icon(name='shush' size={20})
+        Icon(name='shh' className='size-8')
   if showShared
     section(id='shared-media' aria-label='Shared with you' className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
       if sharedView === 'loading'

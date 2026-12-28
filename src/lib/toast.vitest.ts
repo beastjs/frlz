@@ -19,3 +19,11 @@ test("toasts raised before the Toaster mounts are delivered on subscribe, then l
   toast.dismiss(id);
   expect(seen).toHaveLength(3);
 });
+
+test("a toast can carry a link", () => {
+  const seen: ToastEvent[] = [];
+  const stop = onToastEvent((event) => seen.push(event));
+  toast.success("Posted", undefined, { label: "View", href: "/p/1" });
+  stop();
+  expect(seen.at(-1)).toMatchObject({ action: "add", toast: { title: "Posted", data: { link: { label: "View", href: "/p/1" } } } });
+});

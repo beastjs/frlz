@@ -19,6 +19,7 @@ import { use, useState } from 'octane'
 import brandLogo from '@/assets/super-crush.svg'
 import RouteError from '@/components/app/RouteError.btsx'
 import ReportDialog from '@/components/moderation/ReportDialog.btsx'
+import PostStatus from '@/components/posts/PostStatus.btsx'
 import NavItemContent from '@/components/notifications/NavItemContent.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Toaster from '@/components/ui/Toast.btsx'
@@ -74,7 +75,7 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
       // Phones have no NavRail: the account menu (or Sign in) lives here.
   div(className={['flex w-full justify-center', fitViewport && 'min-h-0 flex-1']})
     NavRail(onCreate={openComposer} scrollable={fitViewport})
-    main(className={['min-w-0 flex-1 pb-(--bottom-nav-height) md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]', fitViewport && 'flex min-h-0 flex-col']})
+    main(className={['min-w-0 flex-1 pb-[calc(var(--bottom-nav-height)+var(--post-status-height))] lg:pb-0 md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]', fitViewport && 'flex min-h-0 flex-col']})
       | #{children}
     if !wide
       if rightRail
@@ -96,5 +97,6 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
   BottomNav(onCreate={openComposer})
   if Composer
     Composer(open={composerOpen} onOpenChange={setComposerOpen})
+  PostStatus
   ReportDialog
   Toaster

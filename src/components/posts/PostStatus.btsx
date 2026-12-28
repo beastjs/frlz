@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from 'octane'
+import Icon from '@/lib/icons/Icon.btsx'
+import Button from '@/components/ui/Button.btsx'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.btsx'
+import { outboxLabel, type OutboxItem } from '@/lib/posts/outbox'
+import { postQueue, usePostQueue } from '@/lib/posts/postQueue'
+
+component PostRow
+  props { item, onCancel }: { item: OutboxItem; onCancel: () => void }
+  setup
+    const first = item.uploads[0]!
+    const label = outboxLabel(item)
+    const percent = Math.floor(item.progress * 100)
+  li(className='flex items-center gap-3 p-3')
+    div(className='size-11 shrink-0 overflow-hidden rounded-sm bg-black')
+      if first.kind === 'video'
+        // The first frame, as a still (#t nudges Safari to draw it).
+        video(src={`${first.previewUrl}#t=0.1`} muted={true} playsInline={true} preload='metadata' aria-hidden={true} tabIndex={-1} className='size-full object-cover')
+      else
+        img(src={first.previewUrl} alt='' className='size-full object-cover')
+    if item.status === 'failed'
+      div(className='min-w-0 flex-1')
+        p(className='flex items-center gap-1.5 text-sm font-medium leading-5')
+          span(className='shrink-0 text-destructive')
+            Icon(name='circle-alert' size={16})
+          span(className='truncate') #{label}
+        p(role='alert' className='mt-0.5 text-[13px] leading-5 text-muted-foreground') #{item.error}
+        div(className='-ml-2.5 mt-1 flex gap-1')
+          Button(variant='ghost' size='sm' onClick={() => postQueue.retry(item.key)}) Retry
+          Button(variant='ghost' size='sm' onClick={onCancel}) Discard
+    else
+      fragment
+        div(className='min-w-0 flex-1')
+          p(className='truncate text-sm font-medium leading-5') #{label}
+          div(className='mt-1 flex items-center gap-3')
+            // Progress is constant motion: linear, short, keeping up with the bytes.
+            div(role='progressbar' aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className='h-1 flex-1 overflow-hidden rounded-full bg-foreground/15')
+              div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${item.progress})` }})
+            span(aria-hidden={true} className='shrink-0 text-[13px] leading-4 tabular-nums text-muted-foreground') #{percent >= 100 ? 'Finishing…' : `${percent}%`}
+        // Once the post is being made it can't be called back.
+        if item.status === 'uploading'
+          Button(variant='ghost' size='sm' onClick={onCancel}) Cancel
+
+// Its height goes to --post-status-height, so the page and the toasts leave room for it.
+component PostList
+  props { items, onCancel }: { items: OutboxItem[]; onCancel: (key: string) => void }
+  setup
+    const ref = useRef<HTMLElement | null>(null)
+    useEffect(() => {
+      const root = document.documentElement
+      const observer = new ResizeObserver(() => {
+        root.style.setProperty('--post-status-height', `${ref.current?.offsetHeight ?? 0}px`)
+      })
+      if (ref.current !== null) observer.observe(ref.current)
+      return () => {
+        observer.disconnect()
+        root.style.removeProperty('--post-status-height')
+      }
+    }, [])
+  section(ref={ref} aria-label='Posts on their way' className='pointer-events-none fixed inset-x-0 bottom-(--bottom-nav-height) z-40 md:left-auto md:right-6 md:w-80 md:pb-6 md:pt-3')
+    ul(className='pointer-events-auto max-h-[40dvh] translate-y-0 divide-y divide-border overflow-y-auto border-t border-border bg-surface-2 text-foreground opacity-100 transition-[opacity,translate] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0 md:rounded-md md:border md:shadow-2xl')
+      each item in items key item.key
+        PostRow(item={item} onCancel={() => onCancel(item.key)})
+
+// Posts on their way (lib/posts/outbox.ts), on every page: docked above the bottom nav on
+// phones, a card in the corner from 768 px. Mounted once, by AppShell.
+setup
+  const items = usePostQueue()
+  const [asking, setAsking] = useState<string | null>(null)
+  // A post that goes out while we ask closes the question by itself.
+  const asked = items.find((item) => item.key === asking && item.status !== 'posting')
+  const discard = () => {
+    if (asking !== null) postQueue.discard(asking)
+    setAsking(null)
+  }
+
+fragment
+  if items.length > 0
+    PostList(items={items} onCancel={setAsking})
+  ConfirmDialog(open={asked !== undefined} onOpenChange={(open) => { if (!open) setAsking(null) }} title='Discard this post?' description="It won't be posted, and what you wrote will be lost." confirmLabel='Discard' tone='danger' onConfirm={discard})

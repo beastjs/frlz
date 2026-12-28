@@ -2,6 +2,7 @@
 import { useEffect } from 'octane'
 import { Toast as BaseToast } from '@octanejs/base-ui/toast'
 import Icon from '@/lib/icons/Icon.btsx'
+import Link from '@/components/ui/Link.btsx'
 import { onToastEvent } from '@/lib/toast'
 import './toast.css'
 
@@ -17,6 +18,8 @@ component ToastList
         div(className='min-w-0 flex-1')
           BaseToast.Title(className='text-sm font-medium leading-5 text-foreground')
           BaseToast.Description(className='mt-0.5 text-[13px] leading-5 text-muted-foreground')
+        if item.data?.link
+          Link(href={item.data.link.href} onClick={() => manager.close(item.id)} className='relative shrink-0 rounded-sm text-sm font-medium leading-5 text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-x-1 after:-inset-y-3') #{item.data.link.label}
         // 28 px to the eye; the ::after hit area makes it 44 px to a finger (toast.css
         // widens the content's clip box so the hit area is not cut off).
         BaseToast.Close(

@@ -6,6 +6,7 @@ import type { ComponentBody } from 'octane'
 import type { ComponentLoader } from './componentLoader'
 import type { IconName } from './icons/icons'
 import { jumpPageTo } from './pageScroll'
+import { createScrollMemory, documentScroll } from './scrollMemory'
 
 export type RouteAuth = 'required' | 'optional'
 
@@ -99,6 +100,16 @@ export function resolveLocation(routes: readonly RouteDef[], location: string): 
   return at === -1 ? resolveRoute(routes, location) : resolveRoute(routes, location.slice(0, at), location.slice(at))
 }
 
+/**
+ * Where a new query string for the page at `path` goes, or null once the browser is on
+ * another page: query updates are batched, and a late one mustn't land there.
+ */
+export function queryLocation(location: { pathname: string; hash: string }, path: string, search: URLSearchParams): string | null {
+  if (location.pathname !== path) return null
+  const query = search.toString()
+  return path + (query === '' ? '' : `?${query}`) + location.hash
+}
+
 let routeTable: readonly RouteDef[] = []
 
 /** Called once at startup with the table from src/routes.ts. */
@@ -120,6 +131,7 @@ export function prefetchRoute(href: string): void {
 export interface BrowserLike {
   location: { pathname: string; search: string; hash: string; href: string }
   history: {
+    readonly state?: unknown
     pushState: (data: unknown, unused: string, url: string) => void
     replaceState: (data: unknown, unused: string, url: string) => void
   }
@@ -131,9 +143,14 @@ export interface BrowserLike {
 /**
  * The URL as an external store. The snapshot is pathname + query string, so a change to
  * the query alone re-renders subscribers (a `#hash` change does not). `browser` is read
- * on each call, never at module load.
+ * on each call, never at module load. `newEntry` makes the state of each entry added;
+ * replacing an entry keeps its state.
  */
-export function createHistory(browser: () => BrowserLike, resetScroll = (win: BrowserLike) => win.scrollTo(0, 0)) {
+export function createHistory(
+  browser: () => BrowserLike,
+  resetScroll = (win: BrowserLike) => win.scrollTo(0, 0),
+  newEntry: () => unknown = () => null,
+) {
   const listeners = new Set<() => void>()
 
   const subscribe = (listener: () => void): (() => void) => {
@@ -160,9 +177,9 @@ export function createHistory(browser: () => BrowserLike, resetScroll = (win: Br
     if (path === pathname + search + hash) return
     const nextPathname = new URL(path, win.location.href).pathname
     if (opts.replace) {
-      win.history.replaceState(null, '', path)
+      win.history.replaceState(win.history.state ?? null, '', path)
     } else {
-      win.history.pushState(null, '', path)
+      win.history.pushState(newEntry(), '', path)
       if (nextPathname !== pathname) resetScroll(win)
     }
     for (const listener of listeners) listener()
@@ -171,7 +188,25 @@ export function createHistory(browser: () => BrowserLike, resetScroll = (win: Br
   return { subscribe, getSnapshot, navigate }
 }
 
-const browserHistory = createHistory(() => window, () => jumpPageTo(0))
+// Each history entry carries an id, so Back and Forward find the position it was left at.
+const FIRST_ENTRY = 'first'
+const entryOf = (state: unknown): string => (state as { entry?: string } | null)?.entry ?? FIRST_ENTRY
+const scrollMemory = createScrollMemory(documentScroll(jumpPageTo), FIRST_ENTRY)
+
+const browserHistory = createHistory(() => window, () => jumpPageTo(0), () => {
+  scrollMemory.scrolled()
+  const entry = crypto.randomUUID()
+  scrollMemory.enter(entry)
+  return { entry }
+})
+
+/** Called once at startup: Back and Forward return to where each page was left. */
+export function startScrollMemory(): void {
+  scrollMemory.enter(entryOf(window.history.state))
+  window.addEventListener('scroll', scrollMemory.scrolled, { passive: true })
+  window.addEventListener('popstate', (event) => scrollMemory.returnTo(entryOf(event.state)))
+}
+
 const getServerSnapshot = () => '/'
 
 /** Go to an in-app path (may include `?query` and `#hash`) without a page load. */

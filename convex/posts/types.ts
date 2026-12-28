@@ -1,4 +1,5 @@
 import { type Infer, v } from "convex/values";
+import type { Id } from "../_generated/dataModel";
 import { vLinkPreview } from "../lib/linkPreviews";
 import { vLiveStatus, vPostStatus, vPostType, vReactionType, vVisibility } from "../lib/validators";
 import { vReplayStatus } from "../live/schema";
@@ -77,6 +78,27 @@ export const vOriginalPostView = v.object({
   /** Present on a video post (`media` is empty): its video, or null if that is gone. */
   video: v.optional(v.union(v.null(), vPostVideoView)),
 });
+
+/** A square on the profile's Media tab (posts/mediaTiles.ts). It never carries a playback ID. */
+export interface MediaTileView {
+  postId: Id<"posts">;
+  type: "image" | "carousel" | "video";
+  /** A video Mux hasn't finished; only its author is ever sent one. */
+  processing: boolean;
+  createdAt: number;
+  /** The first image; null on a video, whose still comes with its playback tokens. */
+  imageUrl: string | null;
+  /** How many images the post has (1 on a video). */
+  mediaCount: number;
+  /** A ready video's length. */
+  durationSeconds: number | null;
+}
+
+/** A tile for media someone shared with the viewer (postShares.listMedia). */
+export interface SharedMediaTileView extends MediaTileView {
+  /** Its author's username. */
+  sharedBy: string;
+}
 
 export type PostView = Infer<typeof vOriginalPostView> & {
   /**

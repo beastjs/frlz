@@ -19,7 +19,7 @@ import type { LivePostInfo, PostMediaView, PostView } from "./types";
 import { videoViewOf } from "./video";
 
 /** An "Only you" post's image addresses are each viewer's own, checked whenever one is opened (media/tokens.ts). */
-async function mediaFor(ctx: QueryCtx, post: Doc<"posts">, viewerId: Id<"users"> | null): Promise<PostMediaView[]> {
+export async function mediaFor(ctx: QueryCtx, post: Doc<"posts">, viewerId: Id<"users"> | null): Promise<PostMediaView[]> {
   if (post.visibility === "private" && viewerId === null) return [];
   const reader = post.visibility === "private" && viewerId !== null ? ({ userId: viewerId, as: "viewer" } as const) : undefined;
   const rows = await ctx.db

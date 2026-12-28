@@ -4,6 +4,9 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Profiles have three tabs: Posts, Media and Streaming. Media is a grid of someone's photo and video posts. Streaming brings Live and Replays together: the stream on air first, then past streams. Each tab has its own link, and going back from a post returns to the tab you were on.
+- Photos and videos shared privately with you are on your own Media tab, behind the "sshh" button at the top right. Each stays covered until you open it, and is covered again each time you come back.
+- Going back or forward returns to exactly where you were on the page, long lists included.
 - Share an "Only you" post with people you follow who follow you back: Share, then Share with someone…. They get a notification that opens it, and can comment, react and bookmark. Remove them any time; unfollowing or blocking, by either of you, ends it too. Image addresses of "Only you" posts now check access each time they are opened.
 - Share any published post from its action bar: the system share sheet on phones, or Copy link, X and Facebook on desktop. Public posts get a generated Open Graph and X card with the author, text and picture. Restricted posts say who can open the link and keep the standard card.
 - Highlight web links as you compose and show a loading skeleton while the first link's preview loads.

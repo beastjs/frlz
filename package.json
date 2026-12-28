@@ -36,6 +36,7 @@
     "@mux/ts": "16.5.0",
     "@mux/upchunk": "3.5.0",
     "@octanejs/base-ui": "0.2.1",
+    "@octanejs/nuqs": "0.1.71",
     "@octanejs/tanstack-form": "^0.0.79",
     "beast-tsrx": "0.29.0",
     "cheerio": "1.2.0",

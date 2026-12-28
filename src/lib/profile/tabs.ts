@@ -1,8 +1,16 @@
 // The profile page's content tabs.
+import type { ListView } from '../listView'
 
-export type ProfileTabValue = 'posts' | 'live' | 'replays'
+/** In display order; the first is the default. Each is the page address's `?tab=`. */
+export const PROFILE_TABS = ['posts', 'media', 'streaming'] as const
 
-/** The chosen tab, or Posts once you move on to another profile (`/u/a` → `/u/b`). */
-export function profileTab(state: { username: string; tab: ProfileTabValue }, username: string): ProfileTabValue {
-  return state.username === username ? state.tab : 'posts'
+/**
+ * What the Streaming tab shows, from whether a stream is on air and the past streams' list.
+ * It waits for the live answer, so a stream on air never pushes the list down as it
+ * arrives, and is empty only with neither.
+ */
+export function streamingView(live: 'loading' | 'off' | 'on', replays: ListView): 'loading' | 'empty' | 'content' {
+  if (live === 'on') return 'content'
+  if (live === 'loading' || replays === 'loading') return 'loading'
+  return replays === 'empty' ? 'empty' : 'content'
 }

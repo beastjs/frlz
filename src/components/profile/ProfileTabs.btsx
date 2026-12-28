@@ -1,6 +1,5 @@
 module
   import type { Id } from '@@/convex/_generated/dataModel'
-  import type { ProfileTabValue as TabValue } from '@/lib/profile/tabs'
 
   export interface ProfileTabsProps {
     userId: Id<'users'>
@@ -8,30 +7,34 @@ module
     isSelf: boolean
   }
 
-  const TABS = [
-    { value: 'posts', label: 'Posts' },
-    { value: 'live', label: 'Live' },
-    { value: 'replays', label: 'Replays' },
-  ] as const satisfies readonly { value: TabValue; label: string }[]
+  const LABELS = { posts: 'Posts', media: 'Media', streaming: 'Streaming' } as const
+  const TABS = PROFILE_TABS.map((value) => ({ value, label: LABELS[value] }))
+  const PARSERS = {
+    tab: parseAsStringLiteral(PROFILE_TABS).withDefault(PROFILE_TABS[0]),
+    /** Whether your Media tab shows what others shared with you. */
+    shared: parseAsBoolean.withDefault(false),
+  }
 
-import { useState } from 'octane'
+import { parseAsBoolean, parseAsStringLiteral, useQueryStates } from '@octanejs/nuqs'
 import ProfilePosts from '@/components/posts/ProfilePosts.btsx'
-import ProfileLive from '@/components/profile/ProfileLive.btsx'
-import ProfileReplays from '@/components/profile/ProfileReplays.btsx'
+import ProfileMedia from '@/components/profile/ProfileMedia.btsx'
+import ProfileStreaming from '@/components/profile/ProfileStreaming.btsx'
 import Tabs from '@/components/ui/Tabs.btsx'
-import { profileTab } from '@/lib/profile/tabs'
+import { PROFILE_TABS } from '@/lib/profile/tabs'
 
 props { userId, username, isSelf }: ProfileTabsProps
 
-// The chosen tab belongs to one profile: moving on to another starts at Posts.
+// The chosen tab is the address's `?tab=` (none on Posts), so opening a post and coming
+// back returns to it, and a tab can be linked to. Switching replaces the history entry:
+// Back leaves the profile rather than stepping through its tabs. Shared media (`?shared=`)
+// is there for the same return trip, and is put away when you switch tabs.
 setup
-  const [chosen, setChosen] = useState<{ username: string; tab: TabValue }>({ username, tab: 'posts' })
-  const tab = profileTab(chosen, username)
+  const [{ tab, shared }, setQuery] = useQueryStates(PARSERS)
 
-Tabs(items={TABS} value={tab} onValueChange={(next: string) => setChosen({ username, tab: next as TabValue })} aria-label='Profile content')
+Tabs(items={TABS} value={tab} onValueChange={(next: string) => void setQuery({ tab: PARSERS.tab.parse(next), shared: null })} aria-label='Profile content')
   if tab === 'posts'
     ProfilePosts(userId={userId} username={username} isSelf={isSelf})
-  elseif tab === 'live'
-    ProfileLive(userId={userId} username={username} isSelf={isSelf})
+  elseif tab === 'media'
+    ProfileMedia(userId={userId} username={username} isSelf={isSelf} showShared={isSelf && shared} onShowShared={(show: boolean) => void setQuery({ shared: show })})
   else
-    ProfileReplays(userId={userId} username={username} isSelf={isSelf})
+    ProfileStreaming(userId={userId} username={username} isSelf={isSelf})

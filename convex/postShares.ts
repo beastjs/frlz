@@ -1,6 +1,7 @@
 // Sharing an "Only you" post with people you follow who follow you back. The list is the
 // author's alone: nobody else learns who is on it, or that it exists. Who may then open
 // the post is lib/visibility.ts#isSharedWith. See posts/shares.ts for the rows.
+import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
@@ -8,11 +9,13 @@ import { profileCard, requireOtherUser } from "./graph/people";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { enforceRateLimit } from "./lib/rateLimits";
-import { isFollowing, isSharedWith } from "./lib/visibility";
+import { hiddenAuthors, isFollowing, isSharedWith } from "./lib/visibility";
 import { notify } from "./notifications/notify";
 import { requireOwnLivePost } from "./posts/access";
+import { toMediaTile } from "./posts/mediaTiles";
 import { SHARE_PEOPLE_MAX } from "./posts/shareLimits";
 import { shareOf, sharesOf } from "./posts/shares";
+import type { SharedMediaTileView } from "./posts/types";
 import { type ProfileView, vProfileView } from "./profiles/types";
 import { searchTerms } from "./search/query";
 
@@ -127,5 +130,32 @@ export const people = query({
     const cards = await Promise.all(offered.filter((userId) => userId !== null).slice(0, PEOPLE_LIMIT)
       .map((userId) => profileCard(ctx, userId, ownerId)));
     return cards.filter((card) => card !== null);
+  },
+});
+
+/**
+ * Photo and video posts others shared with the caller and that they may still open, last
+ * shared first: "Shared with you" on their own Media tab. It takes no user, so nobody can
+ * ask for anyone else's; signed out it is empty. Someone they muted is left out, as from
+ * their notifications. A page can come back short while more follow.
+ */
+export const listMedia = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<SharedMediaTileView>> => {
+    const viewer = await getCurrentUser(ctx);
+    if (viewer === null) return { page: [], isDone: true, continueCursor: args.paginationOpts.cursor ?? "" };
+    const hidden = hiddenAuthors(ctx, viewer._id);
+    const result = await ctx.db
+      .query("post_shares")
+      .withIndex("by_user", (q) => q.eq("userId", viewer._id))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const tiles = await Promise.all(result.page.map(async (row) => {
+      const post = await ctx.db.get("posts", row.postId);
+      if (post === null || (await hidden(post.authorId)) || !(await isSharedWith(ctx, viewer._id, post))) return null;
+      const [tile, author] = await Promise.all([toMediaTile(ctx, post, viewer._id), profileCard(ctx, post.authorId, viewer._id)]);
+      return tile === null || author === null ? null : { ...tile, sharedBy: author.username };
+    }));
+    return { ...result, page: tiles.filter((tile) => tile !== null) };
   },
 });

@@ -368,6 +368,25 @@ describe("video posts", () => {
     expect(tags).toEqual([]);
   });
 
+  test("the Media tab shows a video to its author while processing, to everyone once ready, to nobody once failed", async () => {
+    const t = setup();
+    const { ana, cat } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    const media = async (as: TestAs | Test) =>
+      (await as.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 10, cursor: null } })).page;
+    const tile = { postId, type: "video", imageUrl: null, mediaCount: 1, createdAt: expect.any(Number) };
+    expect(await media(ana.as)).toEqual([{ ...tile, processing: true, durationSeconds: null }]);
+    expect(await media(cat.as)).toEqual([]);
+    await muxFinishes(t, assetId, uploadId);
+    for (const viewer of [ana.as, cat.as, t]) {
+      const page = await media(viewer);
+      expect(page).toEqual([{ ...tile, processing: false, durationSeconds: 12.5 }]);
+      expect(JSON.stringify(page)).not.toContain(PLAYBACK_ID);
+    }
+    await t.run((ctx) => ctx.db.patch("posts", postId, { status: "failed" }));
+    expect(await media(ana.as)).toEqual([]);
+  });
+
   test("asset.ready publishes and fans out", async () => {
     const t = setup();
     const { ana, ben } = await people(t);

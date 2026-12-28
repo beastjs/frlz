@@ -23,11 +23,12 @@ import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { scheduleLinkPreview } from "./posts/linkPreviews";
+import { MEDIA_SCAN_MAX, toMediaTile } from "./posts/mediaTiles";
 import { postByline, postContentProblem, postTextProblem } from "./posts/rules";
 import { clip, shareCard } from "./posts/share";
 import { deleteShareCard, scheduleShareCard } from "./posts/shareCardStore";
 import { clearShares } from "./posts/shares";
-import type { PostView } from "./posts/types";
+import type { MediaTileView, PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
 import { notifyMentions, syncHashtags, syncMentions } from "./posts/write";
@@ -333,6 +334,42 @@ export const listByAuthor = query({
       ),
     );
     return { ...result, page: views.filter((view) => view !== null) };
+  },
+});
+
+/**
+ * `userId`'s image, carousel and video posts the caller may see, newest first, as tiles
+ * (the profile's Media tab), by the same rules as `listByAuthor`. Reposts, live
+ * announcements and replays are left out, and so is the author's failed video, which stays
+ * on the Posts tab. A page can come back short while more follow. Public.
+ */
+export const listMediaByAuthor = query({
+  args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<MediaTileView>> => {
+    const viewer = await getCurrentUser(ctx);
+    const viewerId = viewer?._id ?? null;
+    const access = await authorAccess(ctx, viewerId, args.userId);
+    if (!access.canViewContent) {
+      return { page: [], isDone: true, continueCursor: args.paginationOpts.cursor ?? "" };
+    }
+    // Filtered while paginating, so posts without media don't use up the page.
+    const result = await ctx.db
+      .query("posts")
+      .withIndex("by_author_and_created", (q) => q.eq("authorId", args.userId))
+      .order("desc")
+      .filter((q) =>
+        q.and(
+          q.or(q.eq(q.field("type"), "image"), q.eq(q.field("type"), "carousel"), q.eq(q.field("type"), "video")),
+          q.or(q.eq(q.field("status"), "published"), q.eq(q.field("status"), "processing")),
+          q.eq(q.field("repostOfId"), undefined),
+          q.eq(q.field("deletedAt"), undefined),
+        ),
+      )
+      .paginate({ maximumRowsRead: MEDIA_SCAN_MAX, ...args.paginationOpts });
+    const tiles = await Promise.all(
+      result.page.map(async (post) => (canViewPostWith(access, viewerId, post) ? await toMediaTile(ctx, post, viewerId) : null)),
+    );
+    return { ...result, page: tiles.filter((tile) => tile !== null) };
   },
 });
 

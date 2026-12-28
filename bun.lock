@@ -19,6 +19,7 @@
         "@mux/ts": "16.5.0",
         "@mux/upchunk": "3.5.0",
         "@octanejs/base-ui": "0.2.1",
+        "@octanejs/nuqs": "0.1.71",
         "@octanejs/tanstack-form": "^0.0.79",
         "beast-tsrx": "0.29.0",
         "cheerio": "1.2.0",
@@ -441,6 +442,8 @@
 
     "@octanejs/motion": ["@octanejs/motion@0.3.9", "", { "dependencies": { "motion": "^12.42.2", "motion-dom": "^12.0.0" }, "peerDependencies": { "octane": "^0.31.0" } }, "sha512-OzlGrapA5EL5Co63EOnjZ31+UKG4x61cYETcRl+VhxQV/Qv+znlPZQsmGoOL1rn++LLvu4/j3VO28UXnAvxKgg=="],
 
+    "@octanejs/nuqs": ["@octanejs/nuqs@0.1.71", "", { "dependencies": { "@standard-schema/spec": "1.1.0" }, "peerDependencies": { "octane": "^0.31.0" } }, "sha512-pC+ILxYhieqjN2eesSNgjeBCYTGHbetDHaWlA+Mr6WsH59uwAyN3kJHkQEqX81IDNGHb62WxhQpYfjbLwGuhjw=="],
+
     "@octanejs/rsbuild-plugin": ["@octanejs/rsbuild-plugin@0.2.14", "", { "dependencies": { "@octanejs/app-core": "0.3.14", "@octanejs/rspack-plugin": "0.3.6" }, "peerDependencies": { "@rsbuild/core": "^2.0.0", "octane": "^0.31.0" }, "bin": { "octane-rsbuild-preview": "src/bin/preview.js" } }, "sha512-HaSzqkXm6rpkTJ9AC/VqIKKOOhxQLEwY45Bq8KoFF/sCCi2J3RJiEjDNAHWZcLGytUYJd7d+fe88iLQFpElXAQ=="],
 
     "@octanejs/rspack-plugin": ["@octanejs/rspack-plugin@0.3.6", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5" }, "peerDependencies": { "@rspack/core": "^2.0.0", "octane": "^0.31.0" } }, "sha512-0mx0faELC3rQWeXcpFjLKwOtPAfYnmOZ299rxrEiz15J8zW/72S2OfWUu8jjwpJTgys8TzYfYIUexVd2BXZPyg=="],
@@ -694,6 +697,8 @@
     "@smithy/types": ["@smithy/types@4.21.0", "", { "dependencies": { "tslib": "^2.6.2" } }, "sha512-4zXqqxCPZFUQ5ByaqaCrMCiaKo2aJ7df05sVEy+hdWMtDzNXIkPoy8S0ZpgYZSrBAii/3YtLAAkfq92lNeEd0g=="],
 
     "@speed-highlight/core": ["@speed-highlight/core@1.2.24", "", {}, "sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw=="],
+
+    "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
     "@sveltejs/acorn-typescript": ["@sveltejs/acorn-typescript@1.0.13", "", { "peerDependencies": { "acorn": "^8.9.0" } }, "sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ=="],
 

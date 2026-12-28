@@ -1,0 +1,40 @@
+module
+  import type { SharedMediaTileView } from '@@/convex/posts/types'
+
+  export interface SharedMediaTileProps {
+    tile: SharedMediaTileView
+  }
+
+import { useEffect, useRef, useState } from 'octane'
+import MediaTile from '@/components/posts/MediaTile.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { mediaTileKind } from '@/lib/posts/mediaTile'
+
+// Media someone shared with you, covered until you open it: nothing of it is loaded before
+// then. Opening shows it in place, as a tile that links to its post. Only this component
+// remembers that, so leaving the tab or the page covers it again.
+props { tile }: SharedMediaTileProps
+
+setup
+  const [open, setOpen] = useState(false)
+  const shownRef = useRef<HTMLDivElement | null>(null)
+  const kind = mediaTileKind(tile)
+
+  // The button that had focus is gone: hand it to the tile in its place.
+  useEffect(() => {
+    if (open) shownRef.current?.querySelector('a')?.focus({ preventScroll: true })
+  }, [open])
+
+if open
+  div(ref={shownRef})
+    MediaTile(tile={tile})
+else
+  button(
+    ~ type='button'
+    ~ onClick={() => setOpen(true)}
+    ~ aria-label={`Show ${kind.toLowerCase()} shared by @${tile.sharedBy}`}
+    ~ className='flex aspect-square w-full flex-col items-center justify-center gap-1 overflow-hidden bg-surface-2 px-2 text-center text-xs text-muted-foreground outline-none transition-[transform,color] duration-150 ease-out hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent active:scale-[0.98] motion-reduce:active:scale-100'
+    ~ )
+    Icon(name='eye-off' size={20})
+    span(className='mt-1 max-w-full truncate font-medium text-foreground') #{`@${tile.sharedBy}`}
+    span #{kind}

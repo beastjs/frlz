@@ -1,6 +1,6 @@
 import { componentLoader } from "./componentLoader";
 import { describe, expect, test } from "vitest";
-import { buildPath, createHistory, matchRoute, parseQuery, resolveLocation, resolveRoute, type BrowserLike, type RouteDef } from "./router";
+import { buildPath, createHistory, matchRoute, parseQuery, queryLocation, resolveLocation, resolveRoute, type BrowserLike, type RouteDef } from "./router";
 
 describe("matchRoute", () => {
   test("captures a named param", () => {
@@ -186,4 +186,44 @@ describe("history store", () => {
     expect(calls).toBe(0);
     expect(fake.scrolls).toEqual([]);
   });
+});
+
+describe("queryLocation", () => {
+  const at = { pathname: "/u/ana", hash: "" };
+
+  test("puts the query on the page it was made for, keeping the hash", () => {
+    expect(queryLocation(at, "/u/ana", new URLSearchParams({ tab: "media" }))).toBe("/u/ana?tab=media");
+    expect(queryLocation({ ...at, hash: "#x" }, "/u/ana", new URLSearchParams({ q: "a&b c", tab: "media" }))).toBe("/u/ana?q=a%26b+c&tab=media#x");
+  });
+
+  test("an empty query leaves no question mark", () => {
+    expect(queryLocation(at, "/u/ana", new URLSearchParams())).toBe("/u/ana");
+  });
+
+  test("a late update for a page already left goes nowhere", () => {
+    expect(queryLocation({ pathname: "/p/1", hash: "" }, "/u/ana", new URLSearchParams({ tab: "media" }))).toBeNull();
+  });
+});
+
+test("each new history entry gets its own state, and replacing keeps the one it has", () => {
+  const states: unknown[] = [];
+  let state: unknown = null;
+  const location = { pathname: "/u/ana", search: "", hash: "", href: "https://example.test/u/ana" };
+  const write = (data: unknown) => {
+    state = data;
+    states.push(data);
+  };
+  const browser: BrowserLike = {
+    location,
+    history: { get state() { return state; }, pushState: write, replaceState: write },
+    scrollTo: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  let entries = 0;
+  const history = createHistory(() => browser, () => {}, () => ({ entry: ++entries }));
+  history.navigate("/p/1");
+  history.navigate("/p/1?tab=media", { replace: true });
+  history.navigate("/p/2");
+  expect(states).toEqual([{ entry: 1 }, { entry: 1 }, { entry: 2 }]);
 });

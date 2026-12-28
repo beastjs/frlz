@@ -126,6 +126,7 @@ import type * as posts_access from "../posts/access.js";
 import type * as posts_counters from "../posts/counters.js";
 import type * as posts_linkPreviewFetch from "../posts/linkPreviewFetch.js";
 import type * as posts_linkPreviews from "../posts/linkPreviews.js";
+import type * as posts_mediaTiles from "../posts/mediaTiles.js";
 import type * as posts_parse from "../posts/parse.js";
 import type * as posts_rules from "../posts/rules.js";
 import type * as posts_serveShareCard from "../posts/serveShareCard.js";
@@ -298,6 +299,7 @@ declare const fullApi: ApiFromModules<{
   "posts/counters": typeof posts_counters;
   "posts/linkPreviewFetch": typeof posts_linkPreviewFetch;
   "posts/linkPreviews": typeof posts_linkPreviews;
+  "posts/mediaTiles": typeof posts_mediaTiles;
   "posts/parse": typeof posts_parse;
   "posts/rules": typeof posts_rules;
   "posts/serveShareCard": typeof posts_serveShareCard;

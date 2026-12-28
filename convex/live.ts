@@ -358,7 +358,7 @@ export const listLive = query({
 
 /**
  * `userId`'s broadcast on air now (live or reconnecting), if the caller may watch it, else
- * null: the profile's Live badge and Live tab. Public.
+ * null: the profile's Live badge and Streaming tab. Public.
  */
 export const liveNow = query({
   args: { userId: v.id("users") },
@@ -373,7 +373,7 @@ export const liveNow = query({
 
 /**
  * `userId`'s finished broadcasts with a ready replay that the caller may watch, newest
- * first (the profile's Replays tab). A page can come back shorter than asked. Public.
+ * first (the profile's Streaming tab). A page can come back shorter than asked. Public.
  */
 export const listReplays = query({
   args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },

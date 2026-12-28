@@ -84,4 +84,4 @@ AppShell(wide={route?.path === ADMIN_PATH || route?.path === CREATOR_ANALYTICS_P
       pending
         PageLoading
       catch error, reset
-        RouteError(error={error} reset={() => { route?.page.retry(); reset() }})
+        RouteError(recover={true} error={error} reset={() => { route?.page.retry(); reset() }})

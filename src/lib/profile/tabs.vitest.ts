@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'vitest'
-import { profileTab } from './tabs'
+import { streamingView } from './tabs'
 
-describe('profileTab', () => {
-  test("keeps the chosen tab on the same profile and starts over on another one", () => {
-    const state = { username: 'ana', tab: 'live' as const }
-    expect(profileTab(state, 'ana')).toBe('live')
-    expect(profileTab(state, 'ben')).toBe('posts')
+describe('streamingView', () => {
+  test('a stream on air shows at once, whatever the replays are doing', () => {
+    for (const replays of ['loading', 'empty', 'list'] as const) expect(streamingView('on', replays)).toBe('content')
+  })
+
+  test('off air, it waits for the replays and is empty only without any', () => {
+    expect(streamingView('off', 'loading')).toBe('loading')
+    expect(streamingView('off', 'list')).toBe('content')
+    expect(streamingView('off', 'empty')).toBe('empty')
+  })
+
+  test('nothing shows before the live answer is in, so replays never jump down', () => {
+    for (const replays of ['loading', 'empty', 'list'] as const) expect(streamingView('loading', replays)).toBe('loading')
   })
 })

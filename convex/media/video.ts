@@ -18,6 +18,7 @@ import { fail } from "../lib/errors";
 import { enforceRateLimit } from "../lib/rateLimits";
 import { mirrorAsset, mirrorUpload } from "../live/providers/mux/sanitize";
 import { failVideoPost, postOfAsset, publishVideoPost } from "../posts/video";
+import { syncReel } from "../reels/list";
 import { isVideoContentType, validateVideoFile } from "./rules";
 
 /** Step 1 of createVideoUpload: a `pending` video asset for the caller, checked. */
@@ -244,5 +245,10 @@ export async function processVideoAssetEvent(
   }
   await ctx.db.patch("media_assets", asset._id, { ...idPatch, ...fields, status: "ready" });
   const published = await publishVideoPost(ctx, asset._id);
+  if (asset.status === "ready" && !published) {
+    // A repeat can still bring another length or shape, which decide a place in Reels.
+    const post = await postOfAsset(ctx, asset._id);
+    if (post?.status === "published") await syncReel(ctx, post._id);
+  }
   return asset.status === "ready" && !published ? "no_change" : "applied";
 }

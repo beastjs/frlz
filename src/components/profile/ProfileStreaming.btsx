@@ -1,0 +1,89 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+
+  export interface ProfileStreamingProps {
+    userId: Id<'users'>
+    username: string
+    isSelf: boolean
+  }
+
+  const PAGE_SIZE = 10
+
+import { api } from '@@/convex/_generated/api'
+import ReplayRow from '@/components/live/ReplayRow.btsx'
+import ReplaySkeleton from '@/components/live/ReplaySkeleton.btsx'
+import StatusPill from '@/components/live/StatusPill.btsx'
+import ViewerCount from '@/components/live/ViewerCount.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useNow } from '@/lib/clock'
+import { usePaginatedQuery, useQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { GO_LIVE_PATH } from '@/lib/live/creatorPaths'
+import { watchPath } from '@/lib/live/status'
+import { sessionMeta } from '@/lib/live/viewer'
+import { streamingView } from '@/lib/profile/tabs'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+
+// The profile's Streaming tab: the broadcast on air now (live.liveNow, which asks the same
+// access rule as the watch page), then finished ones with a ready replay you may watch
+// (live.listReplays), newest first, loading more as you scroll. The live card appears and
+// leaves with the broadcast. A page of replays can come back short while more follow, so
+// the empty state waits for the last page.
+props { userId, username, isSelf }: ProfileStreamingProps
+
+setup
+  const live = useQuery(api.live.liveNow, { userId })
+  const replays = usePaginatedQuery(api.live.listReplays, { userId }, { initialNumItems: PAGE_SIZE })
+  const sentinelRef = useLoadMoreOnScroll(replays.status, replays.loadMore, PAGE_SIZE)
+  const now = useNow()
+  const replaysView = listView(replays.status, replays.results.length)
+  const view = streamingView(live === undefined ? 'loading' : live === null ? 'off' : 'on', replaysView)
+
+fragment
+  if view === 'loading'
+    ReplaySkeleton
+  elseif view === 'empty'
+    div(className='flex flex-col items-center px-6 py-16 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='broadcast' size={22})
+      p(className='mt-4 text-sm font-medium') No streams yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{isSelf ? 'When you go live, your stream and its replay show up here.' : `When @${username} goes live, you can watch here.`}
+      if isSelf
+        Link(href={GO_LIVE_PATH} className={buttonClass('secondary', 'sm', 'mt-6')}) Go live
+  else
+    fragment
+      if live
+        fragment
+          div(className='p-4 transition-opacity duration-200 ease-out starting:opacity-0')
+            Link(href={watchPath(live.sessionId)} className='group block rounded-md outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.98] motion-reduce:active:scale-100')
+              div(className='relative aspect-video overflow-hidden rounded-md border border-border bg-surface')
+                if live.thumbnailUrl
+                  img(src={live.thumbnailUrl} alt='' className='size-full object-cover')
+                else
+                  div(className='grid size-full place-items-center bg-gradient-to-br from-surface-2 via-surface to-background text-muted-foreground')
+                    Icon(name='broadcast' size={28})
+                div(className='pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-2')
+                  StatusPill(status={live.status})
+                  ViewerCount(count={live.viewerCount} tone='overlay' hideZero={true})
+              div(className='mt-3 flex items-center justify-between gap-3')
+                div(className='min-w-0')
+                  p(className='line-clamp-2 break-words text-sm font-semibold leading-5') #{live.title}
+                  p(className='text-xs text-muted-foreground') #{sessionMeta({ status: live.status, startedAt: live.startedAt, endedAt: null }, now)}
+                span(className={buttonClass('primary', 'sm', 'shrink-0 bg-live hover:bg-live/90')})
+                  | Watch
+                  Icon(name='arrow-right' size={14})
+          if replaysView === 'list'
+            h2(className='border-t border-border px-4 pb-1 pt-4 text-sm font-semibold') Past streams
+          elseif replaysView === 'loading'
+            ReplaySkeleton
+      if replaysView === 'list'
+        ul(aria-label='Past streams' className='divide-y divide-border')
+          each replay in replays.results key replay.sessionId
+            li
+              ReplayRow(replay={replay})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if replays.status === 'loadingMore' && replays.results.length > 0
+      Spinner(size={16})

@@ -237,9 +237,11 @@ a {
   height: var(--topbar-height);
 }
 
-/* Phone bottom nav height; the main column and toasts leave room for it. */
+/* Phone bottom nav height; the main column and toasts leave room for it, and for the posts
+   on their way (PostStatus.btsx sets their height while there are any). */
 :root {
   --bottom-nav-height: 0px;
+  --post-status-height: 0px;
 }
 
 @media (max-width: 767.98px) {

@@ -9,6 +9,8 @@ export type { MeResult, SessionStatus }
 
 export interface SessionState {
   status: SessionStatus
+  /** The Firebase account being signed in, known before its Convex account (`me`) has loaded. Null when signed out. */
+  uid: string | null
   me: MeResult | null
 }
 
@@ -50,7 +52,7 @@ export interface Session {
 }
 
 export function createSession(deps: SessionDeps): Session {
-  const store = createStore<SessionState>()(() => ({ status: 'loading', me: null }))
+  const store = createStore<SessionState>()(() => ({ status: 'loading', uid: null, me: null }))
 
   // `undefined` until Firebase first reports. Each sign-in (and each retry) gets a new
   // generation, so late answers for an earlier attempt are dropped.
@@ -129,10 +131,11 @@ export function createSession(deps: SessionDeps): Session {
     )
   }
 
-  const signIn = () => {
+  const signIn = (account: string) => {
     const current = ++generation
     cancelPending()
-    store.setState({ status: 'loading', me: null })
+    // Before Convex gets the new account's credentials, so nothing left from the one before can use them.
+    store.setState({ status: 'loading', uid: account, me: null })
     deps.connect()
     ensureThenFollow(current, 0)
   }
@@ -142,13 +145,13 @@ export function createSession(deps: SessionDeps): Session {
     if (next === uid) return
     uid = next
     if (next !== null) {
-      signIn()
+      signIn(next)
       return
     }
     generation++
     cancelPending()
     deps.disconnect()
-    store.setState({ status: 'signedOut', me: null })
+    store.setState({ status: 'signedOut', uid: null, me: null })
   }
 
   return {
@@ -163,7 +166,7 @@ export function createSession(deps: SessionDeps): Session {
     },
     retry() {
       if (store.getState().status !== 'error' || typeof uid !== 'string') return
-      signIn()
+      signIn(uid)
     },
   }
 }

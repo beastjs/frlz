@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test.beforeEach(async ({ context, baseURL }) => {
   // These scenarios exercise the signed-out UI. Keep all provider traffic local to the test.
@@ -77,18 +77,44 @@ test("search restores the query and selected tab through browser history", async
   await expect(field).toHaveValue("ridge walk");
 });
 
-test("mobile navigation opens the public Live page and Back returns to Explore", async ({ page }) => {
+test("mobile navigation opens public Reels, its switch opens Live, and Back returns to Explore", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/explore");
   const primary = page.getByRole("navigation", { name: "Primary" });
+  const reels = primary.getByRole("link", { name: "Reels" });
+  const sections = page.getByRole("navigation", { name: "Reels sections" });
   await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
-  await primary.getByRole("link", { name: "Live" }).click();
+  await expect(primary.getByRole("link", { name: "Live" })).toHaveCount(0);
+
+  await reels.click();
+  await expect(page).toHaveURL("/reels");
+  await expect(page.getByRole("heading", { name: "Reels", exact: true })).toBeAttached();
+  await expect(sections.getByRole("link", { name: "Reels" })).toHaveAttribute("aria-current", "page");
+  await expect(reels).toHaveAttribute("aria-current", "page");
+
+  await sections.getByRole("link", { name: "Live" }).click();
   await expect(page).toHaveURL("/live");
   await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
-  await expect(primary.getByRole("link", { name: "Live" })).toHaveAttribute("aria-current", "page");
+  await expect(sections.getByRole("link", { name: "Live" })).toHaveAttribute("aria-current", "page");
+  await expect(sections.getByRole("link", { name: "Reels" })).not.toHaveAttribute("aria-current");
+  await expect(reels).toHaveAttribute("aria-current", "page");
+
+  await page.goBack();
+  await expect(page).toHaveURL("/reels");
   await page.goBack();
   await expect(page).toHaveURL("/explore");
   await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+  await expect(reels).not.toHaveAttribute("aria-current");
+});
+
+test("the menu's Reels link leaves Live for Reels, though it is highlighted there", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/live");
+  const reels = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Reels" });
+  await expect(reels).toHaveAttribute("aria-current", "page");
+  await reels.click();
+  await expect(page).toHaveURL("/reels");
+  await expect(page.getByRole("navigation", { name: "Reels sections" }).getByRole("link", { name: "Reels" })).toHaveAttribute("aria-current", "page");
 });
 
 test("the post composer prompts signed-out visitors to sign in", async ({ page }) => {
@@ -114,4 +140,60 @@ test("an unknown deep link shows the app's not-found page", async ({ page }) => 
   await expect(page).toHaveTitle("Page not found · Super Crush");
   await page.getByRole("link", { name: "Go home" }).click();
   await expect(page).toHaveURL("/login");
+});
+
+/**
+ * The site moves to another release while the tab is open: pages the tab hasn't loaded are
+ * gone, and stay gone after `reloads` reloads. Returns how many times /explore was requested
+ * from the server, which only a reload does.
+ */
+async function replaceRelease(page: Page, { newer = true, reloads = 0 } = {}) {
+  let documents = 0;
+  await page.route("**/static/js/async/**", (route) => documents > reloads ? route.continue() : route.fulfill({ status: 404 }));
+  await page.route((url) => url.pathname === "/explore", (route) => {
+    documents++;
+    return route.continue();
+  });
+  await page.route((url) => url.pathname === "/", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    await route.fulfill({ response, body: newer ? html.replaceAll("/static/js/index.", "/static/js/newer.") : html });
+  });
+  return () => documents;
+}
+
+const exploreLink = (page: Page) => page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Explore" });
+
+test("a tab left open across a release reloads by itself onto the page being opened", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  const documents = await replaceRelease(page);
+  await exploreLink(page).hover();
+  await page.waitForTimeout(500);
+  expect(documents()).toBe(0);
+  await exploreLink(page).click();
+  await expect(page.getByRole("navigation", { name: "Explore sections" })).toBeVisible();
+  await expect(page).toHaveURL("/explore");
+  expect(documents()).toBe(1);
+});
+
+test("a page still missing after that reload asks instead of looping", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  const documents = await replaceRelease(page, { reloads: 1 });
+  await exploreLink(page).click();
+  await expect(page.getByText("Super Crush was updated")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(documents()).toBe(1);
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Explore sections" })).toBeVisible();
+});
+
+test("a page that fails to load on the current release never reloads the tab", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  const documents = await replaceRelease(page, { newer: false });
+  await exploreLink(page).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(documents()).toBe(0);
 });

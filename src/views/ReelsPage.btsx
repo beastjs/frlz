@@ -1,0 +1,110 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+  import type { ReelPlace } from '@/lib/reels/order'
+
+  const PAGE_SIZE = 12
+
+  /** `gone`: reels that left while being watched, so a feed that hasn't caught up can't bring them back. */
+  type Visit = { reels: ReelPlace[]; activeId: Id<'posts'> | null; gone: ReadonlySet<Id<'posts'>> }
+
+import { useEffect, useEffectEvent, useLinkedState, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import { REEL_BOX_CLASS, REEL_PLACE_CLASS } from '@/components/reels/Reel.btsx'
+import ReelStage from '@/components/reels/ReelStage.btsx'
+import ReelsSwitch from '@/components/reels/ReelsSwitch.btsx'
+import Button from '@/components/ui/Button.btsx'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import Icon from '@/lib/icons/Icon.btsx'
+import { listView } from '@/lib/listView'
+import { requestComposer } from '@/lib/posts/openComposer'
+import { settle, wantsMore, without } from '@/lib/reels/order'
+import { forgetSignIn, noteSignIn, saveVisit, startVisit } from '@/lib/reels/visit'
+import { currentEntry } from '@/lib/router'
+import { useViewer } from '@/stores/session'
+
+component ReelsLoading
+  // The shape of what is coming, after a moment, so a quick answer doesn't flash it.
+  div(role='status' className={['min-h-0 flex-1 opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0', REEL_PLACE_CLASS]})
+    span(className='sr-only') Loading reels
+    div(className={[REEL_BOX_CLASS, 'bg-surface md:rounded-2xl']})
+
+component ReelsFeed
+  props { entry, viewerId }: { entry: string; viewerId: Id<'users'> | null }
+  setup
+    const feed = usePaginatedQuery(api.reels.feed, {}, { initialNumItems: PAGE_SIZE, fresh: true })
+    const [start] = useState(() => {
+      const { visit, returnTo } = startVisit(entry, viewerId)
+      const saved = visit ?? { order: returnTo === null ? [] : [returnTo], activeId: returnTo }
+      return { ...saved, restored: new Set(saved.order) }
+    })
+    // A sign-in return is also just a place. Restored IDs rely on Reel's own
+    // fresh check, even if a feed page arrived before a refusal or error.
+    const [visit, setVisit] = useLinkedState(feed.results, (results, previous?: { value: Visit }): Visit => {
+      const { reels, activeId, gone } = previous?.value ?? {
+        reels: start.order.map((postId) => ({ postId, post: null })),
+        activeId: start.activeId,
+        gone: new Set(),
+      }
+      const next = settle(reels, results.filter(({ postId }) => !gone.has(postId) && !start.restored.has(postId)))
+      return { reels: next, activeId: activeId ?? next[0]?.postId ?? null, gone }
+    })
+    const { reels, activeId } = visit
+    const view = listView(feed.status, reels.length)
+
+    useEffect(() => {
+      if (reels.length > 0) saveVisit(entry, viewerId, { order: reels.map((reel) => reel.postId), activeId })
+    }, [reels, activeId])
+
+    // `feed` changes with every page, one that adds nothing included.
+    useEffect(() => {
+      const activeIndex = Math.max(0, reels.findIndex((reel) => reel.postId === activeId))
+      if (wantsMore(feed.status, activeIndex, reels.length)) feed.loadMore(PAGE_SIZE)
+    }, [feed, reels, activeId])
+
+    const leave = useEffectEvent(() => noteSignIn(window.location.pathname, activeId))
+    useEffect(() => {
+      forgetSignIn()
+      return () => leave()
+    }, [])
+
+    const show = (postId: Id<'posts'>) => setVisit((current) => ({ ...current, activeId: postId }))
+    const remove = (postId: Id<'posts'>) => setVisit((current) => ({ ...without(current.reels, postId, current.activeId), gone: new Set([...current.gone, postId]) }))
+  fragment
+    ReelsSwitch(active='reels' overlay={view === 'list'})
+    if view === 'list'
+      ReelStage(reels={reels} activeId={activeId} ended={feed.status === 'exhausted'} onActive={show} onGone={remove})
+    elseif view === 'loading'
+      ReelsLoading
+    else
+      section(className='flex flex-1 flex-col items-center justify-center px-6 pb-12 text-center')
+        div(className='grid size-12 place-items-center rounded-full bg-surface text-muted-foreground')
+          Icon(name='reels' size={24})
+        p(className='mt-4 text-sm font-medium') No reels yet
+        Button(variant='secondary' className='mt-6 h-11' onClick={requestComposer}) Post a video
+
+// /reels — short upright and square public videos (reels.feed), one to a screen. The order
+// is settled for the visit, and Back returns to the reel it was left on (lib/reels/visit.ts).
+setup
+  // Read once: when the page goes, the browser is already on the next entry.
+  const [entry] = useState(currentEntry)
+  const viewer = useViewer()
+
+section(className='relative flex min-h-0 flex-1 flex-col')
+  h1(tabIndex={-1} className='sr-only outline-none') Reels
+  if viewer === null
+    // Who is watching decides what they may see, so the order waits for it.
+    fragment
+      ReelsSwitch(active='reels')
+      ReelsLoading
+  else
+    try
+      ReelsFeed(key={viewer.generation} entry={entry} viewerId={viewer.userId})
+    catch error, reset
+      fragment
+        ReelsSwitch(active='reels')
+        div(role='alert' className='flex flex-1 flex-col items-center justify-center px-6 pb-12 text-center')
+          div(className='grid size-12 place-items-center rounded-full bg-surface text-muted-foreground')
+            Icon(name='circle-alert' size={24})
+          p(className='mt-4 text-sm font-medium') Reels didn't load
+          p(className='mt-1 text-sm text-muted-foreground') Check your connection and try again.
+          Button(variant='secondary' className='mt-6' onClick={reset}) Retry

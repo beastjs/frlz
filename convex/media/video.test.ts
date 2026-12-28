@@ -227,6 +227,17 @@ async function feedPostIds(as: TestAs): Promise<Id<"posts">[]> {
   return page.page.map((post) => post.postId);
 }
 
+async function reelIds(t: Test): Promise<Id<"posts">[]> {
+  const page = await t.query(api.reels.feed, { paginationOpts: { numItems: 50, cursor: null } });
+  return page.page.map((post) => post.postId);
+}
+
+/** What the processor recorded for one delivered event. */
+async function outcomeOf(t: Test, eventId: string) {
+  const rows = await t.run((ctx) => ctx.db.query("webhook_events").collect());
+  return rows.find((row) => row.eventId === eventId)?.outcome;
+}
+
 async function feedRows(t: Test, userId: Id<"users">): Promise<Id<"posts">[]> {
   const rows = await t.run((ctx) =>
     ctx.db
@@ -366,6 +377,25 @@ describe("video posts", () => {
     // Its hashtags wait for it to be published.
     const tags = await t.run((ctx) => ctx.db.query("post_hashtags").collect());
     expect(tags).toEqual([]);
+  });
+
+  test("the Media tab shows a video to its author while processing, to everyone once ready, to nobody once failed", async () => {
+    const t = setup();
+    const { ana, cat } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    const media = async (as: TestAs | Test) =>
+      (await as.query(api.posts.listMediaByAuthor, { userId: ana.userId, paginationOpts: { numItems: 10, cursor: null } })).page;
+    const tile = { postId, type: "video", imageUrl: null, mediaCount: 1, createdAt: expect.any(Number) };
+    expect(await media(ana.as)).toEqual([{ ...tile, processing: true, durationSeconds: null }]);
+    expect(await media(cat.as)).toEqual([]);
+    await muxFinishes(t, assetId, uploadId);
+    for (const viewer of [ana.as, cat.as, t]) {
+      const page = await media(viewer);
+      expect(page).toEqual([{ ...tile, processing: false, durationSeconds: 12.5 }]);
+      expect(JSON.stringify(page)).not.toContain(PLAYBACK_ID);
+    }
+    await t.run((ctx) => ctx.db.patch("posts", postId, { status: "failed" }));
+    expect(await media(ana.as)).toEqual([]);
   });
 
   test("asset.ready publishes and fans out", async () => {
@@ -541,6 +571,38 @@ describe("video posts", () => {
     // One more published post makes 2, so nothing was counted twice (or below zero).
     await ana.as.mutation(api.posts.create, { type: "text", text: "hello", visibility: "public" });
     expect(await ana.as.query(api.posts.count, { userId: ana.userId })).toBe(2);
+  });
+
+  test("a repeated asset.ready that completes the length and shape puts the video in Reels", async () => {
+    const t = setup();
+    const { ana } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    const complete = assetEvent("ready", assetId, { uploadId });
+    const { duration: _duration, aspect_ratio: _ratio, tracks: _tracks, ...unmeasured } = complete.data;
+    await deliver(t, { ...complete, id: `evt-${++seq}`, data: unmeasured });
+    expect((await postRow(t, postId)).status).toBe("published");
+    expect(await reelIds(t)).toEqual([]);
+
+    await deliver(t, complete);
+    expect(await reelIds(t)).toEqual([postId]);
+    expect(await outcomeOf(t, complete.id)).toBe("no_change");
+  });
+
+  test.each([
+    ["too long", { duration: 120 }],
+    ["landscape", { aspectRatio: "16:9" }],
+  ])("a repeated asset.ready that is %s takes the video out of Reels", async (_, change) => {
+    const t = setup();
+    const { ana } = await people(t);
+    const { postId, assetId, uploadId } = await postVideo(t, ana.as);
+    await muxFinishes(t, assetId, uploadId);
+    expect(await reelIds(t)).toEqual([postId]);
+
+    const again = assetEvent("ready", assetId, { uploadId, ...change });
+    await deliver(t, again);
+    expect(await reelIds(t)).toEqual([]);
+    expect(await outcomeOf(t, again.id)).toBe("no_change");
+    expect((await postRow(t, postId)).status).toBe("published");
   });
 
   test("a deleted processing post is never published", async () => {

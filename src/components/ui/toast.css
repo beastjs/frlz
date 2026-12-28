@@ -7,7 +7,7 @@
   z-index: 60;
   left: 1rem;
   right: 1rem;
-  bottom: calc(var(--bottom-nav-height) + 1rem);
+  bottom: calc(var(--bottom-nav-height) + var(--post-status-height) + 1rem);
   margin: 0 auto;
   max-width: 360px;
 }
@@ -16,7 +16,7 @@
   .fp-toast-viewport {
     left: auto;
     right: 1.5rem;
-    bottom: 1.5rem;
+    bottom: max(1.5rem, var(--post-status-height));
     width: 360px;
   }
 }

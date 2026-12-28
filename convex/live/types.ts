@@ -138,7 +138,7 @@ export const vLiveCard = v.object({
 });
 export type LiveCard = Infer<typeof vLiveCard>;
 
-/** The profile's Live badge and Live tab: the creator's session on air, if the viewer may watch it. */
+/** The profile's Live badge and Streaming tab: the creator's session on air, if the viewer may watch it. */
 export interface LiveNow {
   sessionId: Id<"live_stream_sessions">;
   title: string;
@@ -148,7 +148,7 @@ export interface LiveNow {
   thumbnailUrl: string | null;
 }
 
-/** A row on the profile's Replays tab. */
+/** A past stream on the profile's Streaming tab. */
 export interface ReplayCard {
   sessionId: Id<"live_stream_sessions">;
   title: string;

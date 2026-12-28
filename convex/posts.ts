@@ -23,15 +23,17 @@ import { type PlaybackTokens, type VideoDownload, vVideoDownload } from "./live/
 import { requireOwnReadyImage } from "./media/assets";
 import { postCounter, postsKey } from "./posts/counters";
 import { scheduleLinkPreview } from "./posts/linkPreviews";
+import { MEDIA_SCAN_MAX, toMediaTile } from "./posts/mediaTiles";
 import { postByline, postContentProblem, postTextProblem } from "./posts/rules";
 import { clip, shareCard } from "./posts/share";
 import { deleteShareCard, scheduleShareCard } from "./posts/shareCardStore";
 import { clearShares } from "./posts/shares";
-import type { PostView } from "./posts/types";
+import type { MediaTileView, PostView } from "./posts/types";
 import { toPostView } from "./posts/view";
 import { onPublished } from "./posts/video";
 import { notifyMentions, syncHashtags, syncMentions } from "./posts/write";
 import { profileForUser } from "./profiles/view";
+import { syncReel } from "./reels/list";
 import { deleteRepost } from "./reposts/write";
 
 /**
@@ -203,6 +205,7 @@ export const getShareMetadata = query({
  * post edited; its hashtags and mentions follow the new text. A post leaving `private`
  * is fanned out to followers' feeds, and the people it was shared with come off its list
  * (posts/shares.ts); a narrower audience is enforced when feeds are read.
+ * A video enters or leaves Reels with its audience (reels/list.ts).
  * A video still `processing` (or `failed`) keeps the changes for when it is published:
  * it counts nowhere and goes to nobody's feed until then.
  */
@@ -231,6 +234,7 @@ export const update = mutation({
       next.linkPreview = undefined;
     }
     await ctx.db.patch("posts", post._id, patch);
+    await syncReel(ctx, post._id);
     await scheduleLinkPreview(ctx, next);
     if (next.visibility === "public") await scheduleShareCard(ctx, post._id);
     else await deleteShareCard(ctx, post._id);
@@ -274,6 +278,7 @@ export const remove = mutation({
     await deleteShareCard(ctx, post._id);
     await clearShares(ctx, post._id);
     await ctx.db.patch("posts", post._id, { deletedAt: Date.now(), linkPreview: undefined });
+    await syncReel(ctx, post._id);
     await syncHashtags(ctx, post, "");
     await syncMentions(ctx, post, "");
     // Only a published post counts: a processing or failed video never did, and a post a
@@ -333,6 +338,53 @@ export const listByAuthor = query({
       ),
     );
     return { ...result, page: views.filter((view) => view !== null) };
+  },
+});
+
+/**
+ * `userId`'s image, carousel and video posts the caller may see, newest first, as tiles
+ * (the profile's Media tab), by the same rules as `listByAuthor`. Reposts, live
+ * announcements and replays are left out, and so is the author's failed video, which stays
+ * on the Posts tab. A page can come back short while more follow, but only when it had read
+ * MEDIA_SCAN_MAX posts of any kind, never because of media the caller may not see. Public.
+ */
+export const listMediaByAuthor = query({
+  args: { userId: v.id("users"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<MediaTileView>> => {
+    const viewer = await getCurrentUser(ctx);
+    const viewerId = viewer?._id ?? null;
+    const access = await authorAccess(ctx, viewerId, args.userId);
+    if (!access.canViewContent) {
+      return { page: [], isDone: true, continueCursor: args.paginationOpts.cursor ?? "" };
+    }
+    const isAuthor = viewerId === args.userId;
+    const { numItems, cursor, endCursor } = args.paginationOpts;
+    // Filtered while paginating, so posts without media don't use up the page, and so an
+    // empty page can't give away media the caller may not see: the same rules as
+    // `canViewPostWith`, which still checks each post below.
+    const result = await ctx.db
+      .query("posts")
+      .withIndex("by_author_and_created", (q) => q.eq("authorId", args.userId))
+      .order("desc")
+      .filter((q) =>
+        q.and(
+          q.or(q.eq(q.field("type"), "image"), q.eq(q.field("type"), "carousel"), q.eq(q.field("type"), "video")),
+          q.or(q.eq(q.field("status"), "published"), isAuthor && q.eq(q.field("status"), "processing")),
+          q.or(isAuthor, q.eq(q.field("visibility"), "public"), access.follows && q.eq(q.field("visibility"), "followers")),
+          q.eq(q.field("repostOfId"), undefined),
+          q.eq(q.field("deletedAt"), undefined),
+        ),
+      )
+      // Only these: the caller's own read limits would let them step through what is filtered out.
+      .paginate({ numItems, cursor, endCursor, maximumRowsRead: MEDIA_SCAN_MAX });
+    const tiles = await Promise.all(
+      result.page.map(async (post) => (canViewPostWith(access, viewerId, post) ? await toMediaTile(ctx, post, viewerId) : null)),
+    );
+    const page = tiles.filter((tile) => tile !== null);
+    // A recommendation can reveal even a small scan of filtered rows. Only forward
+    // mandatory splits. At the scan limit the cursor still reveals generic post activity
+    // (text and hidden media alike), never which kinds of rows were skipped.
+    return result.pageStatus === "SplitRequired" ? { ...result, page } : { page, isDone: result.isDone, continueCursor: result.continueCursor };
   },
 });
 

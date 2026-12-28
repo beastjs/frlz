@@ -112,7 +112,8 @@ export const counts = query({
  * it's `none`, with content only for a public account.
  */
 export const relationship = query({
-  args: { userId: v.id("users") },
+  // requestId separates fresh subscriptions in the client cache. Only auth decides access.
+  args: { userId: v.id("users"), requestId: v.optional(v.number()) },
   handler: async (ctx, args): Promise<Relationship> => {
     const viewer = await getCurrentUser(ctx);
     if (viewer === null) return { state: "none", canViewContent: await canViewProfileContent(ctx, null, args.userId) };

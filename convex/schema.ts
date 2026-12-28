@@ -16,6 +16,7 @@ import { postsTables } from "./posts/schema";
 import { premiumTables } from "./premium/schema";
 import { profilesTables } from "./profiles/schema";
 import { reactionsTables } from "./reactions/schema";
+import { reelsTables } from "./reels/schema";
 import { usersTables } from "./users/schema";
 
 // Each domain folder exports a `<domain>Tables` object; spread it in here.
@@ -29,6 +30,7 @@ export default defineSchema({
   ...postsTables,
   ...feedTables,
   ...reactionsTables,
+  ...reelsTables,
   ...bookmarksTables,
   ...commentsTables,
   ...discoveryTables,

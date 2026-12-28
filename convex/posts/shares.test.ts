@@ -401,3 +401,65 @@ test("deleting an account removes the shares it made and was given", async () =>
   await settle(t);
   expect(await shareRows(t)).toEqual([]);
 });
+
+describe("media shared with you (the Media tab)", () => {
+  async function photo(owner: Person, visibility: "public" | "private" = "private", photos = 1) {
+    const mediaIds: Id<"media_assets">[] = [];
+    for (let i = 0; i < photos; i++) {
+      const { assetId } = await owner.as.mutation(api.media.createImageUploadUrl, { contentType: "image/jpeg", size: 1000 });
+      await owner.as.mutation(api.media.confirmImageUpload, { assetId });
+      mediaIds.push(assetId);
+    }
+    return await owner.as.mutation(api.posts.create, { type: photos === 1 ? "image" : "carousel", mediaIds, visibility });
+  }
+  const shared = async (viewer: Test | TestAs) => (await viewer.query(api.postShares.listMedia, paged)).page;
+  const sharedIds = async (viewer: Test | TestAs) => (await shared(viewer)).map((tile) => tile.postId);
+
+  test("only the person it was shared with gets it, last shared first, with who shared it", async () => {
+    const { t, ana, ben, fan, stranger, postId: words } = await scene();
+    const [older, newer] = [await photo(ana), await photo(ana, "private", 3)];
+    await photo(ana); // never shared
+    await share(ana, words, ben); // text: not media
+    await share(ana, newer, ben);
+    vi.advanceTimersByTime(1000);
+    await share(ana, older, ben);
+    expect(await shared(ben.as)).toMatchObject([
+      { postId: older, type: "image", mediaCount: 1, sharedBy: "ana" },
+      { postId: newer, type: "carousel", mediaCount: 3, sharedBy: "ana" },
+    ]);
+    expect((await shared(ben.as))[0]!.imageUrl).toContain("/img/");
+    for (const viewer of [t, ana.as, fan.as, stranger.as]) expect(await shared(viewer)).toEqual([]);
+    // Nobody finds it on either profile, Ben included.
+    for (const viewer of [t, ben.as, fan.as]) {
+      for (const { userId } of [ana, ben]) {
+        expect((await viewer.query(api.posts.listMediaByAuthor, { userId, ...paged })).page).toEqual([]);
+      }
+    }
+  });
+
+  test("it leaves as soon as access ends, however it ends", async () => {
+    for (const end of [
+      (ana: Person, ben: Person, postId: Id<"posts">) => unshare(ana, postId, ben),
+      (ana: Person, ben: Person) => ben.as.mutation(api.follows.unfollow, { userId: ana.userId }),
+      (ana: Person, ben: Person) => ana.as.mutation(api.blocks.block, { userId: ben.userId }),
+      (ana: Person, _ben: Person, postId: Id<"posts">) => ana.as.mutation(api.posts.remove, { postId }),
+      (ana: Person, _ben: Person, postId: Id<"posts">) => ana.as.mutation(api.posts.update, { postId, visibility: "public" }),
+    ]) {
+      const { ana, ben } = await scene();
+      const postId = await photo(ana);
+      await share(ana, postId, ben);
+      expect(await sharedIds(ben.as)).toEqual([postId]);
+      await end(ana, ben, postId);
+      expect(await sharedIds(ben.as)).toEqual([]);
+    }
+  });
+
+  test("someone you muted can't put media in your tab", async () => {
+    const { ana, ben } = await scene();
+    const postId = await photo(ana);
+    await share(ana, postId, ben);
+    await ben.as.mutation(api.mutes.mute, { userId: ana.userId });
+    expect(await sharedIds(ben.as)).toEqual([]);
+    expect(await sees(ben.as, postId)).toBe(true);
+  });
+});

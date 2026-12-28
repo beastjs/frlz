@@ -3,6 +3,8 @@ export const DISCOVERY_WINDOW_MS = 72 * HOUR_MS;
 export const REACTION_WINDOW_MS = 7 * 24 * HOUR_MS;
 export const MAX_POSTS_PER_AUTHOR = 2;
 export const RELEVANCE_WEIGHT = 0.20;
+// No reliable quality signal exists yet. A midpoint keeps the baseline format-neutral.
+export const QUALITY = 0.5;
 
 type BaseSignals = {
   ageHours: number;

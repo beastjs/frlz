@@ -1,0 +1,122 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+
+  export interface ProfileMediaProps {
+    userId: Id<'users'>
+    username: string
+    isSelf: boolean
+    /** On your own: whether "Shared with you" is open. */
+    showShared: boolean
+    onShowShared: (show: boolean) => void
+  }
+
+  // Whole rows of three.
+  const PAGE_SIZE = 24
+  /** Shares read at a time: whole rows, and enough that text posts among them rarely leave none. */
+  const SHARED_PAGE_SIZE = 12
+  const GRID_CLASS = 'grid grid-cols-3 gap-0.5'
+  const HEADING_CLASS = 'px-4 pb-3 pt-4 text-sm font-semibold'
+  const LOADING_CLASS = 'opacity-100 transition-opacity delay-300 duration-200 ease-out starting:opacity-0'
+
+import { useEffect, useEffectEvent, useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import MediaTile from '@/components/posts/MediaTile.btsx'
+import SharedMediaTile from '@/components/posts/SharedMediaTile.btsx'
+import Button from '@/components/ui/Button.btsx'
+import Spinner from '@/components/ui/Spinner.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { listView } from '@/lib/listView'
+import { rememberSharedPages, sharedPages } from '@/lib/profile/sharedPages'
+import { currentEntry } from '@/lib/router'
+import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import { useViewer } from '@/stores/session'
+
+// What others shared with you (postShares.listMedia, which answers for you alone), each
+// covered until you open it. Back returns to as many pages as were open.
+component SharedMedia
+  props { generation }: { generation: number }
+  setup
+    // Read once: when the page goes, the browser is already on the next entry.
+    const [entry] = useState(() => `${generation}:${currentEntry()}`)
+    const [initialPages] = useState(() => sharedPages(entry))
+    const opened = useRef(initialPages)
+    const shared = usePaginatedQuery(api.postShares.listMedia, {}, { initialNumItems: SHARED_PAGE_SIZE, initialPages, fresh: true })
+    const hasShared = shared.results.length > 0
+    const view = listView(shared.status, shared.results.length)
+    const showMore = useEffectEvent(() => {
+      if (shared.status !== 'canLoadMore') return
+      rememberSharedPages(entry, ++opened.current)
+      shared.loadMore(SHARED_PAGE_SIZE)
+    })
+
+    // A page of shares without any media: keep looking.
+    useEffect(() => {
+      if (shared.status === 'canLoadMore' && !hasShared) showMore()
+    }, [shared.status, shared.loadMore, hasShared])
+  section(id='shared-media' aria-label='Shared with you' className='opacity-100 transition-opacity duration-200 ease-out starting:opacity-0')
+    if view === 'loading'
+      div(aria-busy={true} aria-label='Loading media shared with you' className={[GRID_CLASS, LOADING_CLASS]})
+        each tile in [0, 1, 2] key tile
+          div(className='aspect-square bg-surface-2 motion-safe:animate-pulse')
+    elseif view === 'empty'
+      p(className='px-4 pb-6 pt-4 text-center text-sm text-muted-foreground') Nothing shared with you right now.
+    else
+      fragment
+        ul(className={GRID_CLASS})
+          each tile in shared.results key tile.postId
+            li
+              SharedMediaTile(tile={tile})
+        if shared.status !== 'exhausted'
+          div(className='flex justify-center pt-3')
+            Button(variant='ghost' size='sm' pending={shared.status === 'loadingMore'} onClick={() => showMore()}) Show more
+    h2(className={HEADING_CLASS}) Your media
+
+// The profile's Media tab: the author's photo and video posts you may see
+// (posts.listMediaByAuthor), newest first, loading more as you scroll. On your own, the
+// "sshh" button shows and hides what others shared with you, not asked for until then. A page
+// of either can come back short while more follow, so the empty states wait for the last page.
+props { userId, username, isSelf, showShared, onShowShared }: ProfileMediaProps
+
+setup
+  const viewer = useViewer()
+  const own = isSelf && viewer?.userId === userId
+  const media = usePaginatedQuery(api.posts.listMediaByAuthor, { userId }, { initialNumItems: PAGE_SIZE, fresh: true })
+  const sentinelRef = useLoadMoreOnScroll(media.status, media.loadMore, PAGE_SIZE)
+  const view = listView(media.status, media.results.length)
+
+fragment
+  if own
+    div(className='flex items-center justify-between py-1 pl-4 pr-2')
+      h2(className='text-sm font-semibold') #{showShared ? 'Shared with you' : 'Your media'}
+      button(
+        ~ type='button'
+        ~ onClick={() => onShowShared(!showShared)}
+        ~ aria-label='Shared with you'
+        ~ aria-expanded={showShared}
+        ~ aria-controls='shared-media'
+        ~ title={showShared ? 'Hide media shared with you' : 'Show media shared with you'}
+        ~ className={buttonClass('ghost', 'icon', 'text-muted-foreground hover:text-foreground aria-expanded:bg-surface-2 aria-expanded:text-foreground')}
+        ~ )
+        Icon(name='shh' className='size-8')
+  if own && showShared && viewer !== null
+    SharedMedia(key={viewer.generation} generation={viewer.generation})
+  if view === 'loading'
+    div(aria-busy={true} aria-label='Loading media' className={[GRID_CLASS, LOADING_CLASS]})
+      each tile in [0, 1, 2, 3, 4, 5, 6, 7, 8] key tile
+        div(className='aspect-square bg-surface-2 motion-safe:animate-pulse')
+  elseif view === 'empty'
+    div(className='flex flex-col items-center px-6 py-16 text-center')
+      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
+        Icon(name='image' size={22})
+      p(className='mt-4 text-sm font-medium') No media yet
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{own ? 'Photos and videos you post show up here.' : `When @${username} posts photos or videos, they show up here.`}
+  else
+    ul(aria-label='Media' className={GRID_CLASS})
+      each tile in media.results key `${viewer?.generation}:${tile.postId}`
+        li
+          MediaTile(tile={tile})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if media.status === 'loadingMore' && media.results.length > 0
+      Spinner(size={16})

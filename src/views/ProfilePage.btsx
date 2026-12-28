@@ -13,14 +13,14 @@ import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import { buttonClass } from '@/components/ui/variants'
 import { signInPath } from '@/lib/auth/guard'
-import { useMutation, useQuery } from '@/lib/convex/hooks'
+import { useFreshQueryState, useMutation } from '@/lib/convex/hooks'
 import { usePageSmoothScroll } from '@/lib/pageScroll'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useRoute } from '@/lib/router'
 import { profileTitle } from '@/lib/routeTitle'
 import { BLOCKED_SETTINGS_PATH } from '@/lib/settings/paths'
 import { toast } from '@/lib/toast'
-import { useSession } from '@/stores/session'
+import { useViewer } from '@/stores/session'
 
 // /u/:username — anyone's profile, live: edits show here without a reload. The tab
 // reads "<Display name> (@username) · Super Crush" once the profile has loaded.
@@ -34,13 +34,15 @@ setup
   usePageSmoothScroll()
   const { path, params } = useRoute()
   const username = params.username ?? ''
-  const { status, me } = useSession()
-  const profile = useQuery(api.users.getByUsername, { username })
+  const viewer = useViewer()
+  const lookup = useFreshQueryState(api.users.getByUsername, { username })
+  if (lookup.error !== null) throw lookup.error
+  const profile = lookup.value
   const title = profile ? profileTitle(profile.displayName, profile.username) : null
-  const relationshipQuery = useQuery(api.follows.relationship, profile ? { userId: profile.userId } : 'skip')
-  // undefined while it can't be told yet (session loading, or the query in flight): the
-  // content area then waits rather than flashing posts before "You blocked" or "private".
-  const relationship = status === 'loading' ? undefined : relationshipQuery
+  const access = useFreshQueryState(api.follows.relationship, profile ? { userId: profile.userId } : 'skip')
+  if (access.error !== null) throw access.error
+  const relationship = access.value
+  const signedIn = viewer?.userId != null
   const [unblocking, setUnblocking] = useState(false)
   const unblock = useMutation(api.blocks.unblock)
 
@@ -62,7 +64,7 @@ setup
     }
   }
 
-if profile === undefined
+if viewer === null || profile === undefined || (profile?.isSelf && viewer.userId !== profile.userId)
   fragment
     h1(tabIndex={-1} className='sr-only outline-none') #{`@${username}`}
     ProfileSkeleton
@@ -77,7 +79,7 @@ elseif profile === null
       Link(href='/explore' className={buttonClass('secondary', 'sm', 'mt-6')}) Explore Super Crush
 else
   fragment
-    ProfileHeader(profile={profile} signedIn={me !== null} relationship={relationship})
+    ProfileHeader(profile={profile} signedIn={signedIn} relationship={relationship})
     if relationship === undefined
       div(className='grid min-h-40 place-items-center text-muted-foreground')
         Spinner(label='Loading profile content')
@@ -99,7 +101,7 @@ else
           p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`You asked to follow @${profile.username}. Their posts, lives and replays show up here once they accept.`}
         else
           p(className='mt-1 max-w-xs text-sm text-muted-foreground') #{`Only people @${profile.username} approves can see their posts, lives and replays.`}
-        if me === null
+        if !signedIn
           Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', 'mt-6')}) Sign in
     else
-      ProfileTabs(userId={profile.userId} username={profile.username} isSelf={profile.isSelf})
+      ProfileTabs(key={`${viewer.generation}:${profile.userId}`} userId={profile.userId} username={profile.username} isSelf={profile.isSelf})

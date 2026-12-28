@@ -1,62 +1,29 @@
 // The Composer's state and rules, kept here (not in the .btsx) so they are typechecked
-// and tested: which picked files are taken, how each upload is tracked, and whether the
-// post can go. The server applies the same rules (convex/posts/rules.ts). A post has
+// and tested: which picked files are taken and whether the post can go. The server applies the same rules (convex/posts/rules.ts). A post has
 // images or one video, never both.
 import type { Id } from '../../../convex/_generated/dataModel'
 import type { PostType, PostVisibility } from '../../../convex/lib/validators'
 import { postTextLength } from '../../../convex/posts/parse'
 import { POST_MEDIA_MAX, POST_TEXT_MAX, postContentProblem, postTextProblem, postTypeFor } from '../../../convex/posts/rules'
+import { isReelVideo } from '../../../convex/reels/rules'
 import type { SessionStatus } from '../auth/guard'
 import { errorCodeOf, errorMessage } from '../errors'
 import { imageFileProblem } from '../media/imageUpload'
 import { videoFileProblem } from '../media/videoUpload'
+import type { MediaUpload, UploadState } from './mediaUpload'
 
 /** The character counter turns to a warning from here. */
 export const COMPOSER_WARN_AT = POST_TEXT_MAX - 200
 
-export interface ComposerImage {
+/** A picked file as the Composer shows it. */
+export interface ComposerMedia extends UploadState {
   key: string
   /** An object URL of the picked file, shown at once. */
   previewUrl: string
-  status: 'uploading' | 'ready' | 'error'
-  /** 0 to 1. */
-  progress: number
-  assetId: Id<'media_assets'> | null
-  error: string | null
 }
 
-export type ComposerImagesAction =
-  | { type: 'add'; images: { key: string; previewUrl: string }[] }
-  | { type: 'progress'; key: string; progress: number }
-  | { type: 'uploaded'; key: string; assetId: Id<'media_assets'> }
-  | { type: 'failed'; key: string; error: string }
-  | { type: 'remove'; key: string }
-  | { type: 'reset' }
-
-function update(state: ComposerImage[], key: string, change: Partial<ComposerImage>): ComposerImage[] {
-  if (!state.some((image) => image.key === key)) return state
-  return state.map((image) => (image.key === key ? { ...image, ...change } : image))
-}
-
-/** The images in the order they were added. News about a removed image is ignored. */
-export function composerImagesReducer(state: ComposerImage[], action: ComposerImagesAction): ComposerImage[] {
-  switch (action.type) {
-    case 'add':
-      return [
-        ...state,
-        ...action.images.map((image) => ({ ...image, status: 'uploading' as const, progress: 0, assetId: null, error: null })),
-      ]
-    case 'progress':
-      return update(state, action.key, { progress: action.progress })
-    case 'uploaded':
-      return update(state, action.key, { status: 'ready', progress: 1, assetId: action.assetId })
-    case 'failed':
-      return update(state, action.key, { status: 'error', error: action.error })
-    case 'remove':
-      return state.filter((image) => image.key !== action.key)
-    case 'reset':
-      return []
-  }
+export function composerMedia(upload: MediaUpload): ComposerMedia {
+  return { ...upload.getState(), key: upload.key, previewUrl: upload.previewUrl }
 }
 
 /**
@@ -80,44 +47,6 @@ export function acceptImageFiles(files: readonly { type: string; size: number }[
   return { accepted, problem }
 }
 
-/** The post's video while it uploads to Mux (the Composer holds at most one). */
-export interface ComposerVideo {
-  key: string
-  /** An object URL of the picked file, for the preview. */
-  previewUrl: string
-  status: 'uploading' | 'ready' | 'error'
-  /** 0 to 1. */
-  progress: number
-  /** Known once Convex made the upload (`started`), before any byte is sent. */
-  assetId: Id<'media_assets'> | null
-  error: string | null
-}
-
-export type ComposerVideoAction =
-  | { type: 'pick'; key: string; previewUrl: string }
-  | { type: 'started'; key: string; assetId: Id<'media_assets'> }
-  | { type: 'progress'; key: string; progress: number }
-  | { type: 'uploaded'; key: string }
-  | { type: 'failed'; key: string; error: string }
-  | { type: 'clear' }
-
-/** The video being uploaded. News about a video that was removed or replaced is ignored. */
-export function composerVideoReducer(state: ComposerVideo | null, action: ComposerVideoAction): ComposerVideo | null {
-  if (action.type === 'pick') return { key: action.key, previewUrl: action.previewUrl, status: 'uploading', progress: 0, assetId: null, error: null }
-  if (action.type === 'clear') return null
-  if (state === null || state.key !== action.key) return state
-  switch (action.type) {
-    case 'started':
-      return { ...state, assetId: action.assetId }
-    case 'progress':
-      return { ...state, progress: action.progress }
-    case 'uploaded':
-      return { ...state, status: 'ready', progress: 1 }
-    case 'failed':
-      return { ...state, status: 'error', error: action.error }
-  }
-}
-
 /** Why `file` can't be this post's video, given `imageCount` images and whether it has one already. */
 export function pickVideoProblem(file: { type: string; size: number }, imageCount: number, hasVideo: boolean): string | null {
   if (imageCount > 0) return 'A post can have images or one video, not both.'
@@ -131,6 +60,15 @@ export function uploadProgressLabel(fraction: number): string {
   return `Uploading… ${Math.floor(Math.max(0, fraction) * 100)}%`
 }
 
+/**
+ * Said when the post will be in Reels too. A forecast from what the browser reads in the
+ * file (`video`: null while it hasn't); the server decides once the video is processed.
+ */
+export function reelNote(video: { durationSeconds: number; aspectRatio: number } | null, visibility: PostVisibility, isPrivate: boolean): string | null {
+  if (video === null || visibility !== 'public' || isPrivate) return null
+  return isReelVideo(video) ? 'This will also appear in Reels' : null
+}
+
 export type CounterLevel = 'normal' | 'warn' | 'over'
 
 function counterLevel(length: number): CounterLevel {
@@ -140,43 +78,39 @@ function counterLevel(length: number): CounterLevel {
 
 export interface ComposerSummary {
   type: PostType
+  /** The uploads that have finished. */
   mediaIds: Id<'media_assets'>[]
   length: number
   /** Characters left; negative when over. */
   remaining: number
   counter: CounterLevel
   uploading: boolean
-  /** What stops the post, worth saying; null while it is just empty or uploading. */
+  /** What stops the post, worth saying; null while it is just empty. */
   problem: string | null
   canPost: boolean
 }
 
 /**
- * Whether `text` and `images` (or `video`) can be posted now (`pending`: a post is already
- * on its way). A video can be posted once every byte has reached Mux; Mux then processes it.
+ * Whether `text` and `images` (or `video`) can be posted now (`pending`: the post is being
+ * made). Files still `uploading` don't hold it back: the outbox posts it once they are there.
  */
 export function composerSummary(
   text: string,
-  images: readonly ComposerImage[],
+  images: readonly ComposerMedia[],
   pending: boolean,
-  video: ComposerVideo | null = null,
+  video: ComposerMedia | null = null,
 ): ComposerSummary {
   const trimmed = text.trim()
   const length = postTextLength(trimmed)
-  const videoReady = video !== null && video.status === 'ready' && video.assetId !== null
-  const mediaIds =
-    video !== null
-      ? videoReady
-        ? [video.assetId!]
-        : []
-      : images.flatMap((image) => (image.status === 'ready' && image.assetId !== null ? [image.assetId] : []))
-  const type = postTypeFor(mediaIds.length, video !== null)
-  const uploading = video !== null ? video.status === 'uploading' : images.some((image) => image.status === 'uploading')
-  const failed = video !== null ? video.status === 'error' : images.some((image) => image.status === 'error')
-  const empty = trimmed === '' && images.length === 0 && video === null
-  const contentProblem = postContentProblem(type, trimmed, mediaIds.length)
+  const media = video !== null ? [video] : images
+  const mediaIds = media.flatMap((item) => (item.status === 'ready' && item.assetId !== null ? [item.assetId] : []))
+  const type = postTypeFor(media.length, video !== null)
+  const uploading = media.some((item) => item.status === 'uploading')
+  const failed = media.some((item) => item.status === 'error')
+  const empty = trimmed === '' && media.length === 0
+  const contentProblem = postContentProblem(type, trimmed, media.length)
   const failure = video !== null ? "Remove the video that didn't upload." : "Remove the images that didn't upload."
-  const problem = failed ? failure : empty || uploading ? null : contentProblem
+  const problem = failed ? failure : empty ? null : contentProblem
   return {
     type,
     mediaIds,
@@ -185,7 +119,7 @@ export function composerSummary(
     counter: counterLevel(length),
     uploading,
     problem,
-    canPost: !pending && !uploading && !failed && contentProblem === null,
+    canPost: !pending && !failed && contentProblem === null,
   }
 }
 
@@ -233,13 +167,12 @@ export function postErrorMessage(error: unknown): string {
 }
 
 /**
- * Whether a Composer draft written by `owner` (a user id; null before anyone wrote one)
- * must be discarded now that the session shows `current` (null when signed out). A draft
- * belongs to the account that wrote it: on a shared device, the next account must never
- * see it, its image previews or its uploads. While the session is still loading or
- * failed, who is signed in isn't known yet, so nothing is discarded.
+ * Whether what `owner` wrote (a Firebase uid; null before anyone wrote anything) must be
+ * discarded now that `current` is signed in (null when nobody is). A draft belongs to the
+ * account that wrote it: on a shared device, the next account must never see it, its image
+ * previews or its uploads. The uid changes the moment someone else signs in, before their
+ * account loads (or fails to), and stays the same while one account loads again.
  */
-export function draftNeedsReset(owner: string | null, current: string | null, status: SessionStatus): boolean {
-  if (status === 'loading' || status === 'error') return false
+export function draftNeedsReset(owner: string | null, current: string | null): boolean {
   return owner !== current
 }

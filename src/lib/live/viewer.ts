@@ -1,5 +1,5 @@
 // Pure helpers for watching: the /live grid, the watch page (/live/:sessionId) and the
-// profile's Live and Replays tabs. The server decides who may watch (convex/live/access.ts);
+// profile's Streaming tab. The server decides who may watch (convex/live/access.ts);
 // these only word what it said.
 import type { LiveStatus } from '../../../convex/lib/validators'
 import type { ViewerPhase } from '../../../convex/live/types'

@@ -9,8 +9,8 @@
 // - An "Only you" post is its author's alone, and also opens for the people it was shared
 //   with (`isSharedWith`) while they and the author follow each other. That is for opening
 //   the one post: `canViewPostWith`, which lists use, leaves shared posts out, so no feed,
-//   profile, hashtag, search or count can show one. Only a person's own bookmarks and
-//   notifications ask `isSharedWith` as well.
+//   profile, hashtag, search or count can show one. Only a person's own bookmarks,
+//   notifications and "Shared with you" media (postShares.listMedia) ask `isSharedWith` as well.
 // - Muting never hides content pages; it filters the muter's feeds, notifications,
 //   comments and live chat (`hiddenAuthors`).
 import type { Doc, Id } from "../_generated/dataModel";

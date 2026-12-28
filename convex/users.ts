@@ -35,7 +35,8 @@ export const me = query({
  * visitors may call it; `isSelf` tells the owner apart.
  */
 export const getByUsername = query({
-  args: { username: v.string() },
+  // requestId separates fresh subscriptions in the client cache. Only auth decides access.
+  args: { username: v.string(), requestId: v.optional(v.number()) },
   handler: async (ctx, args): Promise<ProfileView | null> => {
     const profile = await profileForUsername(ctx, args.username.trim());
     if (profile === null) return null;

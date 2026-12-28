@@ -11,7 +11,10 @@ module
 
   // A segmented control over native radios: arrow keys move between audiences, and the
   // choice is announced as a radio group. Colour-only change, no motion: it's a setting.
-  const OPTION_CLASS = 'relative flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-[13px] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground has-[:checked]:bg-surface has-[:checked]:text-foreground has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50'
+  // The three share its width, so they stay on one line in a narrow dialog. Larger text wraps them.
+  const GROUP_CLASS = 'inline-flex w-[22.5em] max-w-full flex-wrap rounded-sm border border-border bg-surface-2 p-0.5 text-[13px] max-[360px]:text-[12px]'
+  // Below 360 px they are narrower, and the ::after hit area makes them 44 px tall.
+  const OPTION_CLASS = 'relative flex min-h-8 grow cursor-pointer select-none items-center justify-center gap-1.5 rounded-[5px] px-1 whitespace-nowrap max-[360px]:gap-1 max-[360px]:after:absolute max-[360px]:after:inset-x-0 max-[360px]:after:top-1/2 max-[360px]:after:h-11 max-[360px]:after:-translate-y-1/2 font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground has-[:checked]:bg-surface has-[:checked]:text-foreground has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50'
 
 import { useId } from 'octane'
 import Icon from '@/lib/icons/Icon.btsx'
@@ -25,7 +28,7 @@ setup
 fieldset(className='min-w-0' aria-labelledby={labelledBy})
   if labelledBy === undefined
     legend(className='sr-only') Who can see this post
-  div(className='inline-flex rounded-sm border border-border bg-surface-2 p-0.5')
+  div(className={GROUP_CLASS})
     each option in VISIBILITY_OPTIONS key option.value
       label(className={OPTION_CLASS})
         input(

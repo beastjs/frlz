@@ -70,7 +70,7 @@ describe('createSession', () => {
   test('starts loading', () => {
     const { deps } = fakeDeps()
     const session = createSession(deps)
-    expect(session.store.getState()).toEqual({ status: 'loading', me: null })
+    expect(session.store.getState()).toEqual({ status: 'loading', uid: null, me: null })
   })
 
   test('signed out: clears Convex auth', () => {
@@ -78,7 +78,7 @@ describe('createSession', () => {
     const session = createSession(fake.deps)
     session.start()
     fake.auth(null)
-    expect(session.store.getState()).toEqual({ status: 'signedOut', me: null })
+    expect(session.store.getState()).toEqual({ status: 'signedOut', uid: null, me: null })
     expect(fake.deps.disconnect).toHaveBeenCalled()
     expect(fake.deps.ensureCurrent).not.toHaveBeenCalled()
   })
@@ -97,7 +97,7 @@ describe('createSession', () => {
     await flush()
     expect(fake.deps.watchMe).toHaveBeenCalledTimes(1)
     fake.meWatches[0].onResult(me('user-1'))
-    expect(session.store.getState()).toEqual({ status: 'ready', me: me('user-1') })
+    expect(session.store.getState()).toEqual({ status: 'ready', uid: 'uid-ana', me: me('user-1') })
   })
 
   test('the same user reported twice does not re-run sign-in', () => {
@@ -119,7 +119,7 @@ describe('createSession', () => {
     fake.meWatches[0].onResult(me('user-1'))
     fake.auth(null)
     expect(fake.meWatches[0].stopped).toBe(true)
-    expect(session.store.getState()).toEqual({ status: 'signedOut', me: null })
+    expect(session.store.getState()).toEqual({ status: 'signedOut', uid: null, me: null })
   })
 
   test('a new account without a username needs one', async () => {
@@ -130,7 +130,7 @@ describe('createSession', () => {
     fake.ensure[0].resolve('user-1')
     await flush()
     fake.meWatches[0].onResult(me('user-1', null))
-    expect(session.store.getState()).toEqual({ status: 'needsUsername', me: me('user-1', null) })
+    expect(session.store.getState()).toEqual({ status: 'needsUsername', uid: 'uid-ana', me: me('user-1', null) })
     fake.meWatches[0].onResult(me('user-1', 'ana'))
     expect(session.store.getState().status).toBe('ready')
   })
@@ -181,7 +181,7 @@ describe('createSession', () => {
       await vi.advanceTimersByTimeAsync(ENSURE_RETRY_DELAYS_MS[attempt] ?? 0)
     }
     expect(fake.deps.ensureCurrent).toHaveBeenCalledTimes(ENSURE_RETRY_DELAYS_MS.length + 1)
-    expect(session.store.getState()).toEqual({ status: 'error', me: null })
+    expect(session.store.getState()).toEqual({ status: 'error', uid: 'uid-ana', me: null })
     expect(fake.deps.signOut).not.toHaveBeenCalled()
 
     session.retry()
@@ -216,7 +216,7 @@ describe('createSession', () => {
     await flush()
     const error = new Error('boom')
     fake.meWatches[0].onError(error)
-    expect(session.store.getState()).toEqual({ status: 'error', me: null })
+    expect(session.store.getState()).toEqual({ status: 'error', uid: 'uid-ana', me: null })
     expect(fake.deps.log).toHaveBeenCalledWith(error)
     expect(fake.deps.signOut).not.toHaveBeenCalled()
 
@@ -276,7 +276,7 @@ describe('createSession', () => {
     fake.meWatches[0].onResult(me('user-1'))
     const error = new Error('boom')
     fake.meWatches[0].onError(error)
-    expect(session.store.getState()).toEqual({ status: 'ready', me: me('user-1') })
+    expect(session.store.getState()).toEqual({ status: 'ready', uid: 'uid-ana', me: me('user-1') })
     expect(fake.deps.onError).toHaveBeenCalledWith(error)
   })
 
@@ -301,13 +301,13 @@ describe('createSession', () => {
     await flush()
     fake.auth('uid-ben')
     expect(fake.meWatches[0].stopped).toBe(true)
-    expect(session.store.getState()).toEqual({ status: 'loading', me: null })
+    expect(session.store.getState()).toEqual({ status: 'loading', uid: 'uid-ben', me: null })
     fake.ensure[1].resolve('user-2')
     await flush()
     fake.meWatches[0].onResult(me('user-1'))
     expect(session.store.getState().status).toBe('loading')
     fake.meWatches[1].onResult(me('user-2'))
-    expect(session.store.getState()).toEqual({ status: 'ready', me: me('user-2') })
+    expect(session.store.getState()).toEqual({ status: 'ready', uid: 'uid-ben', me: me('user-2') })
   })
 
   test('the account disappearing while signed in signs out of Firebase', async () => {

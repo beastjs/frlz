@@ -10,6 +10,8 @@ import {
 } from 'convex/server'
 import { convexToJson, type Value } from 'convex/values'
 import { useCallback, useMemo, useSyncExternalStore } from 'octane'
+import { useViewer, viewerStore } from '@/stores/session'
+import type { Viewer } from '@/stores/viewer'
 import { convex } from './client'
 import { PaginatedQueryStore, type PaginatedStatus } from './paginated'
 import { QueryWatch } from './watch'
@@ -34,6 +36,31 @@ export interface UsePaginatedQueryResult<Item> {
 /** Identity of a query + args: the same key means the same subscription. */
 function queryKey(query: FunctionReference<'query', any>, args: Record<string, Value>): string {
   return `${getFunctionName(query)}:${JSON.stringify(convexToJson(args))}`
+}
+
+// Unique within this client. Convex can replay a previous subscriber's answer
+// through onUpdate itself, even if we never call localQueryResult.
+let nextRequestId = 0
+
+// The session can change before Octane has disposed the old subscription.
+function watchViewer<Q extends FunctionReference<'query'>>(
+  viewer: Viewer,
+  query: Q,
+  args: FunctionArgs<Q>,
+  onResult: (value: FunctionReturnType<Q>) => void,
+  onError: (error: Error) => void,
+) {
+  let active = true
+  const stop = convex.onUpdate(query, args, (value) => {
+    if (active && viewerStore.getState() === viewer) onResult(value)
+  }, (error) => {
+    if (active && viewerStore.getState() === viewer) onError(error)
+  })
+  return () => {
+    if (!active) return
+    active = false
+    stop()
+  }
 }
 
 const SKIPPED = new QueryWatch<never>(() => () => {})
@@ -66,11 +93,12 @@ export function useQuery<Q extends FunctionReference<'query'>>(
 /**
  * `useQuery` for a page that handles a failure itself: the error is returned, not
  * thrown (`value` keeps the last good result). For checks that are optional, such as
- * a live username availability hint.
+ * a live username availability hint. Another `attempt` asks the server again.
  */
 export function useQueryState<Q extends FunctionReference<'query'>>(
   query: Q,
   args: FunctionArgs<Q> | 'skip',
+  attempt = 0,
 ): { value: FunctionReturnType<Q> | undefined; error: Error | null } {
   const key = args === 'skip' ? 'skip' : queryKey(query, args)
   const watch = useMemo((): QueryWatch<FunctionReturnType<Q>> => {
@@ -80,8 +108,28 @@ export function useQueryState<Q extends FunctionReference<'query'>>(
       cachedResult(query, args),
     )
     // `key` captures query + args by value; new object literals each render do not resubscribe.
-  }, [key])
+  }, [key, attempt])
   return useSyncExternalStore(watch.subscribe, watch.getSnapshot)
+}
+
+/** For access checks whose validators accept a client-only requestId. A remount,
+ * a new viewer and each retry all need a new server answer, including offline. */
+export function useFreshQueryState<Q extends FunctionReference<'query', 'public', { requestId?: number }>>(
+  query: Q,
+  args: FunctionArgs<Q> | 'skip',
+  attempt = 0,
+): { value: FunctionReturnType<Q> | undefined; error: Error | null } {
+  const viewer = useViewer()
+  const key = args === 'skip' ? 'skip' : queryKey(query, args)
+  const watch = useMemo((): QueryWatch<FunctionReturnType<Q>> => {
+    if (viewer === null || args === 'skip') return SKIPPED
+    return new QueryWatch<FunctionReturnType<Q>>((onResult, onError) => {
+      const request = { ...args, requestId: ++nextRequestId }
+      return watchViewer(viewer, query, request, onResult, onError)
+    })
+  }, [viewer, key, attempt])
+  const snapshot = useSyncExternalStore(watch.subscribe, watch.getSnapshot)
+  return snapshot.error === null ? snapshot : { value: undefined, error: snapshot.error }
 }
 
 const SKIPPED_PAGES = new PaginatedQueryStore<never>(() => () => {}, 0)
@@ -91,22 +139,26 @@ const SKIPPED_PAGES = new PaginatedQueryStore<never>(() => () => {}, 0)
  * Every loaded page stays live (its own subscription, keyed by cursor, pinned at its end
  * cursor once a later page exists) and results concatenate in order. Status: `loading`
  * (first page) → `canLoadMore` ⇄ `loadingMore` → `exhausted`. Pass `'skip'` to not
- * subscribe. A failing page's error is thrown during render until that page answers again.
+ * subscribe. `initialPages` starts with that many pages, for a list returned to. A failing page's error is thrown during render until that page answers again.
  */
 export function usePaginatedQuery<Q extends PaginatedQueryReference>(
   query: Q,
   args: PaginatedQueryArgs<Q> | 'skip',
-  opts: { initialNumItems: number },
+  opts: { initialNumItems: number; initialPages?: number; fresh?: boolean },
 ): UsePaginatedQueryResult<PaginatedQueryItem<Q>> {
-  const key = args === 'skip' ? 'skip' : `${queryKey(query, args as Record<string, Value>)}:${opts.initialNumItems}`
+  const viewer = useViewer()
+  const key = args === 'skip' ? 'skip' : `${queryKey(query, args as Record<string, Value>)}:${opts.initialNumItems}:${opts.initialPages ?? 1}`
   const store = useMemo((): PaginatedQueryStore<PaginatedQueryItem<Q>> => {
-    if (args === 'skip') return SKIPPED_PAGES
+    if (viewer === null || args === 'skip') return SKIPPED_PAGES
+    // Normal lists can share a subscription within one session. For a fresh
+    // list reserve a distinct (negative) pagination id for every mount.
+    const id = opts.fresh ? -(++nextRequestId) : viewer.generation
     return new PaginatedQueryStore<PaginatedQueryItem<Q>>(({ cursor, numItems, endCursor }, onResult, onError) => {
-      const paginationOpts = endCursor === null ? { cursor, numItems } : { cursor, numItems, endCursor }
+      const paginationOpts = endCursor === null ? { id, cursor, numItems } : { id, cursor, numItems, endCursor }
       const pageArgs = { ...args, paginationOpts } as FunctionArgs<Q>
-      return convex.onUpdate(query, pageArgs, (result) => onResult(result as FunctionReturnType<Q>), onError)
-    }, opts.initialNumItems)
-  }, [key])
+      return watchViewer(viewer, query, pageArgs, onResult, onError)
+    }, opts.initialNumItems, opts.initialPages)
+  }, [key, viewer, opts.fresh])
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (snapshot.error !== null) throw snapshot.error
   return useMemo(

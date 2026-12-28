@@ -10,6 +10,7 @@ import { isFinal } from "../live/status";
 import { postCounter, postsKey } from "../posts/counters";
 import { deleteShareCard } from "../posts/shareCardStore";
 import { syncHashtags, syncMentions } from "../posts/write";
+import { syncReel } from "../reels/list";
 import { repostCounter, repostsKey } from "../reposts/counters";
 import { setUserStatus } from "../users/status";
 import type { reportTarget } from "./reportTarget";
@@ -41,6 +42,7 @@ async function suppressPost(ctx: MutationCtx, post: Doc<"posts">, disposition: D
   await deletePreviewImage(ctx, post.linkPreview);
   await deleteShareCard(ctx, post._id);
   await ctx.db.patch("posts", post._id, { status: "removed", moderationDisposition: disposition, linkPreview: undefined });
+  await syncReel(ctx, post._id);
   if (post.status === "removed") return;
   await syncHashtags(ctx, post, "");
   await syncMentions(ctx, post, "");

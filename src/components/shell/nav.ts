@@ -63,8 +63,14 @@ export const GO_LIVE = item('/creator/go-live')
 export const RAIL_ITEMS = NAV_ITEMS.filter((navItem) => navItem !== GO_LIVE)
 
 /** Phone bottom bar: two items, Create in the middle, two items. */
-export const BOTTOM_LEFT = [HOME, item('/explore')]
-export const BOTTOM_RIGHT = [item(REELS_PATH), item('/u/:username')]
+export const BOTTOM_LEFT: readonly NavItem[] = [
+  { ...HOME, icon: 'nav-home' },
+  { ...item('/explore'), icon: 'nav-explore' },
+]
+export const BOTTOM_RIGHT: readonly NavItem[] = [
+  { ...item(REELS_PATH), icon: 'nav-reels' },
+  { ...item(PROFILE_ROUTE), icon: 'nav-profile' },
+]
 
 /** Phone top bar icons: what the bottom bar has no room for. */
 export const TOP_BAR_ITEMS = [item('/notifications')] // item('/premium'), item(MESSAGES_PATH),

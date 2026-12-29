@@ -1,0 +1,20 @@
+/* Shared by the login hero and scripts/build-share-images.mjs. */
+.crush-burst {
+  position: relative;
+  isolation: isolate;
+  background:
+    repeating-conic-gradient(from -6deg, #d5ffff30 0deg 8deg, transparent 8.2deg 19.8deg, #d5ffff30 20deg),
+    radial-gradient(ellipse at center, #75e6ff, #2193ff 48%, #1049ee 85%);
+}
+
+.crush-burst::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(circle, #0024a9 19%, transparent 22%) 0 0 / 1em 1em,
+    radial-gradient(circle, #0024a9 19%, transparent 22%) .5em .5em / 1em 1em;
+  mask-image: radial-gradient(ellipse, transparent 31%, #000 80%);
+  opacity: .46;
+}

@@ -1,0 +1,136 @@
+.login-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  --login-link: #1654dc;
+}
+
+.dark .login-page {
+  --login-link: #85baff;
+}
+
+.login-hero {
+  flex: 1 0 11rem;
+  font-size: clamp(10px, 2.7vw, 18px);
+}
+
+.login-hero img {
+  position: absolute;
+  inset: calc(3.5rem + env(safe-area-inset-top)) 3% 3.5rem;
+  width: 94%;
+  height: calc(100% - 7rem - env(safe-area-inset-top));
+  object-fit: contain;
+}
+
+.login-nav {
+  position: absolute;
+  top: calc(.625rem + env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+  color: white;
+  text-shadow: 0 1px 3px #00228e;
+}
+
+.login-panel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-top: -2rem;
+  border-radius: 2rem 2rem 0 0;
+  background: var(--background);
+  padding: clamp(1.5rem, 4.5dvh, 3rem) max(1.25rem, 6vw) calc(clamp(1rem, 4dvh, 3rem) + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 48rem), (orientation: landscape) and (min-width: 36rem) {
+  .login-page {
+    flex-direction: row;
+  }
+
+  .login-hero img {
+    inset: 5%;
+    width: 90%;
+    height: 90%;
+    max-width: 56rem;
+    margin: auto;
+  }
+
+  .login-nav {
+    z-index: 1;
+    top: calc(1rem + env(safe-area-inset-top));
+    color: var(--foreground);
+    text-shadow: none;
+  }
+
+  .login-panel {
+    flex: 0 0 max(46%, min(22rem, 60%));
+    margin: 0;
+    border-radius: 0;
+    padding: 5rem clamp(1.25rem, 4vw, 5rem);
+  }
+}
+
+@media (max-height: 40rem) {
+  .login-hero img {
+    inset-block: calc(2.75rem + env(safe-area-inset-top)) 2.75rem;
+    height: calc(100% - 5.5rem - env(safe-area-inset-top));
+  }
+
+  .login-panel {
+    padding-block: 1rem calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  .login-panel .login-heading {
+    margin-bottom: 1rem;
+  }
+
+  .login-panel .login-switch {
+    margin-top: 1rem;
+  }
+
+  .login-panel form {
+    gap: .625rem;
+  }
+}
+
+/* On short landscape screens, keep the guest link off the form. */
+@media (orientation: landscape) and (min-width: 36rem) and (max-height: 32rem) {
+  .login-nav {
+    top: .25rem;
+    left: max(.75rem, env(safe-area-inset-left));
+    right: auto;
+    color: white;
+    text-shadow: 0 1px 3px #00228e;
+  }
+
+  .login-hero img {
+    inset-block: 3rem 1rem;
+    height: calc(100% - 4rem);
+  }
+
+  .login-panel {
+    padding-block: .625rem max(.625rem, env(safe-area-inset-bottom));
+    padding-right: max(1.25rem, env(safe-area-inset-right));
+  }
+
+  .login-heading p {
+    display: none;
+  }
+
+  .login-heading h1 {
+    font-size: 1.625rem;
+  }
+
+  .login-panel form button {
+    height: 2.75rem;
+  }
+
+  .login-panel .login-heading {
+    margin-bottom: .5rem;
+  }
+
+  .login-panel .login-switch,
+  .login-panel [role='alert'] {
+    margin-top: .375rem;
+  }
+}

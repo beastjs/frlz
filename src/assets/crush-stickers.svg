@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 460" fill="none">
+  <defs>
+    <!-- Each sticker is centered on its own origin for use in both layouts. -->
+    <linearGradient id="bubble-face" x1=".27" y1=".05" x2=".65" y2=".86">
+      <stop stop-color="#fff"/>
+      <stop offset=".52" stop-color="#f1f7ff"/>
+      <stop offset="1" stop-color="#c8d9ff"/>
+    </linearGradient>
+    <linearGradient id="bubble-edge" x2="0" y2="1">
+      <stop stop-color="#b1ccff"/>
+      <stop offset="1" stop-color="#879afa"/>
+    </linearGradient>
+    <path id="bubble-cut" d="M-72 -2C-72 -36 -45 -56 0 -56S72 -36 72 -2C72 30 47 50 5 50L-30 70Q-37 74 -35 66L-30 47Q-72 38 -72 -2Z"/>
+    <clipPath id="bubble-mask"><use href="#bubble-cut"/></clipPath>
+    <g id="chat-sticker" stroke-linejoin="round">
+      <use href="#bubble-cut" stroke="#080914" stroke-width="24" y="9"/>
+      <use href="#bubble-cut" stroke="white" stroke-width="24"/>
+      <use href="#bubble-cut" fill="url(#bubble-edge)"/>
+      <g clip-path="url(#bubble-mask)">
+        <path d="M-78 -10V-62H69V-12Q69 39 2 39L-32 59L-27 37Q-78 31 -78 -10Z" fill="url(#bubble-face)"/>
+        <path d="M-61 -13Q-54 -45 -6 -45C18 -45 32 -41 42 -33C-5 -41 -34 -11 -61 -13" fill="white"/>
+      </g>
+      <use href="#bubble-cut" fill="none" stroke="#080914" stroke-width="9"/>
+      <g fill="#080914">
+        <circle cx="-31" cy="-4" r="10"/>
+        <circle cy="-4" r="10"/>
+        <circle cx="31" cy="-4" r="10"/>
+      </g>
+    </g>
+
+    <radialGradient id="heart-face" cx=".33" cy=".14" r=".87">
+      <stop stop-color="#ff869e"/>
+      <stop offset=".48" stop-color="#ff416d"/>
+      <stop offset="1" stop-color="#f40c4e"/>
+    </radialGradient>
+    <linearGradient id="heart-edge" x1=".2" y1=".1" x2=".7" y2=".96">
+      <stop stop-color="#ff275b"/>
+      <stop offset="1" stop-color="#b90449"/>
+    </linearGradient>
+    <path id="heart-cut" d="M0 -40C-25 -79 -76 -64 -76 -22C-76 12 -33 47 -6 65Q0 69 6 65C33 47 76 12 76 -22C76 -64 25 -79 0 -40Z"/>
+    <clipPath id="heart-mask"><use href="#heart-cut"/></clipPath>
+    <g id="heart-sticker" stroke-linejoin="round">
+      <use href="#heart-cut" stroke="#080914" stroke-width="24" y="9"/>
+      <use href="#heart-cut" stroke="white" stroke-width="24"/>
+      <use href="#heart-cut" fill="url(#heart-edge)"/>
+      <g clip-path="url(#heart-mask)">
+        <use href="#heart-cut" x="-5" y="-12" fill="url(#heart-face)"/>
+        <path d="M-74 -24C-68 -72 -30 -79 0 -46C27 -79 72 -62 74 -27C57 -56 31 -54 7 -33Q0 -27 -7 -34C-27 -55 -60 -49 -74 -24" fill="#ff91a7"/>
+        <path d="M13 50Q45 27 56 10" fill="none" stroke="#ff8fa6" stroke-width="4" stroke-linecap="round"/>
+        <path d="M-58 -22Q-56 -39 -39 -42" fill="none" stroke="white" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="-56" cy="-7" r="4" fill="white"/>
+      </g>
+      <use href="#heart-cut" fill="none" stroke="#080914" stroke-width="9"/>
+    </g>
+
+    <linearGradient id="bolt-face" x1=".36" y1="0" x2=".55" y2="1">
+      <stop stop-color="#fff47d"/>
+      <stop offset=".46" stop-color="#ffdc15"/>
+      <stop offset="1" stop-color="#ffae0b"/>
+    </linearGradient>
+    <path id="bolt-cut" d="M-5 -79Q-3 -83 2 -83H40Q47 -83 44 -76L14 -20H54Q61 -20 56 -13L-25 77Q-32 84 -30 74L-13 14H-55Q-63 14 -59 7Z"/>
+    <clipPath id="bolt-mask"><use href="#bolt-cut"/></clipPath>
+    <g id="bolt-sticker" stroke-linejoin="round">
+      <use href="#bolt-cut" stroke="#080914" stroke-width="24" y="9"/>
+      <use href="#bolt-cut" stroke="white" stroke-width="24"/>
+      <use href="#bolt-cut" fill="url(#bolt-face)"/>
+      <g clip-path="url(#bolt-mask)">
+        <path d="M44 -85L0 -12L16 -19L55 -78M-61 14L-42 3H-1L-13 15M-32 81L33 -9L62 -22L62 81Z" fill="#ff9316"/>
+        <path d="M-60 12L-2 -84H45L25 -71H6L-42 3Z" fill="#fff9a5"/>
+        <path d="M0 -12L13 -21H58L33 -9Z" fill="#fff58a"/>
+        <path d="M-12 -40L3 -63H17" stroke="white" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+        <circle cx="-20" cy="-27" r="3.5" fill="white"/>
+      </g>
+      <use href="#bolt-cut" fill="none" stroke="#080914" stroke-width="9"/>
+    </g>
+
+    <linearGradient id="play-face" x1=".3" y1="0" x2=".64" y2="1">
+      <stop stop-color="#acffec"/>
+      <stop offset=".5" stop-color="#46f5d4"/>
+      <stop offset="1" stop-color="#18d5bf"/>
+    </linearGradient>
+    <linearGradient id="play-edge" x2="0" y2="1">
+      <stop stop-color="#37eac0"/>
+      <stop offset="1" stop-color="#009aa2"/>
+    </linearGradient>
+    <path id="play-cut" d="M-70 0C-70 -45 -61 -54 0 -54S70 -45 70 0S61 54 0 54S-70 45 -70 0Z"/>
+    <clipPath id="play-mask"><use href="#play-cut"/></clipPath>
+    <path id="play-symbol" d="M-16 -18Q-16 -30 -5 -24L27 -6Q37 0 27 6L-5 24Q-16 30 -16 18Z"/>
+    <g id="play-sticker" stroke-linejoin="round">
+      <use href="#play-cut" stroke="#080914" stroke-width="24" y="9"/>
+      <use href="#play-cut" stroke="white" stroke-width="24"/>
+      <use href="#play-cut" fill="url(#play-edge)"/>
+      <g clip-path="url(#play-mask)">
+        <use href="#play-cut" x="-4" y="-12" fill="url(#play-face)"/>
+        <path d="M-70 14Q-30 -25 61 -38Q36 -60 -45 -52Q-75 -46 -70 14" fill="#adffed" opacity=".53"/>
+        <path d="M-53 -15Q-53 -34 -34 -35" fill="none" stroke="white" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="-20" cy="-36" r="3.5" fill="white"/>
+        <use href="#play-symbol" x="-2" fill="#b1ffea" y="1"/>
+        <use href="#play-symbol" x="-2" fill="#080914" y="-4"/>
+      </g>
+      <use href="#play-cut" fill="none" stroke="#080914" stroke-width="9"/>
+    </g>
+  </defs>
+  <use href="#chat-sticker" x="115" y="110"/>
+  <use href="#heart-sticker" x="345" y="110"/>
+  <use href="#bolt-sticker" x="115" y="345"/>
+  <use href="#play-sticker" x="345" y="345"/>
+</svg>

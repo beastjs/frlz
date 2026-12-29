@@ -23,6 +23,39 @@ for (const target of [
   });
 }
 
+test("mobile sign-in fills the screen and keeps email and reset actions accessible", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  const main = page.getByRole("main");
+  const email = main.getByLabel("Email", { exact: true });
+  await expect(main.getByRole("button", { name: "Continue with Google" })).toBeInViewport();
+  await expect(main.getByRole("button", { name: "Forgot password?" })).toBeInViewport();
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Create" })).toHaveCount(0);
+  for (const [width, height] of [[390, 844], [844, 390], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await expect(main).toHaveCSS("height", `${height}px`);
+    await expect(main).toHaveCSS("width", `${width}px`);
+  }
+
+  await main.getByRole("button", { name: "Sign in with email" }).click();
+  await expect(email).toBeFocused();
+  await email.fill("reader@example.test");
+  await main.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(main.getByLabel("Password", { exact: true })).toBeFocused();
+  await expect(main.getByRole("alert")).toHaveText("Enter your password.");
+
+  await main.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(email).toHaveValue("reader@example.test");
+  await expect(main.getByLabel("Password", { exact: true })).toHaveCount(0);
+  await email.fill("invalid");
+  await main.getByRole("button", { name: "Send reset link" }).click();
+  await expect(email).toHaveAccessibleDescription("Enter a valid email address.");
+  await main.getByRole("button", { name: "Back to sign-in options" }).click();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+});
+
 test("account creation keeps the destination of a signed-out deep link", async ({ page }) => {
   const next = encodeURIComponent("/settings/subscriptions?checkout=returned#billing");
   const main = page.getByRole("main");

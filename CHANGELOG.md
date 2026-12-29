@@ -4,6 +4,7 @@ All notable changes to Super Crush will be recorded here.
 
 ## [Unreleased]
 
+- Sign in full screen on mobile with Google or email. The sign-in page and link previews now share the same Super Crush stickers.
 - Reels replaces Live in the menu: swipe through short public videos, upright or square and up to 90 seconds, with Live one tap away. Qualifying videos appear by themselves.
 - The account menu has icons and shows who is signed in. On desktop it leaves out the pages the side rail already links to; phones keep them.
 - Profiles have three tabs: Posts, Media and Streaming. Media is a grid of someone's photo and video posts. Streaming brings Live and Replays together: the stream on air first, then past streams. Each tab has its own link, and going back from a post returns to the tab you were on.

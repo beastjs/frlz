@@ -1,5 +1,16 @@
+import artwork from '@/assets/sign-in.webp'
 import AuthForm from '@/components/auth/AuthForm.btsx'
-import PageHeader from '@/components/shell/PageHeader.btsx'
+import Link from '@/components/ui/Link.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import '@/styles/crush-burst.css'
+import '@/styles/login.css'
 
-PageHeader(title='Sign in')
-AuthForm(mode='signIn')
+.login-page
+  .login-hero.crush-burst
+    img(src={artwork} alt='Super Crush' fetchPriority='high')
+  nav(className='login-nav' aria-label='Primary')
+    Link(href='/explore' className='inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-bold outline-none hover:underline focus-visible:ring-2')
+      Icon(name='compass' size={18})
+      | Explore
+  .login-panel
+    AuthForm(mode='signIn')

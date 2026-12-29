@@ -26,8 +26,11 @@ import NavItemContent from '@/components/notifications/NavItemContent.btsx'
 import Link from '@/components/ui/Link.btsx'
 import Toaster from '@/components/ui/Toast.btsx'
 import { componentLoader } from '@/lib/componentLoader'
+import Icon from '@/lib/icons/Icon.btsx'
 import { useComposerRequests } from '@/lib/posts/openComposer'
+import { PROFILE_ROUTE } from '@/lib/profile/paths'
 import { useRoute } from '@/lib/router'
+import { SETTINGS_PATH } from '@/lib/settings/paths'
 import { toast } from '@/lib/toast'
 import BottomNav from './BottomNav.btsx'
 import { useDesktopRail } from './desktopRail'
@@ -47,7 +50,7 @@ props { children, wide = false, fitViewport = false, immersive = false, rightRai
 setup
   const [composerOpen, setComposerOpen] = useState(false)
   const [Composer, setComposer] = useState(composer.loaded)
-  const { path } = useRoute()
+  const { path, route } = useRoute()
   const desktopRail = useDesktopRail()
   const openComposer = async () => {
     if (Composer === undefined) {
@@ -73,7 +76,11 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
       header(className={['grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-3 min-[360px]:px-4 md:hidden', immersive && 'max-md:hidden']})
 
         div(className='justify-self-start')
-          UserMenu(placement='bar')
+          if route?.path === PROFILE_ROUTE
+            Link(href={SETTINGS_PATH} aria-label='Settings' className={ICON_LINK_CLASS})
+              Icon(name='settings' size={28})
+          else
+            UserMenu(placement='bar')
         Link(href='/' onClick={() => scrollTopIfActive(HOME, path)} className='flex items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent' aria-label='Super Crush home')
           img(src={brandLogo} className='h-10 min-[360px]:h-12 dark:invert' alt='' loading='lazy' decoding='async')
         nav(className='flex items-center gap-1 justify-self-end' aria-label='Shortcuts')
@@ -81,7 +88,6 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
             // The label is visually hidden; for Notifications it carries the unread count.
             Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-current={isActive(item, path) ? 'page' : undefined})
               NavItemContent(item={item} size={28} labelClassName='sr-only')
-          // Phones have no NavRail: the account menu (or Sign in) lives here.
       div(className={['flex w-full justify-center', fitViewport && 'min-h-0 flex-1']})
         NavRail(onCreate={openComposer} scrollable={fitViewport})
         // With no rail beside it, an immersive page reaches the corner where the posting card sits.

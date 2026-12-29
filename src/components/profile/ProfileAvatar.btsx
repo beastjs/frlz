@@ -1,0 +1,62 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+  import type { ProfileView } from '@@/convex/profiles/types'
+
+  export interface ProfileAvatarProps {
+    profile: ProfileView
+    liveHref?: string
+  }
+
+import { Dialog } from '@octanejs/base-ui/dialog'
+import { api } from '@@/convex/_generated/api'
+import ImageUpload from '@/components/media/ImageUpload.btsx'
+import Avatar from '@/components/ui/Avatar.btsx'
+import ImageViewer from '@/components/ui/ImageViewer.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { useMutation } from '@/lib/convex/hooks'
+import { initials } from '@/lib/profile/display'
+import { toast } from '@/lib/toast'
+
+props { profile, liveHref }: ProfileAvatarProps
+
+setup
+  const updateMe = useMutation(api.users.updateMe)
+  const avatarClass = liveHref
+    ? 'size-20 outline-2 outline-offset-4 outline-live ring-4 ring-background sm:size-24'
+    : 'size-20 ring-4 ring-background sm:size-24'
+  const savePhoto = async (avatarAssetId: Id<'media_assets'>) => {
+    await updateMe({ avatarAssetId })
+    toast.success('Profile photo updated')
+  }
+
+div(className='relative shrink-0')
+  if profile.avatarUrl || profile.isSelf
+    Dialog.Root
+      Dialog.Trigger(
+        ~ aria-label={profile.avatarUrl ? `View @${profile.username}’s profile photo` : 'Add profile photo'}
+        ~ className='block cursor-zoom-in rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-background'
+        ~ )
+        Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className={avatarClass})
+      ImageViewer(
+        ~ src={profile.avatarUrl}
+        ~ alt={`Profile photo of ${profile.displayName}`}
+        ~ details={`@${profile.username}`}
+        ~ fallback={initials(profile.displayName)}
+        ~ )
+        if profile.isSelf
+          ImageUpload(
+            ~ label='Profile photo'
+            ~ noun='photo'
+            ~ shape='avatar'
+            ~ actionLabel={profile.avatarUrl ? 'Update photo' : 'Add photo'}
+            ~ currentUrl={profile.avatarUrl}
+            ~ onUploaded={savePhoto}
+            ~ )
+  else
+    Avatar(name={profile.displayName} size='xl' decorative={true} className={avatarClass})
+  if liveHref
+    Link(
+      ~ href={liveHref}
+      ~ aria-label={`@${profile.username} is live now. Watch`}
+      ~ className='absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-sm bg-live px-2 py-1 text-2xs font-bold leading-none tracking-wide text-accent-foreground uppercase ring-2 ring-background outline-none focus-visible:ring-4 focus-visible:ring-accent after:absolute after:-inset-x-2 after:-inset-y-2'
+      ~ ) Live

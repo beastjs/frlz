@@ -11,6 +11,8 @@ module
      * them. `thumbnail`: a full-width 16:9 frame above them (a broadcast thumbnail).
      */
     shape: 'avatar' | 'cover' | 'thumbnail'
+    /** In an image viewer the photo is already visible. Show just the named upload action. */
+    actionLabel?: string
     /** The saved image, if any. */
     currentUrl: string | null
     /** Shown in the circle when there is no avatar (initials). */
@@ -62,11 +64,11 @@ import { shake } from '@/lib/motion'
 // to R2 with a progress bar, confirmed, then handed to `onUploaded`. The
 // button is the keyboard and screen-reader path; the image area is a pointer shortcut
 // (click or drop) and stays out of the accessibility tree.
-props { label, noun, shape, currentUrl, fallback, onUploaded }: ImageUploadProps
+props { label, noun, shape, currentUrl, fallback, onUploaded, actionLabel }: ImageUploadProps
 
 setup
   const id = useId()
-  const ids = { label: `${id}-label`, hint: `${id}-hint`, error: `${id}-error` }
+  const ids = { hint: `${id}-hint`, error: `${id}-error` }
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [preview, setPreview] = useState<Preview | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -108,7 +110,7 @@ setup
       fail(problem)
       return
     }
-    showPreview({ url: URL.createObjectURL(file), savedAtStart: currentUrl })
+    if (!actionLabel) showPreview({ url: URL.createObjectURL(file), savedAtStart: currentUrl })
     setPhase({ kind: 'uploading', progress: 0 })
     const controller = new AbortController()
     abortRef.current = controller
@@ -180,66 +182,76 @@ setup
     setLoadedUrl((event.currentTarget as HTMLImageElement).getAttribute('src'))
   }
 
-div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col gap-2'})
-  // if shape !== 'avatar'
-  //   p(id={ids.label} className='text-sm font-medium') #{label}
-  div(
-    ~ ref={zoneRef}
-    ~ aria-hidden={true}
-    ~ aria-disabled={uploading || undefined}
-    ~ data-dragging={dragging || undefined}
-    ~ onClick={pick}
-    ~ onDragEnter={handleDragEnter}
-    ~ onDragOver={handleDragOver}
-    ~ onDragLeave={handleDragLeave}
-    ~ onDrop={handleDrop}
-    ~ className={[ZONE_BASE, ZONE_CLASS[shape]]}
-    ~ )
-    if currentUrl
-      img(src={currentUrl} alt='' onLoad={handleSavedLoad} className='size-full object-cover')
-    elseif shape === 'avatar'
-      span(className='grid size-full place-items-center text-2xl font-medium text-muted-foreground') #{fallback ?? ''}
-    else
-      span(className='grid size-full place-items-center text-muted-foreground')
-        Icon(name='image' size={22})
-    if preview
-      img(src={preview.url} alt='' className={[PREVIEW_CLASS, uploading ? 'opacity-70' : 'opacity-100']})
-    if uploading
-      // Progress is constant motion: linear, and short so it keeps up with the bytes.
-      div(className='absolute inset-x-0 bottom-0 h-1 bg-background/60')
-        div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${phase.progress})` }})
-  div(className={['flex min-w-0 flex-col gap-1.5', shape !== 'avatar' ? 'mt-1' : '']})
-    if shape === 'avatar'
-      // p(id={ids.label} className='text-sm font-medium') #{label}
-    div(className='flex items-center gap-5 space-y-4')
-      Button(
-        ~ variant='secondary'
-        ~ size='sm'
-        ~ onClick={pick}
-        ~ pending={uploading}
-        ~ aria-describedby={phase.kind === 'error' ? `${ids.hint} ${ids.error}` : ids.hint}
-        ~ )
-        Icon(name='pencil' className='size-3.5')
-        span #{currentUrl || preview ? `edit ${noun}` : `upload ${noun}`}
-      if uploading
-        span(
-          ~ role='progressbar'
-          ~ aria-labelledby={ids.label}
-          ~ aria-valuemin={0}
-          ~ aria-valuemax={100}
-          ~ aria-valuenow={percent}
-          ~ aria-valuetext={percent === 0 ? 'Preparing image' : undefined}
-          ~ className='text-xs tabular-nums text-muted-foreground'
-          ~ ) #{percent === 0 ? 'Preparing…' : `${percent}%`}
-    p(id={ids.hint} className='hidden text-xs text-muted-foreground') JPG, PNG, WebP or GIF, up to 10 MB.
-    if phase.kind === 'error'
-      p(id={ids.error} role='alert' className='text-xs text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{phase.message}
-    input(
-      ~ ref={inputRef}
-      ~ type='file'
-      ~ accept={IMAGE_ACCEPT}
-      ~ tabIndex={-1}
-      ~ aria-hidden={true}
-      ~ onChange={handleInput}
-      ~ className='sr-only'
+input(
+  ~ ref={inputRef}
+  ~ type='file'
+  ~ accept={IMAGE_ACCEPT}
+  ~ tabIndex={-1}
+  ~ aria-hidden={true}
+  ~ onChange={handleInput}
+  ~ hidden
+  ~ )
+if actionLabel
+  div(className='flex min-w-0 flex-col items-end gap-1')
+    Button(
+      ~ className='h-10 rounded-full bg-white text-neutral-950 hover:bg-white/90 focus-visible:ring-white'
+      ~ onClick={pick}
+      ~ pending={uploading}
+      ~ aria-describedby={phase.kind === 'error' ? ids.error : undefined}
       ~ )
+      if !uploading
+        Icon(name='pencil' size={16})
+      | #{uploading ? `Uploading ${percent}%` : actionLabel}
+    if phase.kind === 'error'
+      p(id={ids.error} role='alert' className='max-w-64 text-xs text-rose-300') #{phase.message}
+else
+  div(className={shape === 'avatar' ? 'flex items-center gap-4' : 'flex flex-col gap-2'})
+    div(
+      ~ ref={zoneRef}
+      ~ aria-hidden={true}
+      ~ aria-disabled={uploading || undefined}
+      ~ data-dragging={dragging || undefined}
+      ~ onClick={pick}
+      ~ onDragEnter={handleDragEnter}
+      ~ onDragOver={handleDragOver}
+      ~ onDragLeave={handleDragLeave}
+      ~ onDrop={handleDrop}
+      ~ className={[ZONE_BASE, ZONE_CLASS[shape]]}
+      ~ )
+      if currentUrl
+        img(src={currentUrl} alt='' onLoad={handleSavedLoad} className='size-full object-cover')
+      elseif shape === 'avatar'
+        span(className='grid size-full place-items-center text-2xl font-medium text-muted-foreground') #{fallback ?? ''}
+      else
+        span(className='grid size-full place-items-center text-muted-foreground')
+          Icon(name='image' size={22})
+      if preview
+        img(src={preview.url} alt='' className={[PREVIEW_CLASS, uploading ? 'opacity-70' : 'opacity-100']})
+      if uploading
+        // Progress is constant motion: linear, and short so it keeps up with the bytes.
+        div(className='absolute inset-x-0 bottom-0 h-1 bg-background/60')
+          div(className='h-full origin-left bg-accent transition-transform duration-150 ease-linear' style={{ transform: `scaleX(${phase.progress})` }})
+    div(className={['flex min-w-0 flex-col gap-1.5', shape !== 'avatar' ? 'mt-1' : '']})
+      div(className='flex items-center gap-5 space-y-4')
+        Button(
+          ~ variant='secondary'
+          ~ size='sm'
+          ~ onClick={pick}
+          ~ pending={uploading}
+          ~ aria-describedby={phase.kind === 'error' ? `${ids.hint} ${ids.error}` : ids.hint}
+          ~ )
+          Icon(name='pencil' className='size-3.5')
+          span #{currentUrl || preview ? `edit ${noun}` : `upload ${noun}`}
+        if uploading
+          span(
+            ~ role='progressbar'
+            ~ aria-label={label}
+            ~ aria-valuemin={0}
+            ~ aria-valuemax={100}
+            ~ aria-valuenow={percent}
+            ~ aria-valuetext={percent === 0 ? 'Preparing image' : undefined}
+            ~ className='text-xs tabular-nums text-muted-foreground'
+            ~ ) #{percent === 0 ? 'Preparing…' : `${percent}%`}
+      p(id={ids.hint} className='hidden text-xs text-muted-foreground') JPG, PNG, WebP or GIF, up to 10 MB.
+      if phase.kind === 'error'
+        p(id={ids.error} role='alert' className='text-xs text-destructive transition-opacity duration-150 ease-out starting:opacity-0') #{phase.message}

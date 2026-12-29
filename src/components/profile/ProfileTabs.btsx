@@ -9,6 +9,8 @@ module
 
   const LABELS = { posts: 'Posts', media: 'Media', streaming: 'Streaming' } as const
   const TABS = PROFILE_TABS.map((value) => ({ value, label: LABELS[value] }))
+  const nestedGesture = (target: EventTarget | null) =>
+    target instanceof Element && target.closest('[data-photo-carousel], mux-player, video, input, textarea, select, [contenteditable], [role="slider"]') !== null
   const PARSERS = {
     tab: parseAsStringLiteral(PROFILE_TABS).withDefault(PROFILE_TABS[0]),
     /** Whether your Media tab shows what others shared with you. */
@@ -16,11 +18,13 @@ module
   }
 
 import { parseAsBoolean, parseAsStringLiteral, useQueryStates } from '@octanejs/nuqs'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'octane'
 import ProfilePosts from '@/components/posts/ProfilePosts.btsx'
 import ProfileMedia from '@/components/profile/ProfileMedia.btsx'
 import ProfileStreaming from '@/components/profile/ProfileStreaming.btsx'
 import Tabs from '@/components/ui/Tabs.btsx'
-import { PROFILE_TABS } from '@/lib/profile/tabs'
+import { attachHorizontalMouseDrag, jumpPageTo } from '@/lib/pageScroll'
+import { createTabWheel, PROFILE_TABS, swipedTab } from '@/lib/profile/tabs'
 
 props { userId, username, isSelf }: ProfileTabsProps
 
@@ -30,11 +34,95 @@ props { userId, username, isSelf }: ProfileTabsProps
 // is there for the same return trip, and is put away when you switch tabs.
 setup
   const [{ tab, shared }, setQuery] = useQueryStates(PARSERS)
+  const selectTab = (next: string) => void setQuery({ tab: PARSERS.tab.parse(next), shared: null })
+  const start = useRef<Touch | null>(null)
+  const area = useRef<HTMLDivElement | null>(null)
+  const panel = useRef<HTMLDivElement | null>(null)
+  const previous = useRef(tab)
 
-Tabs(items={TABS} value={tab} onValueChange={(next: string) => void setQuery({ tab: PARSERS.tab.parse(next), shared: null })} aria-label='Profile content')
-  if tab === 'posts'
-    ProfilePosts(userId={userId} username={username} isSelf={isSelf})
-  elseif tab === 'media'
-    ProfileMedia(userId={userId} username={username} isSelf={isSelf} showShared={isSelf && shared} onShowShared={(show: boolean) => void setQuery({ shared: show })})
-  else
-    ProfileStreaming(userId={userId} username={username} isSelf={isSelf})
+  const swipe = (dx: number, dy: number) => {
+    const next = swipedTab(tab, dx, dy)
+    if (!next) return false
+    // A swipe deep in the feed should show the beginning of the new tab.
+    const top = area.current?.getBoundingClientRect().top ?? 0
+    if (top < 0) jumpPageTo(window.scrollY + top)
+    selectTab(next)
+    return true
+  }
+
+  const desktopSwipe = useEffectEvent(swipe)
+  useEffect(() => {
+    const element = area.current
+    if (!element) return
+    const turn = createTabWheel()
+    const wheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || nestedGesture(event.target)) return
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? element.clientWidth : 1
+      const distance = turn(event.deltaX * unit, event.deltaY * unit, event.timeStamp)
+      if (distance === null) return
+      if (event.cancelable) event.preventDefault()
+      if (distance !== 0) desktopSwipe(distance, 0)
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    const detachDrag = attachHorizontalMouseDrag(element, {
+      canStart(event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || nestedGesture(event.target)) return false
+        // Leave dragging across post text available for selecting and copying it.
+        return !(event.target instanceof Element && event.target.closest('article p'))
+      },
+      onEnd: (dx, dy) => desktopSwipe(dx, dy),
+    })
+    return () => {
+      element.removeEventListener('wheel', wheel)
+      detachDrag()
+    }
+  }, [])
+
+  const cancelSwipe = () => { start.current = null }
+  const beginSwipe = (event: TouchEvent) => {
+    cancelSwipe()
+    if (event.touches.length !== 1 || event.defaultPrevented) return
+    // Let nested controls handle their own horizontal gestures.
+    if (nestedGesture(event.target)) return
+    start.current = event.touches[0]
+  }
+
+  const trackSwipe = (event: TouchEvent) => {
+    const origin = start.current
+    if (!origin) return
+    if (event.touches.length !== 1) return cancelSwipe()
+    const touch = event.touches[0]
+    const y = Math.abs(touch.clientY - origin.clientY)
+    // Once a vertical scroll starts, changing direction must not switch tabs.
+    if (y > 10 && y > Math.abs(touch.clientX - origin.clientX)) cancelSwipe()
+  }
+
+  const finishSwipe = (event: TouchEvent) => {
+    const origin = start.current
+    cancelSwipe()
+    const end = event.changedTouches[0]
+    if (!origin || event.touches.length || end?.identifier !== origin.identifier || event.defaultPrevented) return
+    if (swipe(end.clientX - origin.clientX, end.clientY - origin.clientY) && event.cancelable) event.preventDefault()
+  }
+
+  useLayoutEffect(() => {
+    const direction = Math.sign(PROFILE_TABS.indexOf(tab) - PROFILE_TABS.indexOf(previous.current))
+    previous.current = tab
+    if (!direction || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const slide = panel.current?.animate(
+      [{ transform: `translateX(${direction * 32}px)`, opacity: 0.6 }, { transform: 'translateX(0)', opacity: 1 }],
+      { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    )
+    return () => slide?.cancel()
+  }, [tab])
+
+div(ref={area} onTouchStart={beginSwipe} onTouchMove={trackSwipe} onTouchEnd={finishSwipe} onTouchCancel={cancelSwipe} className='overflow-x-clip data-[dragging]:cursor-grabbing data-[dragging]:select-none')
+  Tabs(items={TABS} value={tab} onValueChange={selectTab} aria-label='Profile content')
+    div(ref={panel})
+      if tab === 'posts'
+        ProfilePosts(userId={userId} username={username} isSelf={isSelf})
+      elseif tab === 'media'
+        ProfileMedia(userId={userId} username={username} isSelf={isSelf} showShared={isSelf && shared} onShowShared={(show: boolean) => void setQuery({ shared: show })})
+      else
+        ProfileStreaming(userId={userId} username={username} isSelf={isSelf})

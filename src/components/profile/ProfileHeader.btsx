@@ -14,7 +14,7 @@ import {Icon} from '@/lib/icons'
 import FollowCount from '@/components/follows/FollowCount.btsx'
 import MembershipLink from '@/components/memberships/MembershipLink.btsx'
 import ProfileActions from '@/components/profile/ProfileActions.btsx'
-import Avatar from '@/components/ui/Avatar.btsx'
+import ProfileAvatar from '@/components/profile/ProfileAvatar.btsx'
 import Badge from '@/components/ui/Badge.btsx'
 import Link from '@/components/ui/Link.btsx'
 import { buttonClass } from '@/components/ui/variants'
@@ -51,12 +51,7 @@ section(aria-label='Profile')
       img(src={profile.coverUrl} alt='' decoding='async' fetchpriority='high' className='size-full object-cover')
   div(className='px-4')
     div(className='-mt-10 flex items-end justify-between gap-3 sm:-mt-12')
-      if liveNow
-        Link(href={watchPath(liveNow.sessionId)} aria-label={`@${profile.username} is live now. Watch`} className='group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-background')
-          Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 outline-2 outline-offset-4 outline-live ring-4 ring-background sm:size-24')
-          span(className='absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-sm bg-live px-1.5 py-0.5 text-2xs font-bold uppercase leading-none tracking-wide text-accent-foreground ring-2 ring-background transition-transform duration-150 ease-out group-active:scale-[0.97] motion-reduce:group-active:scale-100') Live
-      else
-        Avatar(src={profile.avatarUrl} name={profile.displayName} size='xl' decorative={true} className='size-20 ring-4 ring-background sm:size-24')
+      ProfileAvatar(key={profile.userId} profile={profile} liveHref={liveNow ? watchPath(liveNow.sessionId) : undefined})
       if profile.isSelf
         div(className='flex items-end gap-2')
           if hasRequests

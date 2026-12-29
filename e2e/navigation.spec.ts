@@ -110,6 +110,20 @@ test("search restores the query and selected tab through browser history", async
   await expect(field).toHaveValue("ridge walk");
 });
 
+test("the mobile profile top bar links directly to Settings", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/u/reader");
+  const bar = page.getByRole("banner");
+  const settings = bar.getByRole("link", { name: "Settings" });
+  await expect(settings).toHaveAttribute("href", "/settings");
+  await settings.click();
+  await expect(page).toHaveURL("/login?next=%2Fsettings");
+
+  await page.goto("/explore");
+  await expect(settings).toHaveCount(0);
+  await expect(bar.getByRole("link", { name: "Sign in" })).toBeVisible();
+});
+
 test("mobile navigation opens public Reels, its switch opens Live, and Back returns to Explore", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/explore");
@@ -227,6 +241,6 @@ test("a page that fails to load on the current release never reloads the tab", a
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
   const documents = await replaceRelease(page, { newer: false });
   await exploreLink(page).click();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible();
   expect(documents()).toBe(0);
 });

@@ -10,7 +10,7 @@ module
   // Rail: matches the rail's items, 44 px square, a full-width row from 1280 px.
   // Bar: a 40 px avatar button like the bar's icons; the ::after hit area reaches 44 px.
   const TRIGGER_CLASS = {
-    rail: 'flex h-11 w-11 items-center justify-center gap-3 rounded-sm text-foreground outline-none transition-colors duration-150 hover:bg-border focus-visible:ring-2 focus-visible:ring-accent data-[popup-open]:bg-surface xl:w-full xl:justify-start xl:px-2',
+    rail: 'relative flex h-11 w-11 items-center justify-center gap-3 rounded-sm text-foreground outline-none transition-colors duration-150 hover:bg-border focus-visible:ring-2 focus-visible:ring-accent data-[popup-open]:bg-surface xl:w-full xl:justify-start xl:px-2',
     bar: 'relative grid size-10 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-0.5',
   } as const
 
@@ -67,6 +67,14 @@ component MenuRow
     Icon(name={icon} size={18} className='text-muted-foreground group-data-[highlighted]:text-foreground')
     span(className='truncate') #{label}
 
+component MenuName
+  props { name, verified, rail = false }: { name: string; verified: boolean; rail?: boolean }
+  // The compact rail hides the name and places the badge on the avatar instead.
+  span(className={['flex min-w-0 items-center text-[15px] font-semibold leading-5 tracking-tight', rail && 'max-xl:absolute max-xl:right-0 max-xl:bottom-0 max-xl:rounded-full max-xl:bg-background']})
+    span(className={['truncate', rail && 'max-xl:hidden']}) #{name}
+    if verified
+      Icon(name='badge-check' size={20} className='text-accent' label='Verified')
+
 // The signed-in account (avatar, menu with sign out), a Sign in button when signed out,
 // and a quiet placeholder while the session loads. Rendered in the NavRail and, on
 // phones, in the top bar. The rail already links to the main pages, so only the phone
@@ -85,17 +93,17 @@ setup
 
 if me
   Menu.Root
-    Menu.Trigger(className={TRIGGER_CLASS[placement]} aria-label={`Account menu: ${name}`})
+    Menu.Trigger(className={TRIGGER_CLASS[placement]} aria-label={`Account menu: ${name}${me.user.verified ? ', verified' : ''}`})
       Avatar(src={me.profile?.avatarUrl} name={name} size='sm' decorative={true})
       if placement === 'rail'
-        span(className='hidden min-w-0 flex-1 truncate font-[600] text-[15px] text-left tracking-tight xl:block' aria-hidden={true}) #{name}
+        MenuName(name={name} verified={me.user.verified} rail={true})
     Menu.Portal
       Menu.Positioner(side={placement === 'rail' ? 'top' : 'bottom'} align='start' sideOffset={8} collisionPadding={8} className='z-50 outline-none')
         Menu.Popup(className={POPUP_CLASS})
           div(className='flex items-center gap-3 px-2.5 py-2')
             Avatar(src={me.profile?.avatarUrl} name={name} size='md' decorative={true})
             div(className='min-w-0 flex-1')
-              p(className='truncate text-[15px] font-semibold leading-5 tracking-tight') #{name}
+              MenuName(name={name} verified={me.user.verified})
               if handle
                 p(className='truncate text-[13px] leading-5 text-muted-foreground') #{handle}
           Menu.Separator(className={SEPARATOR_CLASS})

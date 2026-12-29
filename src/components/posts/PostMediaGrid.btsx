@@ -166,6 +166,7 @@ if activeImage !== undefined
     div(className={['mt-3', multiple && 'group/photo-controls relative']})
       div(
         ~ ref={carouselRef}
+        ~ data-photo-carousel={multiple || undefined}
         ~ role={multiple ? 'group' : undefined}
         ~ aria-label={multiple ? 'Post photos' : undefined}
         ~ tabIndex={multiple ? 0 : undefined}

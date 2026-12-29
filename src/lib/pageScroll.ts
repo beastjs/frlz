@@ -70,6 +70,27 @@ export function attachElementSmoothScroll(wrapper: HTMLElement, orientation: 'ho
 
 /** Drag a horizontal scroller with the primary mouse button while keeping clicks on its contents. */
 export function attachMouseDragScroll(wrapper: HTMLElement, onDragEnd: (distance: number, scrolled: number) => void): () => void {
+  let startLeft = 0
+  return attachHorizontalMouseDrag(wrapper, {
+    canStart(event) {
+      if (wrapper.scrollWidth <= wrapper.clientWidth) return false
+      if (event.target === wrapper && event.offsetY >= wrapper.clientHeight) return false
+      // Take over from the current position if a smooth snap is in progress.
+      startLeft = wrapper.scrollLeft
+      wrapper.scrollTo({ left: startLeft, behavior: 'instant' })
+      return true
+    },
+    onMove(dx) { wrapper.scrollLeft = startLeft - dx },
+    onEnd(dx) { onDragEnd(-dx, wrapper.scrollLeft - startLeft) },
+  })
+}
+
+/** Capture only horizontal mouse drags. Distances follow the pointer, positive to the right. */
+export function attachHorizontalMouseDrag(wrapper: HTMLElement, drag: {
+  canStart(event: PointerEvent): boolean
+  onMove?(dx: number): void
+  onEnd(dx: number, dy: number): void
+}): () => void {
   let endDrag: VoidFunction | undefined
   let suppressClick = false
 
@@ -77,50 +98,50 @@ export function attachMouseDragScroll(wrapper: HTMLElement, onDragEnd: (distance
     if (endDrag !== undefined) return
     suppressClick = false
     if (event.pointerType !== 'mouse' || event.button !== 0 || event.defaultPrevented) return
-    if (wrapper.scrollWidth <= wrapper.clientWidth) return
-    if (event.target === wrapper && event.offsetY >= wrapper.clientHeight) return
+    if (!drag.canStart(event)) return
 
-    const { pointerId, clientX } = event
-    // A second drag takes over from the current position if a smooth snap is in progress.
-    wrapper.scrollTo({ left: wrapper.scrollLeft, behavior: 'instant' })
-    let startLeft: number | undefined
-    let distance = 0
+    const { pointerId, clientX, clientY } = event
+    let dx = 0
+    let dy = 0
+    let dragging = false
     const controller = new AbortController()
     const options = { signal: controller.signal }
     const finish = (settle: boolean) => {
       controller.abort()
       endDrag = undefined
       // Keep native snap points disabled while calculating and starting the settle.
-      if (settle && startLeft !== undefined) onDragEnd(distance, wrapper.scrollLeft - startLeft)
+      if (settle && dragging) drag.onEnd(dx, dy)
       wrapper.removeAttribute('data-dragging')
       if (wrapper.hasPointerCapture(pointerId)) wrapper.releasePointerCapture(pointerId)
     }
     const endPointer = (event: PointerEvent) => {
-      if (event.pointerId === pointerId) finish(true)
+      if (event.pointerId === pointerId) finish(event.type === 'pointerup')
     }
     const move = (event: PointerEvent) => {
       if (event.pointerId !== pointerId) return
       if ((event.buttons & 1) === 0) {
-        finish(true)
+        finish(false)
         return
       }
-      distance = clientX - event.clientX
-      if (startLeft === undefined) {
-        if (Math.abs(distance) < MOUSE_DRAG_THRESHOLD) return
-        startLeft = wrapper.scrollLeft
+      dx = event.clientX - clientX
+      dy = event.clientY - clientY
+      if (!dragging) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < MOUSE_DRAG_THRESHOLD) return
+        if (Math.abs(dy) > Math.abs(dx)) return finish(false)
+        dragging = true
         suppressClick = true
         wrapper.setPointerCapture(pointerId)
         wrapper.setAttribute('data-dragging', '')
       }
       event.preventDefault()
-      wrapper.scrollLeft = startLeft + distance
+      drag.onMove?.(dx)
     }
 
     endDrag = () => finish(false)
     window.addEventListener('pointermove', move, options)
     window.addEventListener('pointerup', endPointer, options)
     window.addEventListener('pointercancel', endPointer, options)
-    window.addEventListener('blur', () => finish(true), options)
+    window.addEventListener('blur', () => finish(false), options)
     wrapper.addEventListener('lostpointercapture', endPointer, options)
   }
 

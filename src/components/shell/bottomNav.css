@@ -1,0 +1,36 @@
+/* Let Create lead, followed by the two pairs on either side. */
+.bottom-nav > * {
+  transition: opacity 160ms ease, transform 210ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bottom-nav > :nth-child(2),
+  .bottom-nav > :nth-last-child(2) {
+    transition-delay: 40ms;
+  }
+
+  .bottom-nav > :first-child,
+  .bottom-nav > :last-child {
+    transition-delay: 72ms;
+  }
+
+  .bottom-nav svg {
+    transition: transform 140ms var(--ease-out);
+  }
+
+  .bottom-nav :is(a, button):active:not(:focus-visible) svg {
+    transform: scale(0.96);
+  }
+}
+
+@starting-style {
+  .bottom-nav > * {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .bottom-nav > * {
+      transform: translateY(12%) scale(0.93);
+    }
+  }
+}

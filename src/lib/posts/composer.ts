@@ -9,7 +9,8 @@ import { isReelVideo } from '../../../convex/reels/rules'
 import type { SessionStatus } from '../auth/guard'
 import { errorCodeOf, errorMessage } from '../errors'
 import { imageFileProblem } from '../media/imageUpload'
-import { videoFileProblem } from '../media/videoUpload'
+import { isVideoFile, videoFileProblem } from '../media/videoUpload'
+import { IMAGE_ACCEPT, VIDEO_ACCEPT } from '../../../convex/media/rules'
 import type { MediaUpload, UploadState } from './mediaUpload'
 
 /** The character counter turns to a warning from here. */
@@ -52,6 +53,36 @@ export function pickVideoProblem(file: { type: string; size: number }, imageCoun
   if (imageCount > 0) return 'A post can have images or one video, not both.'
   if (hasVideo) return 'A post can have one video.'
   return videoFileProblem(file)
+}
+
+/** The same picker starts either kind of post. Once images are attached, only more
+ * images fit; a video fills the post's media slot until it's removed. */
+export const POST_ATTACHMENT_ACCEPT = `${IMAGE_ACCEPT},${VIDEO_ACCEPT}`
+
+export function attachmentAccept(imageCount: number): string {
+  return imageCount > 0 ? IMAGE_ACCEPT : POST_ATTACHMENT_ACCEPT
+}
+
+export type AttachmentSelection = {
+  kind: 'image' | 'video'
+  accepted: number[]
+  problem: string | null
+}
+
+/** Validate a selection (including drag/drop) before starting any uploads. A mixed
+ * image/video selection is deliberately rejected rather than silently discarding files. */
+export function selectAttachments(files: readonly { type: string; size: number }[], imageCount: number, hasVideo: boolean): AttachmentSelection {
+  const videos = files.filter(isVideoFile)
+  if (videos.length > 0) {
+    const problem = videos.length > 1
+      ? 'A post can have one video.'
+      : files.length !== 1
+        ? 'A post can have images or one video, not both.'
+        : pickVideoProblem(videos[0]!, imageCount, hasVideo)
+    return { kind: 'video', accepted: problem === null ? [0] : [], problem }
+  }
+  if (hasVideo) return { kind: 'image', accepted: [], problem: 'A post can have images or one video, not both.' }
+  return { kind: 'image', ...acceptImageFiles(files, imageCount) }
 }
 
 /** What the progress bar says. At 100% Mux still has to accept the last chunk. */

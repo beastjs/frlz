@@ -1,20 +1,14 @@
-module
-  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
-
 import { api } from '../../../convex/_generated/api'
-import Icon from '@/lib/icons/Icon.btsx'
 import PostFeedList from '@/components/posts/PostFeedList.btsx'
 import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
-import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
-import { buttonClass } from '@/components/ui/variants'
 import { usePaginatedQuery } from '@/lib/convex/hooks'
 import { FEED_PAGE_SIZE } from '@/lib/feed/feed'
 import { useFeedList, useNewPostsPill } from '@/lib/feed/useFeedScroll'
 import { listView } from '@/lib/listView'
-import { SEARCH_PATH } from '@/lib/search/search'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
 import NewPostsPill from './NewPostsPill.btsx'
+import WelcomeFeed from './WelcomeFeed.btsx'
 
 // Home's Following feed: your posts and those of people you follow, newest first
 // (`feed.following`), loading more as you scroll. New posts appear live; while you are
@@ -34,14 +28,7 @@ fragment
   if view === 'loading'
     PostSkeleton(count={3})
   elseif view === 'empty'
-    section(className='flex flex-col items-center px-6 py-20 text-center')
-      div(className={STATE_ICON_CLASS})
-        Icon(name='users' size={22})
-      h2(className='mt-4 text-sm font-medium') Your feed is waiting
-      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Follow people to see their posts here, newest first. Your own posts show up here too.
-      div(className='mt-6 flex flex-wrap justify-center gap-2')
-        Link(href={SEARCH_PATH} className={buttonClass('primary', 'sm')}) Find people to follow
-        Link(href='/explore' className={buttonClass('secondary', 'sm')}) Explore
+    WelcomeFeed
   else
     PostFeedList(posts={feed.rows} label='Following' listRef={feed.listRef})
   div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')

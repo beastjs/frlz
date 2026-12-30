@@ -5,6 +5,8 @@ module
 import { api } from '@@/convex/_generated/api'
 import { MAX_LIMIT } from '@@/convex/search/query'
 import SearchBox from '@/components/search/SearchBox.btsx'
+import SearchDiscovery from '@/components/search/SearchDiscovery.btsx'
+import { useEffect } from 'octane'
 import SearchResultGroup from '@/components/search/SearchResultGroup.btsx'
 import type { SearchGroup } from '@/components/search/SearchResultGroup.btsx'
 import Link from '@/components/ui/Link.btsx'
@@ -17,6 +19,10 @@ import { useSearchQuery } from '@/lib/search/useSearchQuery'
 
 setup
   const search = useSearchQuery()
+  // Keep desktop keyboard input ready on entry and category changes. Don't summon a phone keyboard.
+  useEffect(() => {
+    if (window.matchMedia('(min-width: 768px)').matches) document.getElementById('main-search-input')?.focus({ preventScroll: true })
+  }, [search.tab])
   const allTab = search.tab === 'all'
   const args = { q: search.q, limit: MAX_LIMIT }
   const all = useQuery(api.search.all, search.q !== '' && allTab ? { q: search.q } : 'skip')
@@ -39,7 +45,7 @@ setup
 
 h1(tabIndex={-1} className='sr-only outline-none') Search
 div(className='border-b border-border px-4 py-3')
-  SearchBox(value={search.draft} onValueChange={search.setDraft} busy={search.settling || view === 'loading'})
+  SearchBox(inputId='main-search-input' value={search.draft} onValueChange={search.setDraft} busy={search.settling || view === 'loading'})
 nav(aria-label='Search result types' className='flex border-b border-border px-2 sm:px-4')
   each item in SEARCH_TABS key item.id
     Link(
@@ -49,10 +55,7 @@ nav(aria-label='Search result types' className='flex border-b border-border px-2
       ~ ) #{item.label}
 p(className='sr-only' aria-live='polite') #{announcement}
 if view === 'idle'
-  section(className={STATE_CLASS})
-    div(className={STATE_ICON_CLASS})
-      Icon(name='search' size={22})
-    p(className='mt-4 max-w-xs text-sm text-muted-foreground') Find people, posts, live streams, and hashtags.
+  SearchDiscovery(tab={search.tab})
 elseif view === 'loading'
   div(className='grid min-h-32 place-items-center text-muted-foreground')
     Spinner(label='Searching')

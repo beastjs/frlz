@@ -271,3 +271,35 @@ test("desktop Reels keeps the navigation anchored to the common frame", async ({
     await expect.poll(async () => (await main.boundingBox())!.width).toBe(standard!.width);
   }
 });
+
+test("desktop search focuses the input and offers discovery on every empty-query tab", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/explore");
+  const main = page.getByRole("main");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Search" }).click();
+  await expect(page).toHaveURL("/search");
+  const input = main.getByRole("searchbox", { name: "Search" });
+  await expect(input).toBeFocused();
+  await expect(main.getByRole("heading", { name: "Discover something new" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Explore", exact: true })).toBeVisible();
+  for (const [tab, title] of [["People", "Find your people"], ["Posts", "Posts worth exploring"], ["Live", "Find something live"], ["Tags", "Explore what’s trending"], ["All", "Discover something new"]]) {
+    await main.getByRole("navigation", { name: "Search result types" }).getByRole("link", { name: tab, exact: true }).click();
+    await expect(input).toBeFocused();
+    await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  }
+  await input.fill("truck");
+  await expect(page).toHaveURL(/q=truck/);
+  await expect(main.getByRole("heading", { name: "Discover something new" })).toHaveCount(0);
+});
+
+test("mobile search suggestions do not automatically open the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/search");
+  const main = page.getByRole("main");
+  const input = main.getByRole("searchbox", { name: "Search" });
+  await expect(main.getByRole("heading", { name: "Discover something new" })).toBeVisible();
+  await expect(input).not.toBeFocused();
+  await main.getByRole("navigation", { name: "Search result types" }).getByRole("link", { name: "People" }).click();
+  await expect(main.getByRole("heading", { name: "Find your people" })).toBeVisible();
+  await expect(input).not.toBeFocused();
+});

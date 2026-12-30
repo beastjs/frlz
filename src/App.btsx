@@ -19,6 +19,7 @@ import { MESSAGES_PATH } from './lib/messages/paths'
 import { REELS_PATH } from './lib/reels/paths'
 import { navigate, useRoute } from './lib/router'
 import { createRouteFocus } from './lib/routeFocus'
+import { SEARCH_PATH } from './lib/search/search'
 import { usePageTitleOverride } from './lib/pageTitle'
 import { pageTitle } from './lib/routeTitle'
 import { useSession } from './stores/session'
@@ -35,7 +36,10 @@ component RouteContent
 
     // The heading exists after the route chunk and its view have committed.
     useEffect(() => {
-      if (focus.shown(path)) document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+      if (focus.shown(path)) {
+        const selector = path === SEARCH_PATH && window.matchMedia('(min-width: 768px)').matches ? 'main input[type=search]' : 'main h1'
+        document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
+      }
     }, [path, focus])
   Page
 

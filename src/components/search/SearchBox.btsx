@@ -5,6 +5,7 @@ module
     /** A search is on its way: a small spinner shows at the end if it takes a moment. */
     busy?: boolean
     placeholder?: string
+    inputId?: string
     className?: string
   }
 
@@ -19,7 +20,7 @@ import { cn } from '@/lib/utils'
 // delay), so a quick answer shows no flicker at all; it leaves at once when the results
 // land. The end of the field stays free for the browser's clear button. Focus is the
 // field's own ring (no motion: it is focused many times a day).
-props { value, onValueChange, busy = false, placeholder = 'Search ...', className }: SearchBoxProps
+props { value, onValueChange, busy = false, placeholder = 'Search ...', inputId, className }: SearchBoxProps
 
 div(className={cn('relative', className)})
   span(className={cn('pointer-events-none absolute left-3 top-1/2 flex -translate-y-1/2 text-muted-foreground transition-opacity duration-150 ease-out', busy && 'opacity-0 delay-300')})
@@ -29,6 +30,7 @@ div(className={cn('relative', className)})
       Spinner(size={14} className='m-px')
   Input(
     ~ type='search'
+    ~ id={inputId}
     ~ value={value}
     ~ onValueChange={onValueChange}
     ~ placeholder={placeholder}

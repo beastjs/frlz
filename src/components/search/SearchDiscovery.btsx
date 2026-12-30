@@ -1,0 +1,67 @@
+module
+  import type { SearchTab } from '@/lib/search/search'
+  import type { SearchGroup } from './SearchResultGroup.btsx'
+
+import { api } from '@@/convex/_generated/api'
+import SearchResultGroup from './SearchResultGroup.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import Icon from '@/lib/icons/Icon.btsx'
+import { useQueryState } from '@/lib/convex/hooks'
+import { useNow } from '@/lib/clock'
+import { explorePath } from '@/lib/discovery'
+
+props { tab, compact = false }: { tab: SearchTab; compact?: boolean }
+
+setup
+  const all = tab === 'all'
+  const wants = (category: SearchTab) => all || tab === category
+  const people = useQueryState(api.discovery.recommendedCreators, wants('people') ? (all || compact ? {} : { limit: 12 }) : 'skip')
+  const posts = useQueryState(api.feed.discover, wants('posts') ? { paginationOpts: { numItems: all ? 5 : 12, cursor: null } } : 'skip')
+  const live = useQueryState(api.discovery.trendingLive, wants('live') ? (all ? {} : { limit: 12 }) : 'skip')
+  const tags = useQueryState(api.hashtags.trending, wants('tags') ? (all ? {} : { limit: 20 }) : 'skip')
+  const now = useNow()
+  const suggestions: SearchGroup[] = [
+    { tab: 'people', label: 'Creators to discover', items: people.value ?? [] },
+    { tab: 'posts', label: 'Popular posts', items: posts.value?.page ?? [] },
+    { tab: 'live', label: 'Live now', items: live.value ?? [] },
+    { tab: 'tags', label: 'Trending tags', items: tags.value ?? [] },
+  ]
+  const filtered = suggestions.filter(group => wants(group.tab) && group.items.length > 0)
+  const selected = { people, posts, live, tags }
+  const waiting = (['people', 'posts', 'live', 'tags'] as const).some(category => wants(category) && selected[category].value === undefined && selected[category].error === null)
+  const error = (['people', 'posts', 'live', 'tags'] as const).some(category => wants(category) && selected[category].error !== null)
+  const title = { all: 'Discover something new', people: 'Find your people', posts: 'Posts worth exploring', live: 'Find something live', tags: 'Explore what’s trending' }[tab]
+  const description = { all: 'Explore creators, conversations, broadcasts and topics.', people: 'Find creators to follow and make your feed feel like yours.', posts: 'Discover public conversations, or search for a particular topic.', live: 'Discover public broadcasts and watch along.', tags: 'Find the topics people are talking about.' }[tab]
+
+section(aria-label={compact ? 'Recommended creators' : 'Search suggestions'} className='pb-12')
+  if !compact
+    div(className='px-4 py-5')
+      h2(className='text-xl font-extrabold tracking-tight') #{title}
+      p(className='mt-1 text-sm text-muted-foreground') #{description}
+      if all
+        div(className='mt-4 flex flex-wrap gap-2')
+          Link(href={explorePath('creators')} className={buttonClass('secondary','sm')})
+            Icon(name='users' size={15})
+            | Creators
+          Link(href={explorePath('for-you')} className={buttonClass('secondary','sm')})
+            Icon(name='compass' size={15})
+            | Explore
+          Link(href='/live' className={buttonClass('secondary','sm')})
+            Icon(name='broadcast' size={15})
+            | Live and replays
+  each group in filtered key group.tab
+    fragment
+      if !all || compact
+        h3(className='px-4 pb-2 pt-5 text-base font-semibold') #{group.label}
+      SearchResultGroup(group={group} q='' preview={all} now={now})
+  if filtered.length === 0 && !waiting
+    div(className='mx-4 mt-2 rounded-lg border border-border bg-surface p-5 text-sm')
+      p(className='font-semibold') #{error ? 'Suggestions are temporarily unavailable' : tab === 'live' ? 'Nobody is live right now' : tab === 'tags' ? 'No trending tags yet' : 'There’s more to discover'}
+      p(className='mt-1 leading-6 text-muted-foreground') #{tab === 'live' ? 'Browse categories and past broadcasts while you wait.' : 'Use the search box to find a specific name or topic, or explore public posts.'}
+      div(className='mt-4')
+        Link(href={tab === 'live' ? '/live' : explorePath(tab === 'people' ? 'creators' : 'for-you')} className={buttonClass('secondary','sm')}) #{tab === 'live' ? 'Browse live and replays' : tab === 'people' ? 'Browse creators' : 'Explore posts'}
+  elseif waiting && filtered.length === 0
+    div(aria-label='Loading suggestions' role='status' className='mx-4 mt-2 flex flex-col gap-2')
+      div(className='h-14 rounded-md bg-surface animate-pulse motion-reduce:animate-none')
+      div(className='h-14 rounded-md bg-surface animate-pulse motion-reduce:animate-none')

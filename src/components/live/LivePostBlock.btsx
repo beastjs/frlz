@@ -15,7 +15,6 @@ import Icon from '@/lib/icons/Icon.btsx'
 import { useNow } from '@/lib/clock'
 import { livePostSummary, watchPath } from '@/lib/live/status'
 import { cn } from '@/lib/utils'
-import StatusPill from './StatusPill.btsx'
 
 // The broadcast strip on a live announcement or replay card: its state (the same pill as
 // Go Live, pulsing only while live), a short line, and Watch. Watch opens the
@@ -30,25 +29,26 @@ setup
   const [thumbnailFailed, setThumbnailFailed] = useLinkedState(thumbnailUrl, () => false)
 
 if summary && live
-  div(className='mt-2 flex min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-2 py-2 sm:gap-3')
+  div(className='mt-2 min-w-0 overflow-hidden rounded-md border border-border bg-surface')
     if thumbnailUrl && !thumbnailFailed
-      img(
-        ~ src={thumbnailUrl}
-        ~ alt=''
-        ~ loading='lazy'
-        ~ decoding='async'
-        ~ width={80}
-        ~ height={45}
-        ~ className='aspect-video h-auto w-16 shrink-0 rounded-sm bg-surface-2 object-cover sm:w-20'
-        ~ onError={() => setThumbnailFailed(true)}
-        ~ )
-    else
-      span(className={cn('grid size-8 shrink-0 place-items-center rounded-full', onAir ? 'bg-live/15 text-live' : 'bg-surface-2_ text-muted-foreground')})
-        Icon(name={type === 'replay' ? 'video-filled' : 'broadcast'} size={20})
-    div(className='flex items-center min-w-0 gap-2')
-      // StatusPill(status={summary.status} className='self-start')
-      p(className='text-xs leading-4 text-muted-foreground') #{summary.meta}
-    if summary.action
-      Link(href={watchPath(live.sessionId)} className={cn(WATCH_CLASS, onAir ? 'bg-live text-accent-foreground hover:bg-live/90' : 'bg-surface-2 text-foreground hover:bg-surface-2/70')})
-        | #{summary.action}
-        Icon(name='stream-filled' size={20})
+      div(className='aspect-video w-full overflow-hidden bg-surface-2')
+        img(
+          ~ src={thumbnailUrl}
+          ~ alt=''
+          ~ loading='lazy'
+          ~ decoding='async'
+          ~ width={1280}
+          ~ height={720}
+          ~ className='size-full object-cover'
+          ~ onError={() => setThumbnailFailed(true)}
+          ~ )
+    div(className='flex min-w-0 items-center gap-2 px-3 py-2 sm:gap-3')
+      if !thumbnailUrl || thumbnailFailed
+        span(className={cn('grid size-8 shrink-0 place-items-center rounded-full', onAir ? 'bg-live/15 text-live' : 'bg-surface-2 text-muted-foreground')})
+          Icon(name={type === 'replay' ? 'video-filled' : 'broadcast'} size={20})
+      div(className='flex min-w-0 items-center gap-2')
+        p(className='text-xs leading-4 text-muted-foreground') #{summary.meta}
+      if summary.action
+        Link(href={watchPath(live.sessionId)} className={cn(WATCH_CLASS, onAir ? 'bg-live text-accent-foreground hover:bg-live/90' : 'bg-surface-2 text-foreground hover:bg-surface-2/70')})
+          | #{summary.action}
+          Icon(name='stream-filled' size={20})

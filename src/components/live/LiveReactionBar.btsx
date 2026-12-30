@@ -11,9 +11,10 @@ module
   // 44 px targets. Press feedback: 150 ms scale to 0.96 on the strong ease-out plus the
   // surface tint; reduced motion keeps the tint only. While the bucket is empty the bar dims (150 ms opacity):
   // the subtle "not now", instead of a toast per tap.
-  const PILL_CLASS = 'relative inline-flex h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-3 text-sm outline-none [-webkit-touch-callout:none] touch-manipulation transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.96] active:bg-surface-2 motion-reduce:active:scale-100'
-  const EMOJI_CLASS = 'text-[20px] leading-none'
-  const COUNT_CLASS = 'min-w-[1ch] text-xs font-medium tabular-nums text-muted-foreground'
+  const PILL_CLASS = 'relative inline-flex h-11 w-[80px] shrink-0 select-none items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-2 text-sm outline-none [-webkit-touch-callout:none] touch-manipulation transition-[transform,background-color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.96] active:bg-surface-2 motion-reduce:active:scale-100'
+  const EMOJI_CLASS = 'w-[20px] shrink-0 text-center text-[20px] leading-none'
+  // Reserve the four-character compact count even when zero, so the emoji and its neighbors never move.
+  const COUNT_CLASS = 'w-[4.5ch] shrink-0 truncate text-center text-xs font-medium tabular-nums text-muted-foreground'
   const WHOLE = new Intl.NumberFormat('en-US')
 
 import { useEffect, useId, useMemo, useRef, useState } from 'octane'
@@ -171,11 +172,9 @@ if totals !== null
             ~ onClick={() => tap(reaction.type)}
             ~ )
             span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}
-            if shown[reaction.type] > 0
-              span(aria-hidden={true} className={COUNT_CLASS}) #{compactCount(shown[reaction.type])}
+            span(aria-hidden={true} className={cn(COUNT_CLASS, shown[reaction.type] === 0 && 'invisible')}) #{compactCount(shown[reaction.type])}
             span(id={`${countId}-${reaction.type}`} className='sr-only') #{`${WHOLE.format(shown[reaction.type])} so far`}
         else
           Link(href={signIn} aria-label={`Sign in to ${reaction.label.toLowerCase()}`} className={PILL_CLASS})
             span(data-emoji={true} aria-hidden={true} className={EMOJI_CLASS}) #{reaction.emoji}
-            if shown[reaction.type] > 0
-              span(aria-hidden={true} className={COUNT_CLASS}) #{compactCount(shown[reaction.type])}
+            span(aria-hidden={true} className={cn(COUNT_CLASS, shown[reaction.type] === 0 && 'invisible')}) #{compactCount(shown[reaction.type])}

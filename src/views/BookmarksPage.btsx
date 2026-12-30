@@ -1,49 +1,66 @@
 module
   const PAGE_SIZE = 20
-  const STATE_ICON_CLASS = 'grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground'
   // A row added after the first render (the next page) fades in; reduced motion keeps the fade only.
   const ROW_CLASS = 'transition-[opacity,translate] duration-200 ease-out starting:opacity-0 motion-safe:starting:-translate-y-1'
+  const TAB_VALUES = ['bookmarks', 'likes'] as const
+  type HistoryTab = (typeof TAB_VALUES)[number]
+  const TABS = [{ value: 'bookmarks', label: 'Bookmarks' }, { value: 'likes', label: 'Likes' }] as const
 
+import { useRef } from 'octane'
 import { api } from '@@/convex/_generated/api'
-import Icon from '@/lib/icons/Icon.btsx'
 import PostCard from '@/components/posts/PostCard.btsx'
 import PostSkeleton from '@/components/posts/PostSkeleton.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
-import Link from '@/components/ui/Link.btsx'
+import DiscoveryEmptyState from '@/components/ui/DiscoveryEmptyState.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
-import { buttonClass } from '@/components/ui/variants'
+import Tabs from '@/components/ui/Tabs.btsx'
 import { usePaginatedQuery } from '@/lib/convex/hooks'
+import { useTabSwipe } from '@/lib/historySwipe'
 import { listView } from '@/lib/listView'
-import { usePageSmoothScroll } from '@/lib/pageScroll'
+import { jumpPageTo, usePageSmoothScroll } from '@/lib/pageScroll'
+import { navigate, useRoute } from '@/lib/router'
 import { useLoadMoreOnScroll } from '@/lib/useLoadMoreOnScroll'
+import { explorePath } from '@/lib/discovery'
 
-// /bookmarks — posts you saved, newest saved first (`bookmarks.list`), loading more as you
-// scroll. A post you may no longer see (deleted, narrowed, a block) drops out, so a page
-// can come back short or empty while more follow: the empty state waits for the last page.
-// Un-saving a post here takes it off the list.
+component HistoryPosts
+  props { tab }: { tab: HistoryTab }
+  setup
+    const posts = usePaginatedQuery(tab === 'likes' ? api.reactions.listLikedPosts : api.bookmarks.list, {}, { initialNumItems: PAGE_SIZE })
+    const sentinelRef = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
+    const view = listView(posts.status, posts.results.length)
+  fragment
+    if view === 'loading'
+      PostSkeleton(count={3})
+    elseif view === 'empty'
+      if tab === 'bookmarks'
+        DiscoveryEmptyState(icon='bookmark' eyebrow='Your collection' title='Keep the good stuff.' description='Save posts you want to revisit by tapping the bookmark. Your collection is visible only to you.' action={{ href: explorePath('for-you'), label: 'Explore posts', icon: 'compass' }})
+      else
+        DiscoveryEmptyState(icon='heart' eyebrow='Your favorites' title='More of what you love.' description='Posts you like or react to appear here, so you can come back to the things that inspired you.' action={{ href: explorePath('for-you'), label: 'Discover posts', icon: 'compass' }})
+    else
+      ul(aria-label={tab === 'bookmarks' ? 'Bookmarks' : 'Liked posts'})
+        each post in posts.results key post.postId
+          li(className={ROW_CLASS})
+            PostCard(post={post})
+    div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+      if posts.status === 'loadingMore' && posts.results.length > 0
+        Spinner(size={16})
+
+// Keep existing /bookmarks deep links. Likes is a tab on this History page, not a
+// separate route. Both lists remain private and independently paginated.
 setup
   usePageSmoothScroll()
-  const posts = usePaginatedQuery(api.bookmarks.list, {}, { initialNumItems: PAGE_SIZE })
-  const sentinelRef = useLoadMoreOnScroll(posts.status, posts.loadMore, PAGE_SIZE)
-  const view = listView(posts.status, posts.results.length)
+  const { query } = useRoute()
+  const tab: HistoryTab = query.tab === 'likes' ? 'likes' : 'bookmarks'
+  const area = useRef<HTMLDivElement | null>(null)
+  const selectTab = (next: string) => {
+    if ((next !== 'bookmarks' && next !== 'likes') || next === tab) return
+    jumpPageTo(0)
+    navigate(next === 'likes' ? '/bookmarks?tab=likes' : '/bookmarks', { replace: true })
+  }
+  useTabSwipe(area, TAB_VALUES, tab, selectTab)
 
 fragment
   PageHeader(title='History')
-  if view === 'loading'
-    PostSkeleton(count={3})
-  elseif view === 'empty'
-    section(className='flex flex-col items-center px-6 py-20 text-center')
-      div(className={STATE_ICON_CLASS})
-        Icon(name='bookmark' size={22})
-      h2(className='mt-4 text-sm font-medium') Nothing saved yet
-      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Tap the bookmark on any post to keep it here for later. Only you can see what you save.
-      div(className='mt-6')
-        Link(href='/' className={buttonClass('secondary', 'sm')}) Back to Home
-  else
-    ul(aria-label='Bookmarks')
-      each post in posts.results key post.postId
-        li(className={ROW_CLASS})
-          PostCard(post={post})
-  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
-    if posts.status === 'loadingMore' && posts.results.length > 0
-      Spinner(size={16})
+  div(ref={area} className='min-h-[calc(100dvh-3.5rem)] overflow-x-clip data-[dragging]:cursor-grabbing data-[dragging]:select-none')
+    Tabs(items={TABS} value={tab} onValueChange={selectTab} aria-label='History')
+      HistoryPosts(key={tab} tab={tab})

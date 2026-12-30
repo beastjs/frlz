@@ -5,6 +5,8 @@ module
 
 import { useEffect, useMemo, useRef, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
+import DiscoveryEmptyState from '@/components/ui/DiscoveryEmptyState.btsx'
+import { explorePath } from '@/lib/discovery'
 import Icon from '@/lib/icons/Icon.btsx'
 import NotificationRow from '@/components/notifications/NotificationRow.btsx'
 import PageHeader from '@/components/shell/PageHeader.btsx'
@@ -61,11 +63,12 @@ div(className='pb-16')
             div(className='h-4 w-48 max-w-full rounded-sm bg-surface-2')
             div(className='mt-1.5 h-3 w-32 rounded-sm bg-surface-2')
   elseif view === 'empty'
-    section(className='flex flex-col items-center px-6 py-16 text-center')
-      div(className='grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
-        Icon(name='bell' size={22})
-      p(className='mt-4 text-sm font-medium') Nothing yet
-      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Follows, reactions, comments, mentions and go-live alerts will show up here.
+    DiscoveryEmptyState(icon='bell' eyebrow='Stay connected' title='Never miss what matters.' description='New followers, replies, reactions, mentions and live alerts appear here as you get involved.' action={{ href: explorePath('creators'), label: 'Discover creators', icon: 'users' }})
+      div(className='mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-4 py-4')
+        div(className='min-w-0')
+          p(className='text-sm font-semibold') Make it your own
+          p(className='mt-1 text-sm text-muted-foreground') Choose which updates you want to receive.
+        Link(href={NOTIFICATION_SETTINGS_PATH} className={buttonClass('secondary', 'sm')}) Notification settings
   else
     each group in groups key group.key
       section(aria-label={group.label})

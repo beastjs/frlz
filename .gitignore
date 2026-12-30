@@ -13,3 +13,5 @@ dist-e2e/
 .dev.vars.*
 .wrangler/
 test-results/
+
+dist-e2e-auth/

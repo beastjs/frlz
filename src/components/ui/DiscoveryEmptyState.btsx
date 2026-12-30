@@ -1,0 +1,35 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+  import type { OctaneNode } from 'octane'
+
+  interface Props {
+    icon: IconName
+    eyebrow: string
+    title: string
+    description: string
+    action: { href: string; label: string; icon?: IconName }
+    children?: OctaneNode
+  }
+
+import Icon from '@/lib/icons/Icon.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+
+// An invitation rather than an error. Each page explains what belongs there and
+// gives the person an immediate next step with the existing discovery routes.
+props { icon, eyebrow, title, description, action, children }: Props
+
+section(className='w-full px-4 pt-4 pb-6 sm:px-5 sm:pt-5')
+  div(className='relative isolate min-h-60 overflow-hidden rounded-xl border border-border bg-linear-to-br from-surface-2 via-surface to-background p-6 sm:min-h-64 sm:p-8')
+    div(aria-hidden={true} className='pointer-events-none absolute -right-24 -top-24 -z-10 grid size-68 place-items-center rounded-full border border-border/70 bg-surface/30')
+      div(className='grid size-48 place-items-center rounded-full border border-border/70')
+        div(className='grid size-28 place-items-center rounded-full bg-accent/8 text-accent/50')
+          Icon(name={icon} size={50})
+    p(className='text-xs font-semibold uppercase tracking-[0.14em] text-accent') #{eyebrow}
+    h2(className='mt-5 max-w-[19ch] text-2xl leading-tight font-extrabold tracking-tight sm:text-3xl') #{title}
+    p(className='mt-3 max-w-[33ch] text-sm leading-6 text-muted-foreground') #{description}
+    Link(href={action.href} className={buttonClass('primary', 'sm', 'mt-6')})
+      if action.icon
+        Icon(name={action.icon} size={16})
+      | #{action.label}
+  | #{children}

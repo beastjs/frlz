@@ -15,8 +15,11 @@ module
 
 import { useEffect } from 'octane'
 import { api } from '@@/convex/_generated/api'
+import ChatWelcome from '@/components/messages/ChatWelcome.btsx'
+import { searchPath } from '@/lib/search/search'
 import Avatar from '@/components/ui/Avatar.btsx'
 import Button from '@/components/ui/Button.btsx'
+import { buttonClass } from '@/components/ui/variants'
 import Link from '@/components/ui/Link.btsx'
 import Spinner from '@/components/ui/Spinner.btsx'
 import { useNow } from '@/lib/clock'
@@ -37,11 +40,10 @@ setup
   const now = useNow()
 
   useEffect(() => {
-    if (selectedPeer !== null || inboxOnly) return
     const first = inbox.results[0]
-    if (first !== undefined) {
+    if (first !== undefined && selectedPeer === null && !inboxOnly) {
       navigate(messageThreadPath(first.peer.userId), { replace: true })
-    } else if (inbox.status === 'canLoadMore') {
+    } else if (first === undefined && inbox.status === 'canLoadMore') {
       // Filtering unavailable conversations can leave a page empty before the end.
       inbox.loadMore(INBOX_PAGE_SIZE)
     }
@@ -51,15 +53,18 @@ section(aria-label='Inbox' className={hidden ? 'hidden' : 'flex min-h-0 min-w-0 
   if showHeading
     h2(className='flex h-14 shrink-0 items-center px-3 text-base font-semibold') Inbox
   div(className='relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2')
-    if inbox.status === 'loading'
+    if inbox.results.length === 0 && !inboxEmpty
       div(className='grid min-h-32 place-items-center text-muted-foreground')
         Spinner(label='Loading conversations')
     elseif inboxEmpty
-      div(className='px-5 py-12 text-center')
-        div(className='mx-auto grid size-12 place-items-center rounded-md border border-border bg-surface text-muted-foreground')
-          Icon(name='message-circle' size={22})
-        h2(className='mt-4 text-sm font-semibold') No conversations yet
-        p(className='mx-auto mt-1 max-w-[15rem] text-sm text-muted-foreground') To start a conversation, find someone and select Message on their profile.
+      if showHeading
+        div(className='mx-2 mt-2 rounded-lg border border-border bg-surface/60 p-4')
+          Icon(name='users' size={24} className='text-accent')
+          h3(className='mt-3 text-sm font-semibold') Meet someone new
+          p(className='mt-1 text-sm leading-5 text-muted-foreground') Follow a creator or friend to start a conversation.
+          Link(href={searchPath('', 'people')} className={buttonClass('secondary', 'sm', 'mt-4')}) Find people
+      else
+        ChatWelcome
     else
       fragment
         ul

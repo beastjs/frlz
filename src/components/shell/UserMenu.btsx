@@ -114,7 +114,7 @@ if me
                   MenuRow(icon='user' label='Profile' onSelect={() => navigate(profilePath(username))})
                   MenuRow(icon='explore' label='Explore' onSelect={() => navigate(EXPLORE_PATH)})
                   MenuRow(icon='search' label='Search' onSelect={() => navigate(SEARCH_PATH)})
-                  MenuRow(icon='bookmark' label='Bookmarks' onSelect={() => navigate(BOOKMARKS_PATH)})
+                  MenuRow(icon='bookmark' label='History' onSelect={() => navigate(BOOKMARKS_PATH)})
                   MenuRow(icon='video' label='Go Live' onSelect={() => navigate(GO_LIVE_PATH)})
                   Menu.Separator(className={SEPARATOR_CLASS})
               MenuRow(icon='dashboard' label='Creator' onSelect={() => navigate(CREATOR_PATH)})

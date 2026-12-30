@@ -1,5 +1,6 @@
 // The profile page's content tabs.
 import type { ListView } from '../listView'
+import { adjacentTab } from '../tabSwipe'
 
 /** In display order; the first is the default. Each is the page address's `?tab=`. */
 export const PROFILE_TABS = ['posts', 'media', 'streaming'] as const
@@ -9,8 +10,7 @@ const WHEEL_REST_MS = 160
 
 /** Only deliberate horizontal swipes change tabs. Stop at either end of the strip. */
 export function swipedTab(current: ProfileTab, dx: number, dy: number): ProfileTab | undefined {
-  if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < 1.5 * Math.abs(dy)) return undefined
-  return PROFILE_TABS[PROFILE_TABS.indexOf(current) + (dx < 0 ? 1 : -1)]
+  return adjacentTab(PROFILE_TABS, current, dx, dy)
 }
 
 /** A trackpad flick produces many wheel events, including inertia after the fingers lift.

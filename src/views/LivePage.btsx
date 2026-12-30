@@ -1,6 +1,10 @@
 module
   const PAGE_SIZE = 12
 
+import { useRef } from 'octane'
+import { navigate } from '@/lib/router'
+import { LIVE_PATH, REELS_PATH } from '@/lib/reels/paths'
+import { useTabSwipe } from '@/lib/tabSwipe'
 import { api } from '@@/convex/_generated/api'
 import LiveCard from '@/components/live/LiveCard.btsx'
 import LiveSkeleton from '@/components/live/LiveSkeleton.btsx'
@@ -25,31 +29,35 @@ setup
   const sentinelRef = useLoadMoreOnScroll(streams.status, streams.loadMore, PAGE_SIZE)
   const view = listView(streams.status, streams.results.length)
   const now = useNow()
+  const swipeArea = useRef<HTMLDivElement | null>(null)
+  useTabSwipe(swipeArea, [REELS_PATH, LIVE_PATH], LIVE_PATH, navigate)
 
-ReelsSwitch(active='live')
-PageHeader(title='Live')
-if categories === undefined && categoriesError !== null
-  p(role='status' className='border-b border-border px-4 py-3 text-sm text-muted-foreground') Live categories couldn't load.
-elseif categories && categories.length > 0
-  nav(aria-label='Live categories' className='border-b border-border px-4 py-3')
-    ul(className='flex flex-wrap gap-2')
-      each category in categories key category._id
-        li
-          Link(href={categoryPath(category.slug)} className='inline-flex min-h-10 items-center rounded-sm border border-border bg-surface px-3 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent') #{category.name}
-if view === 'loading'
-  LiveSkeleton(count={4})
-elseif view === 'empty'
-  section(className='flex flex-col items-center px-6 py-20 text-center')
-    div(className='grid size-12 place-items-center rounded-full bg-surface text-destructive')
-      Icon(name='broadcast' className='size-7')
-    p(className='mt-4 text-sm font-medium') Nobody's live right now
-    // p(className='mt-1 max-w-xs text-sm text-muted-foreground') Streams show up here the moment they start. Check back soon, or start your own.
-    Link(href='/creator/go-live' className={buttonClass('primary', 'md', 'mt-6 font-[800]')}) Go Live
-else
-  ul(aria-label='Live streams' className='grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2')
-    each card in streams.results key card.sessionId
-      li(className='min-w-0')
-        LiveCard(card={card} now={now})
-div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
-  if streams.status === 'loadingMore' && streams.results.length > 0
-    Spinner(size={16})
+
+div(ref={swipeArea} className='min-h-[calc(100dvh-7rem)] min-w-0')
+  ReelsSwitch(active='live')
+  PageHeader(title='Live')
+  if categories === undefined && categoriesError !== null
+    p(role='status' className='border-b border-border px-4 py-3 text-sm text-muted-foreground') Live categories couldn't load.
+  elseif categories && categories.length > 0
+    nav(aria-label='Live categories' className='border-b border-border px-4 py-3')
+      ul(className='flex flex-wrap gap-2')
+        each category in categories key category._id
+          li
+            Link(href={categoryPath(category.slug)} className='inline-flex min-h-10 items-center rounded-sm border border-border bg-surface px-3 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent') #{category.name}
+  if view === 'loading'
+    LiveSkeleton(count={4})
+  elseif view === 'empty'
+    section(className='flex flex-col items-center px-6 py-20 text-center')
+      div(className='grid size-12 place-items-center rounded-full bg-surface text-destructive')
+        Icon(name='broadcast' className='size-7')
+      p(className='mt-4 text-sm font-medium') Nobody's live right now
+      // p(className='mt-1 max-w-xs text-sm text-muted-foreground') Streams show up here the moment they start. Check back soon, or start your own.
+      Link(href='/creator/go-live' className={buttonClass('primary', 'md', 'mt-6 font-[800]')}) Go Live
+  else
+    ul(aria-label='Live streams' className='grid gap-x-4 gap-y-6 p-4 sm:grid-cols-2')
+      each card in streams.results key card.sessionId
+        li(className='min-w-0')
+          LiveCard(card={card} now={now})
+  div(ref={sentinelRef} className='flex h-16 items-center justify-center text-muted-foreground')
+    if streams.status === 'loadingMore' && streams.results.length > 0
+      Spinner(size={16})

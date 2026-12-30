@@ -6,7 +6,7 @@ import { api } from '@@/convex/_generated/api'
 import { MAX_LIMIT } from '@@/convex/search/query'
 import SearchBox from '@/components/search/SearchBox.btsx'
 import SearchDiscovery from '@/components/search/SearchDiscovery.btsx'
-import { useEffect } from 'octane'
+import { useEffect, useRef } from 'octane'
 import SearchResultGroup from '@/components/search/SearchResultGroup.btsx'
 import type { SearchGroup } from '@/components/search/SearchResultGroup.btsx'
 import Link from '@/components/ui/Link.btsx'
@@ -17,8 +17,14 @@ import { useQuery } from '@/lib/convex/hooks'
 import { SEARCH_TABS, searchPath, searchView } from '@/lib/search/search'
 import { useSearchQuery } from '@/lib/search/useSearchQuery'
 
+import { navigate } from '@/lib/router'
+import { jumpPageTo } from '@/lib/pageScroll'
+import { useTabSwipe } from '@/lib/tabSwipe'
+
 setup
   const search = useSearchQuery()
+  const swipeArea = useRef<HTMLDivElement | null>(null)
+  useTabSwipe(swipeArea, SEARCH_TABS.map(item => item.id), search.tab, next => { jumpPageTo(0); navigate(searchPath(search.draft, next)) })
   // Keep desktop keyboard input ready on entry and category changes. Don't summon a phone keyboard.
   useEffect(() => {
     if (window.matchMedia('(min-width: 768px)').matches) document.getElementById('main-search-input')?.focus({ preventScroll: true })
@@ -46,28 +52,29 @@ setup
 h1(tabIndex={-1} className='sr-only outline-none') Search
 div(className='border-b border-border px-4 py-3')
   SearchBox(inputId='main-search-input' value={search.draft} onValueChange={search.setDraft} busy={search.settling || view === 'loading'})
-nav(aria-label='Search result types' className='flex border-b border-border px-2 sm:px-4')
-  each item in SEARCH_TABS key item.id
-    Link(
-      ~ href={searchPath(search.draft, item.id)}
-      ~ aria-current={search.tab === item.id ? 'page' : undefined}
-      ~ className='flex min-h-12 min-w-0 flex-1 items-center justify-center border-b-2 border-transparent px-1 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground'
-      ~ ) #{item.label}
-p(className='sr-only' aria-live='polite') #{announcement}
-if view === 'idle'
-  SearchDiscovery(tab={search.tab})
-elseif view === 'loading'
-  div(className='grid min-h-32 place-items-center text-muted-foreground')
-    Spinner(label='Searching')
-elseif view === 'empty'
-  section(className={STATE_CLASS})
-    div(className={STATE_ICON_CLASS})
-      Icon(name='search' size={22})
-    p(className='mt-4 max-w-xs break-all text-sm font-medium') #{`No matches for “${search.q}”`}
-    p(className='mt-1 max-w-xs text-sm text-muted-foreground') Check the spelling or try a shorter search.
-else
-  div(className='pb-16')
-    each group in populated key group.tab
-      SearchResultGroup(group={group} q={search.q} preview={allTab} now={now})
-    if !allTab && count === MAX_LIMIT
-      p(className='px-4 py-3 text-center text-[13px] text-muted-foreground') #{`Showing the top ${MAX_LIMIT} results. Narrow your search to see different matches.`}
+div(ref={swipeArea} className='min-h-[calc(100dvh-10rem)] min-w-0')
+  nav(aria-label='Search result types' className='flex border-b border-border px-2 sm:px-4')
+    each item in SEARCH_TABS key item.id
+      Link(
+        ~ href={searchPath(search.draft, item.id)}
+        ~ aria-current={search.tab === item.id ? 'page' : undefined}
+        ~ className='flex min-h-12 min-w-0 flex-1 items-center justify-center border-b-2 border-transparent px-1 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:bg-surface-2 aria-[current=page]:border-accent aria-[current=page]:text-foreground'
+        ~ ) #{item.label}
+  p(className='sr-only' aria-live='polite') #{announcement}
+  if view === 'idle'
+    SearchDiscovery(tab={search.tab})
+  elseif view === 'loading'
+    div(className='grid min-h-32 place-items-center text-muted-foreground')
+      Spinner(label='Searching')
+  elseif view === 'empty'
+    section(className={STATE_CLASS})
+      div(className={STATE_ICON_CLASS})
+        Icon(name='search' size={22})
+      p(className='mt-4 max-w-xs break-all text-sm font-medium') #{`No matches for “${search.q}”`}
+      p(className='mt-1 max-w-xs text-sm text-muted-foreground') Check the spelling or try a shorter search.
+  else
+    div(className='pb-16')
+      each group in populated key group.tab
+        SearchResultGroup(group={group} q={search.q} preview={allTab} now={now})
+      if !allTab && count === MAX_LIMIT
+        p(className='px-4 py-3 text-center text-[13px] text-muted-foreground') #{`Showing the top ${MAX_LIMIT} results. Narrow your search to see different matches.`}

@@ -75,6 +75,15 @@ component MenuName
     if verified
       Icon(name='badge-check' size={20} className='text-accent' label='Verified')
 
+component MenuIdentity
+  props { avatarUrl, name, verified, handle }: { avatarUrl?: string | null; name: string; verified: boolean; handle?: string | null }
+  fragment
+    Avatar(src={avatarUrl} name={name} size='md' decorative={true})
+    div(className='min-w-0 flex-1')
+      MenuName(name={name} verified={verified})
+      if handle
+        p(className='truncate text-[13px] leading-5 text-muted-foreground') #{handle}
+
 // The signed-in account (avatar, menu with sign out), a Sign in button when signed out,
 // and a quiet placeholder while the session loads. Rendered in the NavRail and, on
 // phones, in the top bar. The rail already links to the main pages, so only the phone
@@ -100,12 +109,12 @@ if me
     Menu.Portal
       Menu.Positioner(side={placement === 'rail' ? 'top' : 'bottom'} align='start' sideOffset={8} collisionPadding={8} className='z-50 outline-none')
         Menu.Popup(className={POPUP_CLASS})
-          div(className='flex items-center gap-3 px-2.5 py-2')
-            Avatar(src={me.profile?.avatarUrl} name={name} size='md' decorative={true})
-            div(className='min-w-0 flex-1')
-              MenuName(name={name} verified={me.user.verified})
-              if handle
-                p(className='truncate text-[13px] leading-5 text-muted-foreground') #{handle}
+          if username
+            Menu.Item(className='group flex cursor-pointer select-none items-center gap-3 rounded-sm px-2.5 py-2 outline-none data-[highlighted]:bg-foreground/5' aria-label={`View profile: ${name}`} onClick={() => navigate(profilePath(username))})
+              MenuIdentity(avatarUrl={me.profile?.avatarUrl} name={name} verified={me.user.verified} handle={handle})
+          else
+            div(className='flex items-center gap-3 px-2.5 py-2')
+              MenuIdentity(avatarUrl={me.profile?.avatarUrl} name={name} verified={me.user.verified} handle={handle})
           Menu.Separator(className={SEPARATOR_CLASS})
           if username
             fragment

@@ -70,7 +70,8 @@ export function unfollowCopy(username: string): { title: string; description: st
   }
 }
 
-const isFollowingState = (state: RelationshipState) => state === 'following' || state === 'mutual'
+/** Message access requires an approved, outgoing follow (not a pending or incoming one). */
+export const isFollowingState = (state: RelationshipState | undefined) => state === 'following' || state === 'mutual'
 
 /** How much the profile's follower count moves going from `from` to `to`. */
 export function followerDelta(from: RelationshipState, to: RelationshipState): number {

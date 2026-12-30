@@ -15,3 +15,7 @@ dist-e2e/
 test-results/
 
 dist-e2e-auth/
+
+dist-e2e-live-form/
+test-results-auth/
+test-results-live-form/

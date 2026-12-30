@@ -6,6 +6,7 @@ const buildOptions = '--config rsbuild.e2e-auth.config.ts --dist-path dist-e2e-a
 
 export default defineConfig({
   testDir: './e2e-auth',
+  outputDir: 'test-results-auth',
   testMatch: '**/*.spec.ts',
   workers: 1,
   use: { baseURL, browserName: 'chromium', trace: 'retain-on-failure' },

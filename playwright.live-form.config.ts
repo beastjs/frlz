@@ -1,11 +1,12 @@
 import { defineConfig } from '@playwright/test'
 
-const port = Number(process.env.LIVE_FORM_E2E_PORT || '4173')
+const port = Number(process.env.LIVE_FORM_E2E_PORT || '4177')
 const baseURL = `http://127.0.0.1:${port}`
-const buildOptions = '--config test-fixtures/live-form/rsbuild.config.ts --dist-path dist-e2e/live-form --env-dir e2e'
+const buildOptions = '--config test-fixtures/live-form/rsbuild.config.ts --dist-path dist-e2e-live-form --env-dir e2e'
 
 export default defineConfig({
   testDir: './test-fixtures/live-form',
+  outputDir: 'test-results-live-form',
   workers: 1,
   use: { baseURL, browserName: 'chromium', trace: 'retain-on-failure' },
   webServer: {

@@ -14,7 +14,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { followViewer } from '@/stores/viewer'
 
 vi.mock('octane', () => import('octane/universal'))
-vi.mock('@/lib/router', () => ({ useRoute: () => ({ params: { username: 'ana' } }), currentEntry: () => String(entry), buildPath: () => '/p/test' }))
+vi.mock('@/lib/router', () => ({ useRoute: () => ({ params: { username: 'ana' } }), currentEntry: () => String(entry), buildPath: () => '/p/test', navigate: vi.fn() }))
 vi.mock('@/lib/icons/Icon.btsx', async () => {
   const { defineUniversalComponent } = await import('octane/universal')
   return { default: defineUniversalComponent('object', () => null) }
@@ -104,6 +104,7 @@ driver.getPublicInstance = (container, id) => {
   return Object.assign(node, {
     contains: (child: ObjectHostInstance) => nodes(node.children).includes(child),
     addEventListener: scroller.addEventListener.bind(scroller),
+    removeEventListener: scroller.removeEventListener.bind(scroller),
     scrollTo: ({ top }: { top: number }) => Object.assign(node, { scrollTop: top }),
     clientHeight: 100,
     querySelector: (type: string) => {

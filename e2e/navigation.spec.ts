@@ -244,3 +244,30 @@ test("a page that fails to load on the current release never reloads the tab", a
   await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toBeVisible();
   expect(documents()).toBe(0);
 });
+
+// Reels can span the discovery column, but it must not re-center the entire shell.
+test("desktop Reels keeps the navigation anchored to the common frame", async ({ page }) => {
+  const main = page.getByRole("main");
+  const primary = page.getByRole("navigation", { name: "Primary" });
+  for (const width of [768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/explore");
+    await expect(primary.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+    const nav = await primary.boundingBox();
+    const standard = await main.boundingBox();
+    expect(nav).not.toBeNull();
+    expect(standard).not.toBeNull();
+    expect(standard!.width).toBeLessThanOrEqual(600);
+    if (width >= 1440) expect(standard!.width).toBe(600);
+    await primary.getByRole("link", { name: "Reels" }).click();
+    await expect(page).toHaveURL("/reels");
+    await expect(page.getByRole("heading", { name: "Reels", exact: true })).toBeAttached();
+    await expect.poll(async () => (await primary.boundingBox())!.x).toBe(nav!.x);
+    await expect.poll(async () => (await main.boundingBox())!.x).toBe(standard!.x);
+    if (width >= 1024) expect((await main.boundingBox())!.width).toBe(standard!.width+344);
+    await page.goBack();
+    await expect(page).toHaveURL("/explore");
+    await expect.poll(async () => (await primary.boundingBox())!.x).toBe(nav!.x);
+    await expect.poll(async () => (await main.boundingBox())!.width).toBe(standard!.width);
+  }
+});

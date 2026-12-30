@@ -43,8 +43,8 @@ component RailContent
   setup const Rail = loader.loaded() ?? use(loader.load())
   Rail
 
-// Three columns from 1024 px (nav | main | discovery), two from 768 px (no discovery),
-// one below 768 px with an app bar on top and the bottom nav.
+// One centered, route-independent frame: 76/248 px nav, up to 600 px main,
+// and 344 px discovery at lg. Wide routes span main + discovery without moving the nav.
 props { children, wide = false, fitViewport = false, immersive = false, rightRail }: AppShellProps
 
 setup
@@ -88,10 +88,10 @@ div(className={['bg-background text-foreground', fitViewport ? 'flex h-dvh flex-
             // The label is visually hidden; for Notifications it carries the unread count.
             Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ICON_LINK_CLASS} aria-current={isActive(item, path) ? 'page' : undefined})
               NavItemContent(item={item} size={28} labelClassName='sr-only')
-      div(className={['flex w-full justify-center', fitViewport && 'min-h-0 flex-1']})
+      div(className={['mx-auto flex w-full md:max-w-[676px] lg:max-w-[1020px] xl:max-w-[1192px]', fitViewport && 'min-h-0 flex-1']})
         NavRail(onCreate={openComposer} scrollable={fitViewport})
         // With no rail beside it, an immersive page reaches the corner where the posting card sits.
-        main(className={['min-w-0 flex-1 pb-[calc(var(--bottom-nav-height)+var(--post-status-height))]', immersive ? 'lg:pb-(--post-status-height)' : 'lg:pb-0', !immersive && 'md:border-x md:border-border', wide ? 'md:max-w-[1100px]' : 'md:max-w-[600px]', fitViewport && 'flex min-h-0 flex-col']})
+        main(className={['min-w-0 flex-1 pb-[calc(var(--bottom-nav-height)+var(--post-status-height))]', immersive ? 'lg:pb-(--post-status-height)' : 'lg:pb-0', !immersive && 'md:border-x md:border-border', wide ? 'md:max-w-[600px] lg:max-w-[944px]' : 'md:max-w-[600px]', fitViewport && 'flex min-h-0 flex-col']})
           | #{children}
         if !wide
           if rightRail

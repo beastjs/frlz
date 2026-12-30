@@ -1,4 +1,5 @@
 import { defineSchema } from "convex/server";
+import { apiTokenTables } from "./apiTokens/schema";
 import { bookmarksTables } from "./bookmarks/schema";
 import { chatTables } from "./chat/schema";
 import { commentsTables } from "./comments/schema";
@@ -22,6 +23,7 @@ import { usersTables } from "./users/schema";
 // Each domain folder exports a `<domain>Tables` object; spread it in here.
 export default defineSchema({
   ...usersTables,
+  ...apiTokenTables,
   ...profilesTables,
   ...mediaTables,
   ...membershipTables,

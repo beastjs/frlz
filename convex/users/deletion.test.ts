@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
+import { seedToken } from "../apiTokens/fixtures.testing";
 import { errorCode, setup, signUp } from "../test/helpers.testing";
 import { IMAGE_UPLOAD_TTL_MS } from "../media/r2";
 import { DELETION_BATCH } from "./deletionRows";
@@ -88,9 +89,13 @@ test("purge removes owned rows in batches and preserves other people's content a
     }
     return { imageId };
   });
+  const removedToken = await seedToken(t, owner.userId);
+  const keptToken = await seedToken(t, reader.userId);
   await owner.as.mutation(api.users.requestDeletion, { username: "erase_me" });
+  expect((await t.run(ctx => ctx.db.get("api_tokens", removedToken)))?.revokedAt).toBeDefined();
   expect(await t.query(api.users.getByUsername, { username: "erase_me" })).toBeNull();
   await t.finishAllScheduledFunctions(vi.runAllTimers, 1000);
+  expect((await t.run(ctx => ctx.db.query("api_tokens").collect())).map(row => row._id)).toEqual([keptToken]);
 
   expect(image).toHaveBeenCalledTimes(2);
   expect(image).toHaveBeenLastCalledWith("images/erase.jpg");

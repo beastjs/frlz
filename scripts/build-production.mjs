@@ -127,7 +127,9 @@ export function assertPublicBundle(directory, development = {}) {
     if (/\.map$|^\.env(?:\.|$)/.test(file.name)) throw new Error(`Unexpected private build artifact ${file.name}.`);
     if (!/\.(?:html|js|css|json|txt)$/.test(file.name)) continue;
     const contents = readFileSync(path, "utf8");
-    if (secretMarkers.test(contents)) throw new Error(`A server credential marker appeared in ${file.name}.`);
+    if (secretMarkers.test(contents) || /SUPERCRUSH_API_TOKEN|API_(?:ACCESS_ENABLED|ISSUANCE_ENABLED|OWNER_ID)|sc1_[a-f0-9]{64}/.test(contents)) {
+      throw new Error(`A server credential marker appeared in ${file.name}.`);
+    }
     if (["cool-cobra-150.convex", `${stagingFirebaseProjectId}.firebaseapp.com`, development.PUBLIC_CONVEX_URL, development.PUBLIC_FIREBASE_PROJECT_ID]
       .filter(Boolean).some((value) => contents.includes(value))) {
       throw new Error(`A development provider identifier appeared in ${file.name}.`);

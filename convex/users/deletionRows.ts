@@ -5,6 +5,7 @@ import { deleteComment } from "../comments/write";
 import { followCounter, followersKey, followingKey } from "../graph/counters";
 import { removeFollow } from "../graph/follows";
 import { deletePreviewImage } from "../lib/linkPreviews";
+import { resetTokenLimit } from "../lib/rateLimits";
 import { queueChatImageDeletion } from "../media/r2";
 import { postCounter, postsKey } from "../posts/counters";
 import { deleteShareCard } from "../posts/shareCardStore";
@@ -107,6 +108,8 @@ async function purgeConversation(ctx: MutationCtx, userId: Id<"users">): Promise
 
 /** Remove the user from content and relationships that can belong to another account. */
 export async function purgeAccountRows(ctx: MutationCtx, id: Id<"users">): Promise<boolean> {
+  if (await drainRows(ctx, "api_tokens", ctx.db.query("api_tokens").withIndex("by_ownerId", q => q.eq("ownerId", id)),
+    row => resetTokenLimit(ctx, row._id))) return true;
   if (await purgeConversation(ctx, id)) return true;
   if (await purgeFollows(ctx, id)) return true;
   if (await drainRows(ctx, "reactions", ctx.db.query("reactions").withIndex("by_user", (q) => q.eq("userId", id)), async (row) => {

@@ -1,0 +1,104 @@
+module
+  import type { Id } from '@@/convex/_generated/dataModel'
+  const note = 'text-sm leading-5 text-muted-foreground'
+
+import { useEffect, useLinkedState, useRef, useState } from 'octane'
+import { api } from '@@/convex/_generated/api'
+import Button from '@/components/ui/Button.btsx'
+import { issuePilotToken } from '@/lib/auth/apiTokenReauth'
+import { useFreshQueryState, useMutation } from '@/lib/convex/hooks'
+import { errorCodeOf } from '@/lib/errors'
+import { useViewer, viewerStore } from '@/stores/session'
+
+props { uid }: { uid: string }
+
+setup
+  const viewer = useViewer()
+  const { value, error } = useFreshQueryState(api.apiTokens.list, {})
+  const revoke = useMutation(api.apiTokens.revoke)
+  const [secret, setSecret] = useLinkedState(viewer, (): string | null => null)
+  const [message, setMessage] = useLinkedState(viewer, () => '')
+  const [busy, setBusy, getBusy] = useState(false)
+  const [now, setNow] = useState(Date.now())
+  const generation = useRef(0)
+  const active = value?.tokens.find(row => row.revokedAt === undefined && row.expiresAt > now)
+  const forget = () => {
+    generation.current++
+    setSecret(null)
+    setMessage('')
+  }
+  useEffect(() => {
+    const hide = () => { if (document.hidden) forget() }
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      generation.current++
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [])
+  useEffect(() => {
+    if (!active) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, active.expiresAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [active?.expiresAt])
+
+  const change = async (id?: Id<'api_tokens'>) => {
+    if (!viewer?.userId || viewerStore.getState() !== viewer || getBusy() || document.hidden) return
+    forget()
+    const before = generation.current
+    const current = () => viewerStore.getState() === viewer && before === generation.current && !document.hidden
+    setBusy(true)
+    try {
+      if (id) {
+        await revoke({ id })
+      } else {
+        const result = await issuePilotToken(uid, current)
+        if (current()) setSecret(result)
+      }
+    } catch (error) {
+      if (!current()) return
+      if (id) setMessage('Could not revoke this token. Try again.')
+      else if (errorCodeOf(error) === 'FORBIDDEN') setMessage('The server denied token creation. Check that API access is enabled for this account before trying again.')
+      else setMessage('Could not show a new token. Check for an active token before trying again. Allow the Google popup and use the same account.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const copy = async () => {
+    const before = generation.current
+    if (!secret || document.hidden || viewerStore.getState() !== viewer) return
+    try {
+      await navigator.clipboard.writeText(secret)
+      if (before === generation.current) setMessage('Copied.')
+    } catch {
+      if (before === generation.current) setMessage('Copy failed. Select the token and copy it manually.')
+    }
+  }
+
+if error
+  p(role='alert' className='mx-auto max-w-md px-4 pt-6 text-sm text-muted-foreground') API access is unavailable.
+elseif value && (value.issue || value.tokens.length > 0 || secret || busy)
+  section(className='mx-auto grid w-full max-w-md gap-3 px-4 pt-6')
+    h2(className='text-base font-semibold') API access
+    p(className={note}) Your local assistant can read your account ID, username and display name. It cannot publish posts.
+    if !value.enabled
+      p(className={note}) API access is disabled. You can still revoke tokens.
+    if secret
+      div(className='grid min-w-0 gap-3 rounded-md border border-border bg-surface p-4')
+        p(className='text-sm font-medium') Save this token now. It will only appear once. Keep it private.
+        code(className='select-all break-all text-sm') #{secret}
+        div(className='flex flex-wrap gap-2')
+          Button(size='sm' title='Copy token' onClick={copy}) Copy
+          Button(size='sm' title='Dismiss token' variant='secondary' onClick={forget}) Dismiss
+    elseif value.issue && !active
+      div(className='grid justify-items-start gap-2')
+        p(className={note}) Confirm your Google account to create a read-only Local assistant token for seven days.
+        Button(title='Create token' onClick={() => change()} pending={busy}) Create token
+    if message
+      p(role={message === 'Copied.' ? 'status' : 'alert'} className={note}) #{message}
+    each row in value.tokens key row.id
+      div(className='flex flex-wrap items-center justify-between gap-2 border-t border-border py-3')
+        div(className='min-w-0')
+          p(className='break-words text-sm font-medium') #{row.name} · #{row.fingerprint}
+          p(className={note}) #{row.revokedAt !== undefined ? 'Revoked' : row.expiresAt <= now ? 'Expired' : 'Expires ' + new Date(row.expiresAt).toLocaleString()}
+        if row.id === active?.id
+          Button(title='Revoke token' size='sm' variant='secondary' disabled={busy} onClick={() => change(row.id)}) Revoke

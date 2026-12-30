@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import { seedToken } from "../apiTokens/fixtures.testing";
 import { errorCode, setup, signUp } from "../test/helpers.testing";
 
 const page = { paginationOpts: { numItems: 20, cursor: null } };
@@ -97,12 +98,14 @@ test("suspended users can read while writes are refused and admin changes are lo
   const postId = await author.as.mutation(api.posts.create, create);
   await admin.as.mutation(api.admin.setVerified, { userId: reader.userId, verified: true });
   await admin.as.mutation(api.admin.setRole, { userId: reader.userId, role: "moderator" });
+  const token = await seedToken(t, reader.userId);
   await admin.as.mutation(api.admin.suspend, { userId: reader.userId, reason: "Repeated violations" });
   expect(await reader.as.query(api.posts.get, { postId })).not.toBeNull();
   expect((await reader.as.query(api.feed.following, page)).page).toEqual([]);
   expect(await errorCode(reader.as.mutation(api.posts.create, create))).toBe("ACCOUNT_SUSPENDED");
   expect(await errorCode(reader.as.mutation(api.reports.create, { targetType: "post", targetId: postId, reason: "other" }))).toBe("ACCOUNT_SUSPENDED");
   await admin.as.mutation(api.admin.unsuspend, { userId: reader.userId });
+  expect((await t.run(ctx => ctx.db.get("api_tokens", token)))?.revokedAt).toBeDefined();
   const { reportId } = await reader.as.mutation(api.reports.create, { targetType: "post", targetId: postId, reason: "other" });
   await admin.as.mutation(api.admin.resolveReport, { reportId, action: "dismiss" });
   const log = await admin.as.query(api.admin.listLog, page);
@@ -149,7 +152,9 @@ test("profile, comment, broadcast and chat reports reach the same queue and appl
   await moderator.as.mutation(api.admin.resolveReport, { reportId: sessionReport, action: "hide" });
   expect(await reporter.as.query(api.live.getForViewer, { sessionId })).toBeNull();
   expect((await t.run((ctx) => ctx.db.get("live_stream_sessions", sessionId)))?.listed).toBe(false);
+  const token = await seedToken(t, author.userId);
   await moderator.as.mutation(api.admin.resolveReport, { reportId: userReport, action: "suspend_user" });
+  expect((await t.run(ctx => ctx.db.get("api_tokens", token)))?.revokedAt).toBeDefined();
   expect((await t.run((ctx) => ctx.db.get("live_stream_sessions", sessionId)))?.status).toBe("ended");
   expect(await errorCode(author.as.mutation(api.chat.send, { sessionId, content: "Attempt" }))).toBe("ACCOUNT_SUSPENDED");
 });

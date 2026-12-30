@@ -12,8 +12,8 @@ import StatusPill from './StatusPill.btsx'
 
 // The broadcast that just finished (no open session): it ended, for how long, and where
 // its replay is; or, for one closed because the encoder dropped before going live, why
-// (the Prepare form below starts from its details) (GoLivePage's live region announces the end and the replay becoming
-// ready). Shown above the form for the next one. It fades in like the other state
+// (the Prepare form starts from its details) (GoLivePage's live region announces the end and the replay becoming
+// ready). Shown after the controls for the next broadcast. It fades in like the other state
 // swaps on this page (200 ms, opacity only).
 props { session }: LastBroadcastCardProps
 
@@ -30,7 +30,7 @@ section(aria-labelledby='last-broadcast-title' className='flex flex-col gap-2 ro
     span(className='text-xs text-muted-foreground') Last broadcast
   h2#last-broadcast-title(className='text-base font-semibold [overflow-wrap:anywhere]') #{session.title}
   if closedEarly
-    p(className='text-[13px] leading-5 text-muted-foreground') #{`${CLOSED_BEFORE_LIVE} Its details are filled in below, so you can prepare it again.`}
+    p(className='text-[13px] leading-5 text-muted-foreground') #{`${CLOSED_BEFORE_LIVE} Its details are filled in above, so you can prepare it again.`}
   else
     fragment
       p(className='text-[13px] leading-5 text-muted-foreground')

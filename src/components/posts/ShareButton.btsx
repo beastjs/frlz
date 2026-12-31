@@ -48,11 +48,11 @@ setup
 
 if shareSheet && note === null
   button(type='button' className={className} aria-label='Share' title='Share' onClick={openShareSheet})
-    Icon(name='share' size={18})
+    Icon(name='share-outline' size={20})
 else
   Menu.Root(modal={false})
     Menu.Trigger(className={className} aria-label='Share' title='Share')
-      Icon(name='share' size={18})
+      Icon(name='share-outline' size={20})
     Menu.Portal
       Menu.Positioner(side='bottom' align='end' sideOffset={6} className='z-50 outline-none')
         Menu.Popup(className={MENU_POPUP_CLASS} aria-describedby={note === null ? undefined : noteId})
@@ -69,7 +69,7 @@ else
             | Copy link
           if shareSheet
             Menu.Item(className={MENU_ITEM_CLASS} onClick={openShareSheet})
-              Icon(name='share' size={16})
+              Icon(name='share-outline' size={16})
               | Share via…
           else
             each target in shareTargets(url) key target.name

@@ -175,7 +175,7 @@ div(role='group' aria-label='Actions' className='absolute right-1 bottom-1 flex 
       span(className={ACTION_CLASS})
         Face(icon='message-circle' count={post.counts.comments})
       span(className={ACTION_CLASS})
-        Face(icon='share')
+        Face(icon='share-outline')
   SaveButton(post={post} signedIn={signedIn} signIn={signIn})
   if menu !== null
     if active

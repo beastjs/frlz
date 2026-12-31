@@ -60,16 +60,26 @@ export const HOME = item('/')
 export const GO_LIVE = item('/creator/go-live')
 
 /** Desktop rail: every item except Go Live, which sits with Create as an action. */
-export const RAIL_ITEMS = NAV_ITEMS.filter((navItem) => navItem !== GO_LIVE)
+const OUTLINE_ICONS: Partial<Record<IconName, IconName>> = {
+  home: 'nav-home-outline',
+  explore: 'nav-explore-outline',
+  reels: 'nav-reels-outline',
+  user: 'nav-profile-plain-outline',
+}
+
+export const RAIL_ITEMS = NAV_ITEMS.filter((navItem) => navItem !== GO_LIVE).map((navItem) => ({
+  ...navItem,
+  icon: OUTLINE_ICONS[navItem.icon] ?? navItem.icon,
+}))
 
 /** Phone bottom bar: two items, Create in the middle, two items. */
 export const BOTTOM_LEFT: readonly NavItem[] = [
-  { ...HOME, icon: 'nav-home' },
-  { ...item('/explore'), icon: 'nav-explore' },
+  { ...HOME, icon: 'nav-home-outline' },
+  { ...item('/explore'), icon: 'nav-explore-outline' },
 ]
 export const BOTTOM_RIGHT: readonly NavItem[] = [
-  { ...item(REELS_PATH), icon: 'nav-reels' },
-  { ...item(PROFILE_ROUTE), icon: 'nav-profile' },
+  { ...item(REELS_PATH), icon: 'nav-reels-outline' },
+  { ...item(PROFILE_ROUTE), icon: 'nav-profile-plain' },
 ]
 
 /** Phone top bar icons: what the bottom bar has no room for. */

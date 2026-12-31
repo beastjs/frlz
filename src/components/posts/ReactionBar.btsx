@@ -261,7 +261,7 @@ div(className='mt-2 flex items-center justify-between')
       span(aria-hidden={true} className={cn(GLYPH_CLASS, '')})
         Icon(name='repost' size={24})
       span(aria-hidden={true} className={COUNT_CLASS}) #{repost.count === 0 ? '' : countLabel(repost.count)}
-  div(className='flex items-center gap-2')
+  div(className='flex items-center gap-4')
     ShareButton(post={post} className={ACTION_CLASS})
     if signedIn
       button(

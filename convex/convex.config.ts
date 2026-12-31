@@ -12,6 +12,9 @@ import { v } from "convex/values";
 // convex/test/helpers.testing.ts (`registerComponents`).
 const app = defineApp({
   env: {
+    API_ACCESS_ENABLED: v.optional(v.string()),
+    API_ISSUANCE_ENABLED: v.optional(v.string()),
+    API_OWNER_ID: v.optional(v.string()),
     FIREBASE_SERVICE_ACCOUNT: v.optional(v.string()),
     STRIPE_SECRET_KEY: v.optional(v.string()),
     STRIPE_WEBHOOK_SECRET: v.optional(v.string()),

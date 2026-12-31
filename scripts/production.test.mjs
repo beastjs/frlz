@@ -47,7 +47,8 @@ test("asset check rejects server credential markers and old provider addresses",
     assert.doesNotThrow(() => assertPublicBundle(directory));
     writeFileSync(file, '"MUX_TOKEN_SECRET"');
     assert.throws(() => assertPublicBundle(directory), /server credential marker/);
-    for (const marker of ["STRIPE_SECRET_KEY", "STRIPE_PREMIUM_SECRET_KEY", "STRIPE_PREMIUM_WEBHOOK_SECRET"]) {
+    for (const marker of ["STRIPE_SECRET_KEY", "STRIPE_PREMIUM_SECRET_KEY", "STRIPE_PREMIUM_WEBHOOK_SECRET",
+      "SUPERCRUSH_API_TOKEN", "API_OWNER_ID", "API_ACCESS_ENABLED", "API_ISSUANCE_ENABLED", "sc1_" + "a".repeat(64)]) {
       writeFileSync(file, JSON.stringify(marker));
       assert.throws(() => assertPublicBundle(directory), /server credential marker/);
     }

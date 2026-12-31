@@ -28,6 +28,7 @@
         "fast-xml-parser": "5.12.1",
         "firebase": "^13.4.0",
         "firebase-admin": "^14.5.1",
+        "jose": "6.2.18",
         "lenis": "^1.3.30",
         "octane": "0.31.0",
         "satori": "0.67.1",

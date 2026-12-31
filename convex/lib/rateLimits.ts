@@ -7,6 +7,8 @@ import { requireUser } from "./auth";
 import { fail } from "./errors";
 
 const limits = {
+  apiIssue: { kind: "fixed window", rate: 3, period: HOUR },
+  apiOwnerRead: { kind: "fixed window", rate: 15, period: MINUTE },
   postCreate: { kind: "fixed window", rate: 10, period: MINUTE },
   linkPreview: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 20 },
   draftLinkPreview: { kind: "token bucket", rate: 20, period: MINUTE, capacity: 10 },
@@ -32,6 +34,23 @@ const shareCardLimits = {
 } as const;
 
 const rateLimiter = new RateLimiter(components.rateLimiter);
+
+const apiLimits = {
+  apiOwnerRead: limits.apiOwnerRead,
+  apiTokenRead: { kind: "fixed window", rate: 10, period: MINUTE },
+  apiRequests: { kind: "fixed window", rate: 120, period: MINUTE },
+  apiInvalid: { kind: "fixed window", rate: 30, period: MINUTE },
+} as const;
+
+/** Return a delay instead of throwing so rejected HTTP requests still count. */
+export async function apiDelay(ctx: MutationCtx, name: keyof typeof apiLimits, key?: Id<"users"> | Id<"api_tokens">) {
+  const result = await rateLimiter.limit(ctx, name, { key, config: { ...apiLimits[name], start: Date.now() } });
+  return result.ok ? null : Math.max(1, Math.ceil(result.retryAfter / SECOND));
+}
+
+export async function resetTokenLimit(ctx: MutationCtx, id: Id<"api_tokens">) {
+  await rateLimiter.reset(ctx, "apiTokenRead", { key: id });
+}
 
 export async function takeLinkPreviewSlot(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
   return (await rateLimiter.limit(ctx, "linkPreview", { key: userId, config: limits.linkPreview })).ok;

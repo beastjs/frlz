@@ -3,6 +3,7 @@ import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
 
 const crons = cronJobs();
+crons.interval("expire API token metadata", { hours: 1 }, internal.apiTokens.cleanup.sweep, {});
 
 // Copies each on-air session's Presence count onto it as `viewerCount` (and raises
 // `peakViewerCount`), writing only what changed (live/presence.ts).

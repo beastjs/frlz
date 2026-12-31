@@ -30,6 +30,9 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly API_ACCESS_ENABLED: string | undefined;
+  readonly API_ISSUANCE_ENABLED: string | undefined;
+  readonly API_OWNER_ID: string | undefined;
   readonly FIREBASE_SERVICE_ACCOUNT: string | undefined;
   readonly STRIPE_BILLING_ORIGIN: string | undefined;
   readonly STRIPE_PREMIUM_PRICE_ID: string | undefined;

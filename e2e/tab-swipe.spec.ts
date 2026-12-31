@@ -163,3 +163,66 @@ test('a populated Reels stage still swipes vertically before switching horizonta
   await swipe(page, [330, 430], [60, 430])
   await expect(page).toHaveURL('/live')
 })
+
+test.describe('desktop reel navigation', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false, reducedMotion: 'reduce' })
+
+  test('wheel momentum moves only one reel and previous/next chevrons snap to exact slides', async ({ page, context }) => {
+    const posts = ['first', 'second', 'third', 'fourth', 'fifth'].map((id, index) => ({
+      postId: id, type: 'video', status: 'published', visibility: 'public',
+      text: 'Video ' + id, createdAt: 1700000000000 + index, editedAt: null,
+      author: { ...profile, username: id, displayName: id }, video: { aspectRatio: 0.75, durationSeconds: 5 }, media: [],
+      counts: { reactions: 0, comments: 0, reposts: 0 }, bookmarked: false, viewerReposted: false,
+    }))
+    await mockPublicQueries(context, (path, args) => {
+      if (path === 'reels:feed') return paginated(posts)
+      if (path === 'reels:get') return posts.find(post => post.postId === args.postId) ?? null
+      return null
+    })
+    await page.goto('/reels')
+    const previous = page.getByRole('button', { name: 'Previous reel' })
+    const next = page.getByRole('button', { name: 'Next reel' })
+    const active = (name: string) => page.locator(`article[aria-label="Video by @${name}"]`)
+    const snap = async (name: string) => {
+      const slide = active(name)
+      await expect(slide).not.toHaveAttribute('inert', '')
+      await expect.poll(() => slide.evaluate(el => {
+        const scroller = el.parentElement!
+        return Math.abs(scroller.scrollTop - (el as HTMLElement).offsetTop)
+      })).toBeLessThanOrEqual(1)
+    }
+    await snap('first')
+    await expect(previous).toBeDisabled()
+    await expect(next).toBeEnabled()
+    const box = await active('first').boundingBox()
+    expect(box).not.toBeNull()
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
+    // Large, closely spaced events simulate a trackpad flick and its inertia.
+    for (const dy of [1400, 1300, 900, 600]) await page.mouse.wheel(0, dy)
+    await snap('second')
+    await page.waitForTimeout(300)
+    await snap('second')
+    for (const dy of [-1400, -1000, -200]) await page.mouse.wheel(0, dy)
+    await snap('first')
+    await page.waitForTimeout(300)
+    await snap('first')
+    await expect(previous).toBeDisabled()
+    await next.click()
+    await snap('second')
+    await next.click()
+    await snap('third')
+    await previous.click()
+    await snap('second')
+    await next.click()
+    await snap('third')
+    await next.click()
+    await snap('fourth')
+    await next.click()
+    await snap('fifth')
+    await next.click()
+    await expect(page.getByText("You're all caught up")).toBeInViewport()
+    await expect(next).toBeDisabled()
+    await previous.click()
+    await snap('fifth')
+  })
+})

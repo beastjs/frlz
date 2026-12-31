@@ -137,7 +137,7 @@ if me
 elseif status === 'signedOut'
   if placement === 'rail'
     Link(href={signInPath(path)} className={buttonClass('secondary', 'md', SIGN_IN_CLASS.rail)} title='Sign in')
-      Icon(name='user' size={20})
+      Icon(name='nav-profile-plain' size={20})
       span(className='sr-only xl:not-sr-only') Sign in
   else
     Link(href={signInPath(path)} className={buttonClass('secondary', 'sm', SIGN_IN_CLASS.bar)}) Sign in

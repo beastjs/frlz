@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <!-- Outline companion to nav-explore; not used by navigation. -->
+  <g transform="translate(0.72 0.72) scale(0.94)">
+    <path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M1.55 6.55C1.55 2.72 2.57 2 6.67 2H17.33C21.43 2 22.45 2.72 22.45 6.55S21.43 11.1 17.33 11.1H6.67C2.57 11.1 1.55 10.38 1.55 6.55Z"/>
+    <path fill="currentColor" d="M4.39 6.55a2.21 2.21 0 1 0 4.42 0a2.21 2.21 0 1 0 -4.42 0Z"/>
+    <path fill="currentColor" d="M11.6 4.3h6.95a0.79 0.79 0 0 1 0 1.58h-6.95a0.79 0.79 0 0 1 0 -1.58Z"/>
+    <path fill="currentColor" d="M11.6 7.23h3.75a0.79 0.79 0 0 1 0 1.58h-3.75a0.79 0.79 0 0 1 0 -1.58Z"/>
+    <g transform="translate(0 10.9)">
+    <path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M1.55 6.55C1.55 2.72 2.57 2 6.67 2H17.33C21.43 2 22.45 2.72 22.45 6.55S21.43 11.1 17.33 11.1H6.67C2.57 11.1 1.55 10.38 1.55 6.55Z"/>
+    <path fill="currentColor" d="M4.39 6.55a2.21 2.21 0 1 0 4.42 0a2.21 2.21 0 1 0 -4.42 0Z"/>
+    <path fill="currentColor" d="M11.6 4.3h6.95a0.79 0.79 0 0 1 0 1.58h-6.95a0.79 0.79 0 0 1 0 -1.58Z"/>
+    <path fill="currentColor" d="M11.6 7.23h5.05a0.79 0.79 0 0 1 0 1.58h-5.05a0.79 0.79 0 0 1 0 -1.58Z"/>
+    </g>
+  </g>
+</svg>

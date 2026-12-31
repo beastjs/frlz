@@ -7,7 +7,7 @@ module
   /** `gone`: reels that left while being watched, so a feed that hasn't caught up can't bring them back. */
   type Visit = { reels: ReelPlace[]; activeId: Id<'posts'> | null; gone: ReadonlySet<Id<'posts'>> }
 
-import { useEffect, useEffectEvent, useLinkedState, useState } from 'octane'
+import { useEffect, useEffectEvent, useLinkedState, useRef, useState } from 'octane'
 import { api } from '@@/convex/_generated/api'
 import { REEL_BOX_CLASS, REEL_PLACE_CLASS } from '@/components/reels/Reel.btsx'
 import ReelStage from '@/components/reels/ReelStage.btsx'
@@ -19,7 +19,9 @@ import { listView } from '@/lib/listView'
 import { requestComposer } from '@/lib/posts/openComposer'
 import { settle, wantsMore, without } from '@/lib/reels/order'
 import { forgetSignIn, noteSignIn, saveVisit, startVisit } from '@/lib/reels/visit'
-import { currentEntry } from '@/lib/router'
+import { currentEntry, navigate } from '@/lib/router'
+import { LIVE_PATH, REELS_PATH } from '@/lib/reels/paths'
+import { useTabSwipe } from '@/lib/tabSwipe'
 import { useViewer } from '@/stores/session'
 
 component ReelsLoading
@@ -88,8 +90,10 @@ setup
   // Read once: when the page goes, the browser is already on the next entry.
   const [entry] = useState(currentEntry)
   const viewer = useViewer()
+  const swipeArea = useRef<HTMLElement | null>(null)
+  useTabSwipe(swipeArea, [REELS_PATH, LIVE_PATH], REELS_PATH, navigate)
 
-section(className='relative flex min-h-0 flex-1 flex-col')
+section(ref={swipeArea} className='relative flex min-h-0 flex-1 flex-col')
   h1(tabIndex={-1} className='sr-only outline-none') Reels
   if viewer === null
     // Who is watching decides what they may see, so the order waits for it.

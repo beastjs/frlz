@@ -12,6 +12,8 @@ test("two participants share one private conversation and can page through real 
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
+  await lee.as.mutation(api.follows.follow, { userId: alex.userId });
   const unrelated = await signUp(t, "stranger", { role: "admin" });
   const getThread = () => alex.as.query(api.messages.getThread, { peerFromUrl: lee.userId });
   expect(await getThread()).toMatchObject({ canSend: true, conversationId: null });
@@ -37,10 +39,41 @@ test("two participants share one private conversation and can page through real 
   expect((await getThread())?.unread).toBe(true);
 });
 
+test("a public account must be followed, even to reply or to send after unfollowing", async () => {
+  const t = setup();
+  const alex = await signUp(t, "alex");
+  const lee = await signUp(t, "lee");
+  const send = (text: string) => alex.as.mutation(api.messages.send, { peerId: lee.userId, text });
+  const thread = () => alex.as.query(api.messages.getThread, { peerFromUrl: lee.userId });
+  const reply = () => lee.as.mutation(api.messages.send, { peerId: alex.userId, text: "Hi Alex!" });
+  expect(await thread()).toMatchObject({ canSend: false, requiresFollow: true, conversationId: null });
+  expect(await errorCode(send("Hello Lee"))).toBe("FORBIDDEN");
+  // A one-way incoming follow does not grant Alex permission.
+  await lee.as.mutation(api.follows.follow, { userId: alex.userId });
+  expect(await errorCode(send("Hello Lee"))).toBe("FORBIDDEN");
+  await lee.as.mutation(api.follows.unfollow, { userId: alex.userId });
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
+  expect(await thread()).toMatchObject({ canSend: true, requiresFollow: false });
+  await send("Hello Lee");
+  expect(await errorCode(reply())).toBe("FORBIDDEN");
+  await lee.as.mutation(api.follows.follow, { userId: alex.userId });
+  await reply();
+  const { conversationId } = (await thread())!;
+  await alex.as.mutation(api.follows.unfollow, { userId: lee.userId });
+  expect(await thread()).toMatchObject({ canSend: false, requiresFollow: true, conversationId });
+  expect(await errorCode(send("After unfollowing"))).toBe("FORBIDDEN");
+  expect((await alex.as.query(api.messages.listMessages, { conversationId: conversationId!, paginationOpts })).page).toHaveLength(2);
+  expect((await alex.as.query(api.messages.listInbox, { paginationOpts })).page).toHaveLength(1);
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
+  await send("Followed again");
+});
+
 test("concurrent first sends create one conversation and both recipients keep their unread state", async () => {
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
+  await lee.as.mutation(api.follows.follow, { userId: alex.userId });
   const ids = await Promise.all([
     alex.as.mutation(api.messages.send, { peerId: lee.userId, text: "Hi Lee" }),
     lee.as.mutation(api.messages.send, { peerId: alex.userId, text: "Hi Alex" }),
@@ -64,6 +97,7 @@ test("a direct message preview and its image are available only to the conversat
     const t = setup();
     const alex = await signUp(t, "alex");
     const lee = await signUp(t, "lee");
+    await alex.as.mutation(api.follows.follow, { userId: lee.userId });
     const stranger = await signUp(t, "stranger", { role: "admin" });
     const href = "https://example.com/article";
     const messageId = await alex.as.mutation(api.messages.send, { peerId: lee.userId, text: `Read ${href}, then https://example.org.` });
@@ -100,6 +134,7 @@ test("a stale read marker cannot clear a later message", async () => {
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const first = await alex.as.mutation(api.messages.send, { peerId: lee.userId, text: "First" });
   const inbox = () => lee.as.query(api.messages.listInbox, { paginationOpts });
   const { conversationId } = (await inbox()).page[0]!;
@@ -111,7 +146,7 @@ test("a stale read marker cannot clear a later message", async () => {
   expect((await alex.as.query(api.messages.listInbox, { paginationOpts })).page[0]!.unread).toBe(false);
 });
 
-test("private profiles require an approved follow to start, and a block closes both directions", async () => {
+test("private profiles require an approved follow to send, unfollow keeps history, and a block closes both directions", async () => {
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee", { isPrivate: true });
@@ -126,7 +161,9 @@ test("private profiles require an approved follow to start, and a block closes b
   await sendToLee();
   const { conversationId } = (await alex.as.query(api.messages.listInbox, { paginationOpts })).page[0]!;
   await alex.as.mutation(api.follows.unfollow, { userId: lee.userId });
-  expect(await getThread()).toMatchObject({ canSend: true });
+  expect(await getThread()).toMatchObject({ canSend: false, requiresFollow: true, conversationId });
+  expect(await errorCode(sendToLee())).toBe("FORBIDDEN");
+  expect((await alex.as.query(api.messages.listMessages, { conversationId, paginationOpts })).page).toHaveLength(1);
 
   await lee.as.mutation(api.blocks.block, { userId: alex.userId });
   expect(await getThread()).toBeNull();
@@ -143,6 +180,7 @@ test("send enforces authentication, content validation, and account status", asy
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const send = (text: string) => alex.as.mutation(api.messages.send, { peerId: lee.userId, text });
   expect(await errorCode(t.mutation(api.messages.send, { peerId: lee.userId, text: "Hi" }))).toBe("UNAUTHENTICATED");
   expect(await errorCode(send("\u200B"))).toBe("VALIDATION");
@@ -160,6 +198,7 @@ test("files can be sent without a caption and download access follows the conver
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const stranger = await signUp(t, "stranger");
   const { buffer: first } = new TextEncoder().encode("first ");
   const { buffer: second } = new TextEncoder().encode("file");
@@ -200,6 +239,7 @@ test("invalid attachments leave no files or messages behind", async () => {
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const file = { name: "notes.txt", chunks: [new ArrayBuffer(1)] };
   const send = (attachments: (typeof file)[]) => alex.as.mutation(api.messages.send, { peerId: lee.userId, text: "Caption", attachments });
   expect(await errorCode(send([file, { ...file, chunks: [] }]))).toBe("VALIDATION");
@@ -220,6 +260,7 @@ test("private image previews use file bytes and support existing image attachmen
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXFcAAAAASUVORK5CYII="), (byte) => byte.charCodeAt(0));
   const disguised = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>");
   const put = vi.spyOn(r2.chatImageStorage, "put").mockResolvedValue();
@@ -258,10 +299,33 @@ test("private image previews use file bytes and support existing image attachmen
   expect((await alex.as.fetch(`${path}&preview=1`)).status).toBe(404);
 });
 
+test("unfollowing during an image upload prevents publication; no-follow sends cannot reserve storage", async () => {
+  const t = setup();
+  const alex = await signUp(t, "alex");
+  const lee = await signUp(t, "lee");
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const deleteImage = vi.spyOn(r2, "queueChatImageDeletion").mockResolvedValue();
+  const put = vi.spyOn(r2.chatImageStorage, "put").mockImplementation(async () => {
+    await alex.as.mutation(api.follows.unfollow, { userId: lee.userId });
+  });
+  const send = () => alex.as.action(api.messages.sendWithImages, {
+    peerId: lee.userId, text: "", attachments: [{ name: "photo.png", chunks: [png.buffer] }],
+  });
+  expect(await errorCode(send())).toBe("FORBIDDEN");
+  expect(put).not.toHaveBeenCalled();
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
+  expect(await errorCode(send())).toBe("FORBIDDEN");
+  expect(deleteImage.mock.calls.map(([, key]) => key)).toEqual([put.mock.calls[0][0]]);
+  expect(await t.run((ctx) => ctx.db.query("messages").take(1))).toEqual([]);
+  expect(await t.run((ctx) => ctx.db.query("message_image_uploads").take(1))).toEqual([]);
+  expect(await t.run((ctx) => ctx.db.query("conversations").take(1))).toEqual([]);
+});
+
 test("blocking during an R2 upload prevents publication and discards the reserved image", async () => {
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const deleteImage = vi.spyOn(r2, "queueChatImageDeletion").mockResolvedValue();
   const put = vi.spyOn(r2.chatImageStorage, "put").mockImplementation(async () => {
@@ -283,6 +347,7 @@ test("account deletion hides conversations immediately and drains history in bat
   const t = setup();
   const alex = await signUp(t, "alex");
   const lee = await signUp(t, "lee");
+  await alex.as.mutation(api.follows.follow, { userId: lee.userId });
   const messageId = await alex.as.mutation(api.messages.send, {
     peerId: lee.userId, text: "Hello", attachments: [{ name: "notes.txt", chunks: [new ArrayBuffer(1)] }],
   });

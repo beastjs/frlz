@@ -6,6 +6,7 @@ import {
   followButtonView,
   followerDelta,
   followsYou,
+  isFollowingState,
   followsPath,
   needsUnfollowConfirm,
   pressAction,
@@ -72,6 +73,16 @@ describe('needsUnfollowConfirm', () => {
     expect(needsUnfollowConfirm('following', false)).toBe(false)
     expect(needsUnfollowConfirm('requested', true)).toBe(false)
     expect(needsUnfollowConfirm('none', true)).toBe(false)
+  })
+})
+
+describe('isFollowingState', () => {
+  test('only an approved outgoing follow enables messaging', () => {
+    expect(isFollowingState('following')).toBe(true)
+    expect(isFollowingState('mutual')).toBe(true)
+    for (const state of [undefined, 'none', 'follows_you', 'requested', 'blocked', 'self'] as const) {
+      expect(isFollowingState(state)).toBe(false)
+    }
   })
 })
 

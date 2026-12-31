@@ -117,10 +117,6 @@ function messageView(message: Doc<"messages">, viewerId: Id<"users">) {
   };
 }
 
-function canStart(ctx: QueryCtx, senderId: Id<"users">, recipient: Doc<"profiles">) {
-  return !recipient.isPrivate || isFollowing(ctx, senderId, recipient.userId);
-}
-
 export const listInbox = query({
   args: { paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(vInboxRow),
@@ -161,6 +157,7 @@ export const getThread = query({
     peer: vPeer,
     conversationId: v.union(v.id("conversations"), v.null()),
     canSend: v.boolean(),
+    requiresFollow: v.boolean(),
     unread: v.boolean(),
   })),
   handler: async (ctx, { peerFromUrl }) => {
@@ -169,18 +166,20 @@ export const getThread = query({
     if (viewer === null || peerId === null) return null;
     const peer = await availablePeer(ctx, viewer._id, peerId);
     if (peer === null) return null;
-    const [profile, conversation] = await Promise.all([
+    const [profile, conversation, follows] = await Promise.all([
       profileForUser(ctx, peerId),
       conversationFor(ctx, viewer._id, peerId),
+      isFollowing(ctx, viewer._id, peerId),
     ]);
     if (profile === null) return null;
     const conversationId = conversation?.lastMessageId === undefined ? null : conversation._id;
     const member = conversationId === null ? null : await membershipFor(ctx, viewer._id, conversationId);
+    const accountsActive = viewer.status === "active" && peer.status === "active";
     return {
       peer: await peerView(ctx, profile),
       conversationId,
-      canSend: viewer.status === "active" && peer.status === "active"
-        && (conversationId !== null || await canStart(ctx, viewer._id, profile)),
+      canSend: accountsActive && follows,
+      requiresFollow: accountsActive && !follows,
       unread: member?.unread ?? false,
     };
   },
@@ -237,13 +236,15 @@ async function requireSendAccess(ctx: MutationCtx, peerId: Id<"users">) {
   const sender = await requireUser(ctx);
   const peer = await availablePeer(ctx, sender._id, peerId);
   if (peer?.status !== "active") return fail("NOT_FOUND", "This conversation is unavailable.");
-  const [senderProfile, peerProfile, conversation] = await Promise.all([
+  const [senderProfile, peerProfile, conversation, follows] = await Promise.all([
     profileForUser(ctx, sender._id), profileForUser(ctx, peerId), conversationFor(ctx, sender._id, peerId),
+    isFollowing(ctx, sender._id, peerId),
   ]);
   if (senderProfile === null) return fail("FORBIDDEN", "Choose a username before sending messages.");
-  if (peerProfile === null || (conversation?.lastMessageId === undefined && !await canStart(ctx, sender._id, peerProfile))) {
-    return fail("FORBIDDEN", "You can't start a conversation with this account.");
-  }
+  if (peerProfile === null) return fail("NOT_FOUND", "This conversation is unavailable.");
+  // Existing conversations remain readable, but sending always requires an active follow.
+  // This runs on text/file sends and both reservation and commit of image uploads.
+  if (!follows) return fail("FORBIDDEN", "Follow this account before sending a message.");
   return { senderId: sender._id, conversation };
 }
 

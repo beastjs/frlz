@@ -3,9 +3,11 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import {
   COMPOSER_WARN_AT,
   acceptImageFiles,
+  attachmentAccept,
   composerSummary,
   draftNeedsReset,
   pickVideoProblem,
+  selectAttachments,
   uploadProgressLabel,
   editSummary,
   postErrorMessage,
@@ -67,6 +69,33 @@ describe('acceptImageFiles', () => {
     expect(acceptImageFiles([file('image/png', 1)], 10)).toEqual({ accepted: [], problem: 'Add up to 10 images.' })
     expect(acceptImageFiles([file('image/png', 11 * 1024 * 1024)], 0)).toEqual({ accepted: [], problem: 'Choose an image up to 10 MB.' })
     expect(acceptImageFiles([], 0)).toEqual({ accepted: [], problem: null })
+  })
+})
+
+describe('unified attachment picker', () => {
+  const png = file('image/png', 100)
+  const mp4 = file('video/mp4', 100)
+
+  test('accepts all supported image types and video from the same initial picker', () => {
+    expect(attachmentAccept(0).split(',')).toEqual(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/*'])
+    expect(selectAttachments([png], 0, false)).toEqual({ kind: 'image', accepted: [0], problem: null })
+    expect(selectAttachments([mp4], 0, false)).toEqual({ kind: 'video', accepted: [0], problem: null })
+    expect(selectAttachments([png, png], 0, false)).toEqual({ kind: 'image', accepted: [0, 1], problem: null })
+  })
+
+  test('explains mixed or multi-video picks and starts no uploads', () => {
+    expect(selectAttachments([png, mp4], 0, false)).toEqual({ kind: 'video', accepted: [], problem: 'A post can have images or one video, not both.' })
+    expect(selectAttachments([mp4, mp4], 0, false)).toEqual({ kind: 'video', accepted: [], problem: 'A post can have one video.' })
+  })
+
+  test('keeps the existing media-type and capacity limits on later selections', () => {
+    expect(attachmentAccept(1)).not.toContain('video/')
+    expect(selectAttachments([mp4], 1, false)).toEqual({ kind: 'video', accepted: [], problem: 'A post can have images or one video, not both.' })
+    expect(selectAttachments([png], 0, true)).toEqual({ kind: 'image', accepted: [], problem: 'A post can have images or one video, not both.' })
+    expect(selectAttachments([mp4], 0, true)).toEqual({ kind: 'video', accepted: [], problem: 'A post can have one video.' })
+    expect(selectAttachments([png, png], 9, false)).toEqual({ kind: 'image', accepted: [0], problem: 'Add up to 10 images.' })
+    expect(selectAttachments([file('image/png', 11 * 1024 ** 2)], 0, false)).toMatchObject({ accepted: [], problem: 'Choose an image up to 10 MB.' })
+    expect(selectAttachments([file('video/mp4', 3 * 1024 ** 3)], 0, false)).toMatchObject({ accepted: [], problem: 'Choose a video up to 2 GB.' })
   })
 })
 

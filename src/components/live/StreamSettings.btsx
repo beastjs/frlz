@@ -51,7 +51,10 @@ setup
       if (document.hidden) forget()
     }
     document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
+    return () => {
+      forgets.current += 1
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [])
 
   const report = (error: unknown) => {

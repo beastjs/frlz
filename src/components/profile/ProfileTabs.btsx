@@ -9,8 +9,6 @@ module
 
   const LABELS = { posts: 'Posts', media: 'Media', streaming: 'Streaming' } as const
   const TABS = PROFILE_TABS.map((value) => ({ value, label: LABELS[value] }))
-  const nestedGesture = (target: EventTarget | null) =>
-    target instanceof Element && target.closest('[data-photo-carousel], mux-player, video, input, textarea, select, [contenteditable], [role="slider"]') !== null
   const PARSERS = {
     tab: parseAsStringLiteral(PROFILE_TABS).withDefault(PROFILE_TABS[0]),
     /** Whether your Media tab shows what others shared with you. */
@@ -25,6 +23,7 @@ import ProfileStreaming from '@/components/profile/ProfileStreaming.btsx'
 import Tabs from '@/components/ui/Tabs.btsx'
 import { attachHorizontalMouseDrag, jumpPageTo } from '@/lib/pageScroll'
 import { createTabWheel, PROFILE_TABS, swipedTab } from '@/lib/profile/tabs'
+import { nestedTabGesture, useTabSwipe } from '@/lib/tabSwipe'
 
 props { userId, username, isSelf }: ProfileTabsProps
 
@@ -34,18 +33,22 @@ props { userId, username, isSelf }: ProfileTabsProps
 // is there for the same return trip, and is put away when you switch tabs.
 setup
   const [{ tab, shared }, setQuery] = useQueryStates(PARSERS)
-  const selectTab = (next: string) => void setQuery({ tab: PARSERS.tab.parse(next), shared: null })
-  const start = useRef<Touch | null>(null)
   const area = useRef<HTMLDivElement | null>(null)
   const panel = useRef<HTMLDivElement | null>(null)
   const previous = useRef(tab)
 
+  const selectTab = (next: string) => {
+    if (next === tab) return
+    // Reset a deep feed to its tab heading before switching. The viewport-height
+    // panel below keeps short/empty results from clamping the scroll position.
+    const top = area.current?.getBoundingClientRect().top ?? 0
+    if (top < 0) jumpPageTo(window.scrollY + top)
+    void setQuery({ tab: PARSERS.tab.parse(next), shared: null })
+  }
+  useTabSwipe(area, PROFILE_TABS, tab, selectTab)
   const swipe = (dx: number, dy: number) => {
     const next = swipedTab(tab, dx, dy)
     if (!next) return false
-    // A swipe deep in the feed should show the beginning of the new tab.
-    const top = area.current?.getBoundingClientRect().top ?? 0
-    if (top < 0) jumpPageTo(window.scrollY + top)
     selectTab(next)
     return true
   }
@@ -56,7 +59,7 @@ setup
     if (!element) return
     const turn = createTabWheel()
     const wheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || nestedGesture(event.target)) return
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || nestedTabGesture(event.target)) return
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
         : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? element.clientWidth : 1
       const distance = turn(event.deltaX * unit, event.deltaY * unit, event.timeStamp)
@@ -67,7 +70,7 @@ setup
     element.addEventListener('wheel', wheel, { passive: false })
     const detachDrag = attachHorizontalMouseDrag(element, {
       canStart(event) {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || nestedGesture(event.target)) return false
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || nestedTabGesture(event.target)) return false
         // Leave dragging across post text available for selecting and copying it.
         return !(event.target instanceof Element && event.target.closest('article p'))
       },
@@ -78,33 +81,6 @@ setup
       detachDrag()
     }
   }, [])
-
-  const cancelSwipe = () => { start.current = null }
-  const beginSwipe = (event: TouchEvent) => {
-    cancelSwipe()
-    if (event.touches.length !== 1 || event.defaultPrevented) return
-    // Let nested controls handle their own horizontal gestures.
-    if (nestedGesture(event.target)) return
-    start.current = event.touches[0]
-  }
-
-  const trackSwipe = (event: TouchEvent) => {
-    const origin = start.current
-    if (!origin) return
-    if (event.touches.length !== 1) return cancelSwipe()
-    const touch = event.touches[0]
-    const y = Math.abs(touch.clientY - origin.clientY)
-    // Once a vertical scroll starts, changing direction must not switch tabs.
-    if (y > 10 && y > Math.abs(touch.clientX - origin.clientX)) cancelSwipe()
-  }
-
-  const finishSwipe = (event: TouchEvent) => {
-    const origin = start.current
-    cancelSwipe()
-    const end = event.changedTouches[0]
-    if (!origin || event.touches.length || end?.identifier !== origin.identifier || event.defaultPrevented) return
-    if (swipe(end.clientX - origin.clientX, end.clientY - origin.clientY) && event.cancelable) event.preventDefault()
-  }
 
   useLayoutEffect(() => {
     const direction = Math.sign(PROFILE_TABS.indexOf(tab) - PROFILE_TABS.indexOf(previous.current))
@@ -117,7 +93,7 @@ setup
     return () => slide?.cancel()
   }, [tab])
 
-div(ref={area} onTouchStart={beginSwipe} onTouchMove={trackSwipe} onTouchEnd={finishSwipe} onTouchCancel={cancelSwipe} className='overflow-x-clip data-[dragging]:cursor-grabbing data-[dragging]:select-none')
+div(ref={area} className='min-h-[calc(100dvh-var(--bottom-nav-height)-var(--post-status-height))] min-w-0 overflow-x-clip data-[dragging]:cursor-grabbing data-[dragging]:select-none lg:min-h-dvh')
   Tabs(items={TABS} value={tab} onValueChange={selectTab} aria-label='Profile content')
     div(ref={panel})
       if tab === 'posts'

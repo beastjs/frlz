@@ -23,7 +23,6 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'octane'
 import type { PostVisibility } from '../../../convex/lib/validators'
 import { api } from '../../../convex/_generated/api'
 import { looksLikeSpam } from '../../../convex/lib/spam'
-import { IMAGE_ACCEPT, VIDEO_ACCEPT } from '../../../convex/media/rules'
 import { POST_MEDIA_MAX } from '../../../convex/posts/rules'
 import Icon from '@/lib/icons/Icon.btsx'
 import LinkTextarea from '@/components/links/LinkTextarea.btsx'
@@ -37,9 +36,9 @@ import { signInPath } from '@/lib/auth/guard'
 import { useAction, useMutation } from '@/lib/convex/hooks'
 import { errorCodeOf, errorMessage } from '@/lib/errors'
 import { putWithProgress, uploadImage } from '@/lib/media/imageUpload'
-import { isVideoFile, uploadVideo } from '@/lib/media/videoUpload'
+import { uploadVideo } from '@/lib/media/videoUpload'
 import { shake } from '@/lib/motion'
-import { acceptImageFiles, composerMedia, composerSummary, draftNeedsReset, pickVideoProblem, postErrorMessage, reelNote, uploadProgressLabel } from '@/lib/posts/composer'
+import { attachmentAccept, composerMedia, composerSummary, draftNeedsReset, postErrorMessage, reelNote, selectAttachments, uploadProgressLabel } from '@/lib/posts/composer'
 import { inlineVideoPlayback } from '@/lib/posts/inlineVideo'
 import { startMediaUpload, type MediaUpload, type MediaUploadDeps } from '@/lib/posts/mediaUpload'
 import { postPath } from '@/lib/posts/paths'
@@ -79,7 +78,6 @@ setup
   const [notice, setNotice] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const videoInputRef = useRef<HTMLInputElement | null>(null)
   const formRef = useRef<HTMLFormElement | null>(null)
   // Whose draft this is (see draftNeedsReset).
   const draftOwner = useRef<string | null>(null)
@@ -103,6 +101,7 @@ setup
   const shownProblem = notice ?? summary.problem
   const full = images.length >= POST_MEDIA_MAX
   const hasMedia = uploads.length > 0
+  const attachmentLabel = full ? `Up to ${POST_MEDIA_MAX} images` : video !== null ? 'One video per post' : images.length > 0 ? 'Add more images' : 'Attach images or video'
   const reelVideo = video !== null && video.status !== 'error' && measured?.key === video.key ? measured : null
 
   // Follow the uploads. One may have moved on between the render and here.
@@ -124,16 +123,6 @@ setup
     [],
   )
 
-  const startVideo = (file: File) => {
-    const problem = pickVideoProblem(file, images.length, video !== null)
-    setNotice(problem)
-    if (problem !== null) {
-      shake(formRef.current)
-      return
-    }
-    setUploads([startMediaUpload(file, 'video', uploadDeps)])
-  }
-
   // Cancel (while uploading) and Remove (after) both give the file up.
   const removeUpload = (key: string) => {
     getUploads().find((upload) => upload.key === key)?.stop()
@@ -149,27 +138,14 @@ setup
   }
 
   const addFiles = (files: File[]) => {
-    const videos = files.filter(isVideoFile)
-    if (videos.length > 0) {
-      if (videos.length === files.length && videos.length === 1) {
-        startVideo(videos[0]!)
-      } else {
-        setNotice(videos.length > 1 ? 'A post can have one video.' : 'A post can have images or one video, not both.')
-        shake(formRef.current)
-      }
-      return
-    }
-    if (video !== null) {
-      setNotice('A post can have images or one video, not both.')
-      shake(formRef.current)
-      return
-    }
-    const { accepted, problem } = acceptImageFiles(files, images.length)
+    if (pending) return
+    const current = getUploads()
+    const { kind, accepted, problem } = selectAttachments(files, current.filter((upload) => upload.kind === 'image').length, current.some((upload) => upload.kind === 'video'))
     setNotice(problem)
     if (problem !== null) shake(formRef.current)
     if (accepted.length === 0) return
-    const added = accepted.map((index) => startMediaUpload(files[index]!, 'image', uploadDeps))
-    setUploads((current) => [...current, ...added])
+    const added = accepted.map((index) => startMediaUpload(files[index]!, kind, uploadDeps))
+    setUploads((existing) => [...existing, ...added])
   }
 
   // An empty draft. Its uploads now belong to a post, or were stopped by the caller.
@@ -203,23 +179,12 @@ setup
     if (!full && video === null) fileInputRef.current?.click()
   }
 
-  const pickVideo = () => {
-    if (!hasMedia) videoInputRef.current?.click()
-  }
-
   const handleFiles = (event: Event) => {
     const input = event.currentTarget as HTMLInputElement
     const files = Array.from(input.files ?? [])
     // Cleared so picking the same file again still fires.
     input.value = ''
     if (files.length > 0) addFiles(files)
-  }
-
-  const handleVideoFile = (event: Event) => {
-    const input = event.currentTarget as HTMLInputElement
-    const file = input.files?.[0]
-    input.value = ''
-    if (file !== undefined) startVideo(file)
   }
 
   const handleDragOver = (event: DragEvent) => {
@@ -360,10 +325,8 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
       elseif summary.uploading
         p(className='text-sm text-muted-foreground') Nothing is posted until you press Post. You don't have to wait for the upload.
       div(className='flex flex-wrap items-center gap-x-3 gap-y-3 border-t border-border pt-4')
-        Button(variant='ghost' size='icon' onClick={pick} disabled={full || video !== null || pending} aria-label={full ? `Up to ${POST_MEDIA_MAX} images` : 'Add images'} title={full ? `Up to ${POST_MEDIA_MAX} images` : video !== null ? 'A post has images or a video' : 'Add images'})
-          Icon(name='image' size={20})
-        Button(variant='ghost' size='icon' onClick={pickVideo} disabled={hasMedia || pending} aria-label='Add a video' title={hasMedia ? 'A post has images or one video' : 'Add a video'})
-          Icon(name='video' size={20})
+        Button(variant='ghost' size='icon' onClick={pick} disabled={full || video !== null || pending} aria-label={attachmentLabel} title={attachmentLabel})
+          Icon(name='paperclip' size={20})
         VisibilityPicker(value={visibility} onValueChange={setVisibility} disabled={pending})
         // On a line of their own, where the note takes only the room left beside Post, so
         // nothing moves when it comes or goes. It stays mounted while empty, so that its
@@ -375,19 +338,10 @@ Dialog(open={open} onOpenChange={onOpenChange} title='New post' className='max-w
       input(
         ~ ref={fileInputRef}
         ~ type='file'
-        ~ accept={IMAGE_ACCEPT}
+        ~ accept={attachmentAccept(images.length)}
         ~ multiple={true}
         ~ tabIndex={-1}
         ~ aria-hidden={true}
         ~ onChange={handleFiles}
-        ~ className='sr-only'
-        ~ )
-      input(
-        ~ ref={videoInputRef}
-        ~ type='file'
-        ~ accept={VIDEO_ACCEPT}
-        ~ tabIndex={-1}
-        ~ aria-hidden={true}
-        ~ onChange={handleVideoFile}
         ~ className='sr-only'
         ~ )

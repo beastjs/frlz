@@ -1,0 +1,25 @@
+import Icon from '@/lib/icons/Icon.btsx'
+import Link from '@/components/ui/Link.btsx'
+import { buttonClass } from '@/components/ui/variants'
+import SearchDiscovery from '@/components/search/SearchDiscovery.btsx'
+import { explorePath } from '@/lib/discovery'
+import { searchPath } from '@/lib/search/search'
+
+fragment
+  section(aria-label='Welcome to your feed' className='px-4 pt-4 sm:px-5 sm:pt-5')
+    div(className='relative isolate min-h-60 overflow-hidden rounded-xl border border-border bg-linear-to-br from-surface-2 via-surface to-background p-6 sm:min-h-68 sm:p-8')
+      div(aria-hidden={true} className='pointer-events-none absolute -right-20 -top-26 -z-10 grid size-72 place-items-center rounded-full border border-border/70 bg-surface/30')
+        div(className='grid size-52 place-items-center rounded-full border border-border/70')
+          div(className='grid size-32 place-items-center rounded-full bg-accent/8 text-accent/50')
+            Icon(name='compass' size={58})
+      p(className='text-xs font-semibold uppercase tracking-[0.14em] text-accent') Make it yours
+      h2(className='mt-5 max-w-[15ch] text-3xl leading-tight font-extrabold tracking-tight sm:text-4xl') Your feed starts here.
+      p(className='mt-3 max-w-[30ch] text-sm leading-6 text-muted-foreground') Follow creators you like and discover conversations worth joining.
+      div(className='mt-6 flex flex-wrap gap-2')
+        Link(href={searchPath('', 'people')} className={buttonClass('primary', 'sm')})
+          Icon(name='users' size={16})
+          | Find people
+        Link(href={explorePath('for-you')} className={buttonClass('secondary', 'sm')})
+          Icon(name='compass' size={16})
+          | Explore posts
+  SearchDiscovery(tab='people' compact={true})

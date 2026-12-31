@@ -204,6 +204,10 @@ section(aria-label='Conversation' className='flex min-w-0 flex-1 flex-col')
       div(className='min-h-0 overflow-y-auto overscroll-contain border-t border-border px-3 py-3 sm:px-4')
         if thread.canSend
           DirectMessageComposer(peerId={thread.peer.userId} onSent={scrollToLatest})
+        elseif thread.requiresFollow
+          div(className='flex flex-col items-center gap-2 py-2 text-center')
+            p(className='text-sm text-muted-foreground') Follow this account to send a message.
+            Link(href={profilePath(thread.peer.username)} className={buttonClass('secondary', 'sm')}) View profile
         else
           p(className='py-1 text-center text-sm text-muted-foreground') Messaging is unavailable in this conversation.
 

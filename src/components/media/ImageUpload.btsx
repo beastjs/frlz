@@ -19,6 +19,8 @@ module
     fallback?: string
     /** Attach the confirmed upload (for example users.updateMe). A rejection shows as the error. */
     onUploaded: (assetId: Id<'media_assets'>) => Promise<void>
+    /** Lets a containing form wait for the selected image to finish uploading. */
+    onUploadStateChange?: (uploading: boolean) => void
   }
 
   type Phase = { kind: 'idle' } | { kind: 'uploading'; progress: number } | { kind: 'error'; message: string }
@@ -64,7 +66,7 @@ import { shake } from '@/lib/motion'
 // to R2 with a progress bar, confirmed, then handed to `onUploaded`. The
 // button is the keyboard and screen-reader path; the image area is a pointer shortcut
 // (click or drop) and stays out of the accessibility tree.
-props { label, noun, shape, currentUrl, fallback, onUploaded, actionLabel }: ImageUploadProps
+props { label, noun, shape, currentUrl, fallback, onUploaded, actionLabel, onUploadStateChange }: ImageUploadProps
 
 setup
   const id = useId()
@@ -112,6 +114,7 @@ setup
     }
     if (!actionLabel) showPreview({ url: URL.createObjectURL(file), savedAtStart: currentUrl })
     setPhase({ kind: 'uploading', progress: 0 })
+    onUploadStateChange?.(true)
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -127,6 +130,8 @@ setup
       if (controller.signal.aborted) return
       showPreview(null)
       fail(uploadErrorMessage(err))
+    } finally {
+      if (!controller.signal.aborted) onUploadStateChange?.(false)
     }
   }
 

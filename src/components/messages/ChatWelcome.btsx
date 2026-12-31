@@ -1,0 +1,21 @@
+module
+  import type { IconName } from '@/lib/icons/icons'
+  const FEATURES: readonly { icon: IconName; title: string; hint: string }[] = [
+    { icon: 'message-circle', title: 'Keep the conversation going', hint: 'Send a message directly to someone you follow.' },
+    { icon: 'image', title: 'Share more than words', hint: 'Send photos, files and interesting links.' },
+    { icon: 'lock', title: 'Talk one to one', hint: 'Your conversations are separate from the public timeline.' },
+  ]
+
+import DiscoveryEmptyState from '@/components/ui/DiscoveryEmptyState.btsx'
+import Icon from '@/lib/icons/Icon.btsx'
+import { searchPath } from '@/lib/search/search'
+
+DiscoveryEmptyState(icon='chat' eyebrow='Your chats' title='Good conversations start here.' description='Find people you connect with, follow them, and say hello.' action={{ href: searchPath('', 'people'), label: 'Find people', icon: 'users' }})
+  ul(className='mt-3 divide-y divide-border/70')
+    each feature in FEATURES key feature.title
+      li(className='flex min-w-0 items-start gap-3 px-2 py-4')
+        div(className='grid size-10 shrink-0 place-items-center rounded-md bg-surface text-accent')
+          Icon(name={feature.icon} size={20})
+        div(className='min-w-0')
+          h3(className='text-sm font-semibold') #{feature.title}
+          p(className='mt-1 text-sm leading-5 text-muted-foreground') #{feature.hint}

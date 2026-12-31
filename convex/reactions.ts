@@ -6,9 +6,10 @@
 //
 // Live reactions (Task 18) are separate: taps on a broadcast with no rows, only totals
 // (sendLive, liveTotals, at the end of this file).
+import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { getCurrentUser, requireUser } from "./lib/auth";
+import { getCurrentUser, requireSignedIn, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { enforceRateLimit } from "./lib/rateLimits";
 import { type LiveReactionType, type ReactionType, vReactionType } from "./lib/validators";
@@ -17,9 +18,11 @@ import { TIMED_OUT } from "./chat/rules";
 import { isOnAir } from "./live/status";
 import { countLiveReactions, liveReactionCounter, liveReactionKey, liveReactionTotals } from "./reactions/liveCounters";
 import { isLiveReactionType } from "./reactions/liveRules";
-import { canViewPost } from "./lib/visibility";
+import { authorAccessCache, canViewPost, canViewPostWith, isSharedWith } from "./lib/visibility";
 import { notify } from "./notifications/notify";
 import { requireVisibleTarget } from "./posts/access";
+import type { PostView } from "./posts/types";
+import { toPostView } from "./posts/view";
 import { reactionCounter, reactionCountsByType, reactionTotal, reactionTotalKey, reactionTypeKey } from "./reactions/counters";
 import { reactionOf } from "./reactions/read";
 
@@ -90,6 +93,34 @@ export const summary = query({
       viewerId === null ? null : reactionOf(ctx, post._id, viewerId),
     ]);
     return own === null ? { total, byType } : { total, byType, viewerReaction: own.type };
+  },
+});
+
+/**
+ * Your own liked/reacted-to posts in the order you first reacted to them, newest first.
+ * Every reaction type counts here. A reaction confers no access: check current post
+ * visibility on each read, just as bookmarks do. Clearing a reaction removes the post.
+ */
+export const listLikedPosts = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<PostView>> => {
+    const user = await requireSignedIn(ctx);
+    const viewerId = user._id;
+    const result = await ctx.db
+      .query("reactions")
+      .withIndex("by_user_and_created", (q) => q.eq("userId", viewerId))
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const access = authorAccessCache(ctx, viewerId);
+    const views = await Promise.all(
+      result.page.map(async (reaction): Promise<PostView | null> => {
+        const post = await ctx.db.get("posts", reaction.postId);
+        if (post === null) return null;
+        if (!canViewPostWith(await access(post.authorId), viewerId, post) && !(await isSharedWith(ctx, viewerId, post))) return null;
+        return await toPostView(ctx, post, viewerId);
+      }),
+    );
+    return { ...result, page: views.filter((view) => view !== null) };
   },
 });
 

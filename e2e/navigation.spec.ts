@@ -303,3 +303,68 @@ test("mobile search suggestions do not automatically open the keyboard", async (
   await expect(main.getByRole("heading", { name: "Find your people" })).toBeVisible();
   await expect(input).not.toBeFocused();
 });
+
+test("desktop Reels and Live tabs retain their exact positions across page widths", async ({ page }) => {
+  const sections = page.getByRole("navigation", { name: "Reels sections" });
+  const reels = sections.getByRole("link", { name: "Reels" });
+  const live = sections.getByRole("link", { name: "Live" });
+  const position = async () => {
+    const a = await reels.boundingBox();
+    const b = await live.boundingBox();
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    return [a!.x, a!.y, b!.x, b!.y];
+  };
+  for (const width of [768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto("/reels");
+    await expect(reels).toHaveAttribute("aria-current", "page");
+    const before = await position();
+    await live.click();
+    await expect(page).toHaveURL("/live");
+    await expect(live).toHaveAttribute("aria-current", "page");
+    const after = await position();
+    for (let i = 0; i < before.length; i++) expect(Math.abs(after[i]! - before[i]!), `width ${width}, coordinate ${i}`).toBeLessThanOrEqual(1);
+    await reels.click();
+    await expect(page).toHaveURL("/reels");
+    const returned = await position();
+    for (let i = 0; i < before.length; i++) expect(Math.abs(returned[i]! - before[i]!)).toBeLessThanOrEqual(1);
+  }
+});
+
+test("desktop dark navigation uses foreground at rest and brighter white on hover", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/search");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  const item = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Explore" });
+  const label = item.getByText("Explore", {exact: true});
+  const icon = item.locator("svg").first();
+  await page.mouse.move(0, 0);
+  const colorFor = (color: string) => page.evaluate((value) => {
+    const probe = document.createElement("span");
+    probe.style.color = value;
+    document.body.append(probe);
+    const result = getComputedStyle(probe).color;
+    probe.remove();
+    return result;
+  }, color);
+  const foreground = await colorFor("var(--foreground)");
+  const white = await colorFor("#fff");
+  const restingIcon = await colorFor("color-mix(in oklab, var(--foreground) 80%, transparent)");
+  await expect.poll(() => label.evaluate((el) => getComputedStyle(el).color)).toBe(foreground);
+  await expect.poll(() => icon.evaluate((el) => getComputedStyle(el).color)).toBe(restingIcon);
+  await item.hover();
+  await expect.poll(() => label.evaluate((el) => getComputedStyle(el).color)).toBe(white);
+  await expect.poll(() => icon.evaluate((el) => getComputedStyle(el).color)).toBe(foreground);
+  await page.emulateMedia({colorScheme: "light"});
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.mouse.move(0,0);
+  const lightForeground = await colorFor("var(--foreground)");
+  const lightResting = await colorFor("color-mix(in oklab, var(--foreground) 80%, transparent)");
+  await expect.poll(() => label.evaluate((el) => getComputedStyle(el).color)).toBe(lightResting);
+  await expect.poll(() => icon.evaluate((el) => getComputedStyle(el).color)).toBe(lightResting);
+  await item.hover();
+  await expect.poll(() => label.evaluate((el) => getComputedStyle(el).color)).toBe(lightForeground);
+  await expect.poll(() => icon.evaluate((el) => getComputedStyle(el).color)).toBe(lightForeground);
+});

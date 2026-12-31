@@ -23,6 +23,6 @@ import { LIVE_PATH, REELS_PATH } from '@/lib/reels/paths'
 // take a finger when it floats, so a swipe can start beside them.
 props { active, overlay = false }: ReelsSwitchProps
 
-nav(aria-label='Reels sections' className={['flex shrink-0 justify-center', active === 'live' ? 'border-b border-border' : 'pt-[env(safe-area-inset-top)]', overlay && 'max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-20']})
+nav(aria-label='Reels sections' className={['flex w-full shrink-0 justify-center md:max-w-[600px]', active === 'live' ? 'border-b border-border' : 'pt-[env(safe-area-inset-top)]', overlay && 'max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-20']})
   each section in SECTIONS key section.id
     Link(href={section.href} aria-current={active === section.id ? 'page' : undefined} className={[LINK_CLASS, PAGE_CLASS, overlay && OVERLAY_CLASS]}) #{section.label}

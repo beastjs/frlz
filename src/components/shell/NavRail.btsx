@@ -6,8 +6,9 @@ module
 
   // Icon-only from 768 px, labelled from 1280 px. Hover and active are colour-only
   // (no motion): this is clicked tens of times a day.
-  const ITEM_CLASS = 'flex h-11 w-11 items-center justify-center gap-4 rounded-sm font-[600] text-[15px] text-foreground/80 outline-none transition-colors duration-150 hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-surface aria-[current=page]:text-foreground xl:w-full xl:justify-start xl:px-3 tracking-tight'
+  const ITEM_CLASS = 'group/nav-item flex h-11 w-11 items-center justify-center gap-4 rounded-sm font-[600] text-[15px] text-foreground/80 outline-none transition-colors duration-150 hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-surface aria-[current=page]:text-foreground xl:w-full xl:justify-start xl:px-3 tracking-tight'
   const LABEL_CLASS = 'sr-only xl:not-sr-only'
+  const NAV_LABEL_CLASS = LABEL_CLASS + ' dark:text-foreground dark:group-hover/nav-item:text-white'
 
 import Icon from '@/lib/icons/Icon.btsx'
 import NavItemContent from '@/components/notifications/NavItemContent.btsx'
@@ -30,7 +31,7 @@ aside(className={['sticky top-0 hidden h-dvh w-[76px] shrink-0 flex-col items-ce
   nav(className='flex flex-col gap-1' aria-label='Primary')
     each item in railItems key item.path
       Link(href={item.href} onClick={() => scrollTopIfActive(item, path)} className={ITEM_CLASS} title={item.label} aria-current={isActive(item, path) ? 'page' : undefined})
-        NavItemContent(item={item} size={22} labelClassName={LABEL_CLASS})
+        NavItemContent(item={item} size={22} labelClassName={NAV_LABEL_CLASS})
   div(className='mt-6 flex w-full flex-col items-center gap-2 xl:items-stretch')
     Button(onClick={onCreate} className='h-11 w-11 gap-4 px-0 xl:w-full xl:px-4' title='Create')
       Icon(name='create-post' size={24})
